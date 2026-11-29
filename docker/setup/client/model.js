@@ -140,7 +140,7 @@ const T3Model = (() => {
       available, versionTo: targetVersion === runtime.version ? null : targetVersion,
       integrationMissing, integrationUpdate,
       latest: release || null,
-      verified: Boolean(release && runtime.checkedAt && !runtime.checkError),
+      verified: Boolean(release && runtime.checkedAt && !runtime.checkError && !runtime.checkWarning),
       error: op && ['failed', 'rolled-back', 'interrupted'].includes(op.phase) ? op.error : null };
   };
 

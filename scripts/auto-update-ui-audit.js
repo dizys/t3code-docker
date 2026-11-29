@@ -129,9 +129,11 @@ const geometry = () => {
           if (url.pathname.endsWith('/t3/updates/check')) {
             requestedChannel = route.request().postDataJSON().channel || runtime.channel;
             const error = requestedChannel === runtime.channel ? runtime.checkError : null;
+            const warning = requestedChannel === runtime.channel ? runtime.checkWarning : null;
             return route.fulfill({ status: error ? 502 : 200, json: {
-              ok: !error, error, channels: runtime.releases,
+              ok: !error, error, warning, channels: runtime.releases,
               errors: runtime.checkError ? { stable: runtime.checkError } : {},
+              warnings: runtime.checkWarning ? { stable: runtime.checkWarning } : {},
             } });
           }
           if (startFailure) return route.fulfill({ status: 503, json: { ok: false, error: 'Setup service temporarily unavailable' } });
@@ -522,6 +524,23 @@ const geometry = () => {
       await control().click();
       await card.getByText('Up to date', { exact: true }).waitFor();
       await finishCheck();
+
+      runtime.checkWarning = 'Upstream T3 Code 0.1.2 is available. This image’s compatible runtime feed offers 0.1.0.';
+      await refreshStatus();
+      await card.getByText('Update check incomplete', { exact: true }).waitFor();
+      assert.equal(await card.getByText('Up to date', { exact: true }).count(), 0);
+      runtime.releases.stable.version = '0.1.1';
+      runtime.checkWarning = runtime.checkWarning.replace('offers 0.1.0', 'offers 0.1.1');
+      await refreshStatus();
+      await card.getByText(runtime.checkWarning, { exact: true }).waitFor();
+      await check('compatible update with an upstream warning');
+      await card.getByRole('button', { name: 'Update and restart', exact: true }).click();
+      const compatibleDialog = page.getByRole('alertdialog', { name: 'Update T3 Code?' });
+      await compatibleDialog.getByText('0.1.1', { exact: true }).waitFor();
+      await compatibleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await compatibleDialog.waitFor({ state: 'hidden' });
+      runtime.checkWarning = null;
+      runtime.releases.stable.version = runtime.version;
 
       const savedRuntime = structuredClone(runtime), savedServerVersion = fixture.server.version;
       Object.assign(runtime, { channel: 'nightly', version: '0.1.3-nightly.20261026.3710', expectedPatchRevision: 'a'.repeat(64),

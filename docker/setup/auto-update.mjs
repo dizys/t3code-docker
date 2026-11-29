@@ -172,7 +172,7 @@ export async function checkT3Updates({ policy, state, check, persist, now = Date
   if (!policy.t3.enabled || !checkDue({ checkMinutes: policy.t3.checkMinutes, lastCheckAt: state.lastT3AttemptAt ?? state.lastT3CheckAt, now: now() })) return;
   await persist({ lastT3AttemptAt: now() });
   const result = await check();
-  if (!result.error) await persist({ lastT3CheckAt: now() });
+  if (!result.error && !result.warning) await persist({ lastT3CheckAt: now() });
 }
 
 /** Minutes since `at`, or null when never. */

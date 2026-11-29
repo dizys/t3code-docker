@@ -80,42 +80,43 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
   let checking = null;
   let releases = null;
   let preparing = false;
-  let checkErrors = {};
   let loading = null;
   const load = () => (loading ??= (async () => {
     releases = await readJson(paths.releases, { checkedAt: null, channels: {} }).catch(() => ({ checkedAt: null, channels: {} }));
     releases.channelCheckedAt ??= {};
-    checkErrors = releases.errors ?? {};
   })());
   const check = async ({ channel } = {}) => {
     if (channel !== undefined && !CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
     checking ??= (async () => {
       await load();
-      const results = await Promise.allSettled(CHANNELS.map(async (channel) => {
-        const [release, upstream] = await Promise.all([
+      const results = await Promise.all(CHANNELS.map((channel) =>
+        Promise.allSettled([
           packageRelease(channel, { fetcher }), latestReleaseVersion(channel, { fetcher }),
-        ]);
-        return { release, upstream };
-      }));
-      checkErrors = {};
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          const channel = CHANNELS[index];
-          const { release, upstream } = result.value;
-          releases.channels[channel] = release;
-          if (compareVersions(upstream, release.version) > 0) {
-            checkErrors[channel] = `Upstream T3 Code ${upstream} is available, but this image's compatible runtime feed only offers ${release.version}. Update the Docker image or wait for a compatible runtime build.`;
-          } else releases.channelCheckedAt[channel] = Date.now();
-        } else checkErrors[CHANNELS[index]] = errorText(result.reason);
+        ]),
+      ));
+      const errors = {}, warnings = {};
+      results.forEach(([release, upstream], index) => {
+        const channel = CHANNELS[index];
+        if (release.status === "rejected") {
+          errors[channel] = errorText(release.reason);
+          return;
+        }
+        releases.channels[channel] = release.value;
+        if (upstream.status === "rejected") {
+          warnings[channel] = `Could not check upstream releases. ${errorText(upstream.reason)}`;
+        } else if (compareVersions(upstream.value, release.value.version) > 0) {
+          warnings[channel] = `Upstream T3 Code ${upstream.value} is available. This image's compatible runtime feed offers ${release.value.version}. Update the Docker image or wait for a compatible runtime build.`;
+        } else releases.channelCheckedAt[channel] = Date.now();
       });
-      releases.errors = checkErrors;
+      releases.errors = errors;
+      releases.warnings = warnings;
       releases.checkedAt = Date.now();
       await writeJson(paths.releases, releases);
-      return { ...releases, errors: checkErrors };
+      return { ...releases };
     })().finally(() => { checking = null; });
     const result = await checking;
     channel ??= (await readSelection(paths)).channel;
-    return { ...result, error: result.errors[channel] ?? null };
+    return { ...result, error: result.errors[channel] ?? null, warning: result.warnings[channel] ?? null };
   };
   const status = async () => {
     await load();
@@ -130,7 +131,7 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
     }
     const hasHistory = (name) => fs.access(path.join(paths.home, "userdata", name)).then(() => true, () => false);
     const separateHistory = await hasHistory("state.sqlite") && await hasHistory("statev2.sqlite");
-    return { ...selection, version: runtime.version, patchRevision: runtime.patchRevision, expectedPatchRevision: PATCH_REVISION, bundled: runtime.bundled, separateHistory, releases: releases.channels, checkedAt: releases.channelCheckedAt[selection.channel] ?? null, checking: Boolean(checking), checkError: checkErrors[selection.channel] ?? null, operation, supported: supervised() };
+    return { ...selection, version: runtime.version, patchRevision: runtime.patchRevision, expectedPatchRevision: PATCH_REVISION, bundled: runtime.bundled, separateHistory, releases: releases.channels, checkedAt: releases.channelCheckedAt[selection.channel] ?? null, checking: Boolean(checking), checkError: releases.errors?.[selection.channel] ?? null, checkWarning: releases.warnings?.[selection.channel] ?? null, operation, supported: supervised() };
   };
   const update = async ({ channel, version } = {}) => {
     if (!CHANNELS.includes(channel) || !exactVersion(version) || channelOf(version) !== channel) return { http: 400, body: { ok: false, error: "Choose a published Stable or Nightly release." } };

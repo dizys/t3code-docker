@@ -22,7 +22,8 @@ export function nativeRegistry({ stable = "0.0.45", nightly = "0.0.46-nightly.20
     if (url.includes("/token?")) return new Response(JSON.stringify({ token: "public-native-fixture", expires_in: 300 }));
     if (url.startsWith("https://api.github.com/repos/pingdotgg/t3code/releases")) {
       const entry = (version) => ({ tag_name: `v${version}`, draft: false, prerelease: version.includes("-nightly.") });
-      return new Response(JSON.stringify(url.endsWith("/latest") ? entry(stable) : [stable, nightly].filter(Boolean).map(entry)));
+      if (url.endsWith("/latest")) return stable ? Response.json(entry(stable)) : new Response(null, { status: 404 });
+      return Response.json([stable, nightly].filter(Boolean).map(entry));
     }
     const text = records.get(url);
     return text === undefined ? new Response("not found", { status: 404 }) : new Response(text, { headers: { "docker-content-digest": hash(text) } });

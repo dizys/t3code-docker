@@ -252,21 +252,32 @@ test("switching checks report the requested channel independently of the selecte
 test("a frozen compatible feed reports a newer upstream release and retains its last success", async (t) => {
   const { env } = await world(t);
   let newer = false;
-  const manager = createRuntimeManager({ env, fetcher: async (url, options) => {
+  const options = { env, fetcher: async (url, options) => {
     if (newer && url.endsWith('/releases/latest')) {
       return new Response(JSON.stringify({ tag_name: 'v0.0.47', draft: false, prerelease: false }));
     }
     return registry(url, options);
-  } });
+  } };
+  const manager = createRuntimeManager(options);
   await manager.check();
   const before = await manager.status();
   newer = true;
-  assert.match((await manager.check()).error, /Upstream T3 Code 0.0.47 is available/);
+  const checked = await manager.check();
+  assert.equal(checked.error, null);
+  assert.match(checked.warning, /Upstream T3 Code 0.0.47 is available/);
   const after = await manager.status();
   assert.equal(after.checkedAt, before.checkedAt);
   assert.equal(after.releases.stable.version, '0.0.45');
-  assert.match(after.checkError, /Update the Docker image/);
+  assert.equal(after.checkError, null);
+  assert.match(after.checkWarning, /Update the Docker image/);
+  assert.equal((await createRuntimeManager(options).status()).checkWarning, after.checkWarning);
   assert.equal(after.releases.nightly.version, NIGHTLY);
+  const nightly = await manager.check({ channel: 'nightly' });
+  assert.equal(nightly.error, null);
+  assert.equal(nightly.warning, null);
+  newer = false;
+  assert.equal((await manager.check()).warning, null);
+  assert.equal((await manager.status()).checkWarning, null);
 });
 
 test("a lagging feed still offers a newer verified compatible build", async (t) => {
@@ -280,28 +291,33 @@ test("a lagging feed still offers a newer verified compatible build", async (t) 
     return registry(url, options);
   } });
   const checked = await manager.check();
-  assert.match(checked.error, /Upstream T3 Code 0.0.47 is available/);
+  assert.equal(checked.error, null);
+  assert.match(checked.warning, /Upstream T3 Code 0.0.47 is available/);
   assert.equal(checked.channels.stable.version, '0.0.45');
   assert.equal((await manager.status()).version, '0.0.44');
   assert.equal((await manager.status()).checkedAt, 1234);
 });
 
-test("an upstream rate limit cannot mark a compatible feed as up to date", async (t) => {
+test("an upstream rate limit preserves the last check time and still refreshes compatible builds", async (t) => {
   const { env } = await world(t);
+  const newerFeed = nativeRegistry({ stable: '0.0.46' });
   let limited = false;
   const manager = createRuntimeManager({ env, fetcher: async (url, options) => {
     if (limited && url.endsWith('/releases/latest')) {
       return new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0' } });
     }
-    return registry(url, options);
+    return (limited ? newerFeed.fetcher : registry)(url, options);
   } });
   await manager.check();
   const before = await manager.status();
   limited = true;
-  assert.match((await manager.check()).error, /rate limit/);
+  const checked = await manager.check();
+  assert.equal(checked.error, null);
+  assert.match(checked.warning, /rate limit/);
   const after = await manager.status();
   assert.equal(after.checkedAt, before.checkedAt);
-  assert.equal(after.releases.stable.version, before.releases.stable.version);
+  assert.equal(after.releases.stable.version, '0.0.46');
+  assert.equal(after.checkWarning, checked.warning);
 });
 
 test("legacy cached releases are shown without claiming a verified channel timestamp", async (t) => {

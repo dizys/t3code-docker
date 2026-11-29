@@ -16,12 +16,16 @@ import {
 } from "../docker/setup/auto-update.mjs";
 import { createLatestCache } from "../docker/setup/latest.mjs";
 
-for (const throws of [false, true]) it(`failed T3 checks stay on schedule across restart (${throws ? "exception" : "error result"})`, async () => {
+for (const outcome of ["exception", "error", "warning"]) it(`incomplete T3 checks stay on schedule across restart (${outcome})`, async () => {
   let clock = 1_800_000_000_000, stored = "{}", calls = 0, state = {};
   const fs = { readFile: async () => stored, mkdir: async () => {}, writeFile: async (_file, text) => { stored = text; } };
   const policy = normalizePolicy({ t3: { enabled: true, checkMinutes: 15 } });
   const persist = async (patch) => { state = await writeUpdateState(fs, "/state", patch); };
-  const check = async () => { calls++; if (throws) throw new Error("offline"); return { error: "offline" }; };
+  const check = async () => {
+    calls++;
+    if (outcome === "exception") throw new Error("offline");
+    return { [outcome]: "offline" };
+  };
   const tick = () => checkT3Updates({ policy, state, check, persist, now: () => clock });
   await tick().catch(() => {});
   const attemptedAt = clock;

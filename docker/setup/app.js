@@ -1615,13 +1615,14 @@
     const channelName = view.channel === 'nightly' ? 'Nightly' : 'Stable';
     const targetVersion = view.versionTo;
     const state = view.busy ? view.phaseText : submitting ? 'Starting update' : checking ? 'Checking for updates' : view.integrationUpdate ? 'Container integration update available' : view.available ? channelName + ' update available'
-      : view.checkError ? 'Couldn’t check for updates' : view.integrationMissing ? 'Check for a container integration update' : view.verified ? 'Up to date' : 'Not checked yet';
+      : view.checkError ? 'Couldn’t check for updates' : view.checkWarning ? 'Update check incomplete'
+      : view.integrationMissing ? 'Check for a container integration update' : view.verified ? 'Up to date' : 'Not checked yet';
     return html`<div class="tc-group tc-runtime" data-key="runtime">
       <div class="tc-row tc-runtime-row">
         <span class="tc-row-lead tc-mark tc-runtime-mark" aria-hidden="true"></span>
         <div class="tc-row-main" role="status" aria-live="polite">
           <div class="tc-row-title"><span class="tc-row-name">T3 Code</span><span class="tc-version">${view.version || 'unknown version'}${targetVersion ? html` <span class="tc-version-arrow" aria-label="to">→</span> ${targetVersion}` : ''}</span>${busy ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${view.busy || submitting ? 'Updating' : 'Checking'}</span>` : ''}</div>
-          <span class="tc-status">${view.available || view.busy ? '' : view.checkError ? dot('warn') : ''}<span class="tc-status-text"><span>${state}</span>${view.checkedAt && !busy ? ' · checked ' + M.relTime(view.checkedAt, now()) : ''}</span></span>
+          <span class="tc-status">${view.available || view.busy ? '' : (view.checkError || view.checkWarning) ? dot('warn') : ''}<span class="tc-status-text"><span>${state}</span>${view.checkedAt && !busy ? ' · checked ' + M.relTime(view.checkedAt, now()) : ''}</span></span>
         </div>
         <div class="tc-row-actions tc-row-actions--wrap">${view.available || view.error ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="t3.update" data-channel="${view.error ? view.operation.channel : view.channel}"${busy || !view.supported || !view.latest ? raw(' disabled') : ''}>${view.error ? 'Retry update' : 'Update and restart'}</button>` : ''}</div>
       </div>
@@ -1629,9 +1630,10 @@
         <div class="tc-row-main"><span class="tc-row-name">Release channel</span><span class="tc-status">${view.channel === 'nightly' ? 'New features first. Nightly builds can be less reliable.' : 'Published releases, for everyday work.'}</span></div>
         <div class="tc-row-actions tc-runtime-channel-actions"><div class="tc-seg" role="group" aria-label="T3 Code release channel">${['stable', 'nightly'].map((channel) => html`<button type="button" data-cmd="t3.channel" data-channel="${channel}" aria-pressed="${view.channel === channel}" ${busy || !view.supported ? 'disabled' : ''}>${channel === 'stable' ? icon('shield-check') : icon('moon')}${channel === 'stable' ? 'Stable' : 'Nightly'}</button>`)}</div></div>
       </div>
-      ${view.error || view.checkError ? html`<div class="tc-runtime-notes">
+      ${view.error || view.checkError || view.checkWarning ? html`<div class="tc-runtime-notes">
         ${view.error ? notice('danger', 'circle-alert', 'The last T3 Code update didn’t finish', view.error) : ''}
         ${view.checkError ? notice('warn', 'globe', 'Couldn’t check for T3 Code updates', view.checkError + ' The last known releases are shown.') : ''}
+        ${view.checkWarning ? notice('warn', 'globe', 'Upstream release check', view.checkWarning) : ''}
       </div>` : ''}
       ${!view.supported || view.separateHistory ? html`<div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${!view.supported
         ? 'Updating in place needs the container’s T3 Code supervisor. Pull a newer image once to turn it on.'

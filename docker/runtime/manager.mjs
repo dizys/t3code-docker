@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { unpackRelease, executableVersion, chatterSlice } from "./releases.mjs";
+import { unpackRelease, executableVersion, chatterSlice, latestReleaseVersion } from "./releases.mjs";
 import { packageRelease, releaseForVersion } from "./distribution.mjs";
 import { PATCH_REVISION } from "./distribution-spec.mjs";
 import { injectSetupBridge } from "./client-shell.mjs";
@@ -91,12 +91,21 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
     if (channel !== undefined && !CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
     checking ??= (async () => {
       await load();
-      const results = await Promise.allSettled(CHANNELS.map((channel) => packageRelease(channel, { fetcher })));
+      const results = await Promise.allSettled(CHANNELS.map(async (channel) => {
+        const [release, upstream] = await Promise.all([
+          packageRelease(channel, { fetcher }), latestReleaseVersion(channel, { fetcher }),
+        ]);
+        return { release, upstream };
+      }));
       checkErrors = {};
       results.forEach((result, index) => {
         if (result.status === "fulfilled") {
-          releases.channels[CHANNELS[index]] = result.value;
-          releases.channelCheckedAt[CHANNELS[index]] = Date.now();
+          const channel = CHANNELS[index];
+          const { release, upstream } = result.value;
+          releases.channels[channel] = release;
+          if (compareVersions(upstream, release.version) > 0) {
+            checkErrors[channel] = `Upstream T3 Code ${upstream} is available, but this image's compatible runtime feed only offers ${release.version}. Update the Docker image or wait for a compatible runtime build.`;
+          } else releases.channelCheckedAt[channel] = Date.now();
         } else checkErrors[CHANNELS[index]] = errorText(result.reason);
       });
       releases.errors = checkErrors;

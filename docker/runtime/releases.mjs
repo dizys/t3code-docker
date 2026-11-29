@@ -82,10 +82,8 @@ export async function releaseForVersion(version, { fetcher = fetch, arch = proce
   return { version, name: "t3-runtime", root, url: `${base}/${name}`, integrity: `sha256-${archiveChecksum(sums, name)}` };
 }
 
-export async function packageRelease(channel, { fetcher = fetch, arch = process.arch, token = process.env.GITHUB_TOKEN } = {}) {
+export async function latestReleaseVersion(channel, { fetcher = fetch, token = process.env.GITHUB_TOKEN } = {}) {
   if (!CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
-  // Validate the architecture before making requests.
-  archiveStem("0.0.0", arch);
   for (let page = 1; page <= 5; page += 1) {
     const url = channel === "stable" ? `${API}/latest` : `${API}?per_page=${PAGE_SIZE}&page=${page}`;
     const data = JSON.parse(await boundedText(await get(url, { fetcher, api: true, token }), DOCUMENT_LIMIT));
@@ -96,10 +94,15 @@ export async function packageRelease(channel, { fetcher = fetch, arch = process.
       const version = tag.replace(/^v/, "");
       return !entry?.draft && exactVersion(version) && tag === `v${version}` && channelOf(version) === channel && (channel !== "stable" || entry.prerelease === false);
     });
-    if (release) return releaseForVersion(release.tag_name.replace(/^v/, ""), { fetcher, arch });
+    if (release) return release.tag_name.slice(1);
     if (channel === "stable" || entries.length < PAGE_SIZE) break;
   }
   throw new Error(`GitHub did not return a published ${channel} release. Try checking again later.`);
+}
+
+export async function packageRelease(channel, { fetcher = fetch, arch = process.arch, token = process.env.GITHUB_TOKEN } = {}) {
+  archiveStem("0.0.0", arch);
+  return releaseForVersion(await latestReleaseVersion(channel, { fetcher, token }), { fetcher, arch });
 }
 
 /** Only ordinary files/directories under this exact archive root may extract. */

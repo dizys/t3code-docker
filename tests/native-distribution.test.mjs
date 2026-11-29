@@ -124,3 +124,19 @@ test("upstream source drift or an ambiguous anchor fails before modifying any in
     assert.deepEqual(input, before);
   }
 });
+
+test("project directory patch supports the current upstream cwd resolution", () => {
+  const input = fixture();
+  input[files[0]] = input[files[0]].replace('rawCwd.trim()', 'rawCwd');
+  const patched = patchProjectDirectory(input);
+  assert.match(patched[files[0]], /expandHomePath\(rawCwd\)/);
+  assert.match(patched[files[0]], /const projectsDir = env.projectsDir/);
+});
+
+test("mixed cwd anchors fail before modifying upstream source", () => {
+  const input = fixture();
+  input[files[0]] += '\n  const cwd = path.resolve(yield* expandHomePath(rawCwd));';
+  const before = structuredClone(input);
+  assert.throws(() => patchProjectDirectory(input), /no longer matches/);
+  assert.deepEqual(input, before);
+});

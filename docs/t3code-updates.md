@@ -49,8 +49,13 @@ Runtime builds are published as OCI artifacts in the existing public GHCR
 package. Downloads use anonymous read access and need no GitHub login or token.
 Only builds matching the image's patch set are offered. A registry outage,
 missing build, invalid checksum or incompatible startup keeps the running version
-selected and reports the error. Failed checks retain the last known compatible
-release information and its successful check time.
+selected and reports the error. Checks also compare the compatible feed with
+upstream GitHub releases for the selected channel. If upstream is newer, Setup
+reports the version gap instead of claiming the installed release is up to date. A newer Docker image or a
+successful compatible runtime publication is needed before that release can
+be installed. Verified compatible builds remain available while the feed catches
+up. Failed checks retain the last known compatible release information and its
+successful check time.
 
 Staging checks free space before downloading and extracting, reserving
 64 MiB of headroom for the running server. Downloads without a verified archive

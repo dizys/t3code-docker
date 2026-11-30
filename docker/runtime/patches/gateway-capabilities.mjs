@@ -57,9 +57,44 @@ export function patchGatewayCapabilities(source) {
     if (!entry.model.aliases?.some((alias) => customAliases.has(alias.toLowerCase()))) {`);
   change(files[2], 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
     'import { getModelSelectionStringOptionValue, getProviderOptionCurrentValue, getProviderOptionDescriptors, modelSelectionsEqual, readCustomModelEntries } from "@t3tools/shared/model";');
-  change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
-    '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
-  change(files[2], `    const selectedEffort =
+  // Stable resolves the effort inline; Nightly 0.1.14 moved it into
+  // codexReasoningEffort with a per-model descriptor fallback. Keep each exact
+  // source shape paired with its own effort block, rather than guessing drift.
+  if (next[files[2]]?.includes('function codexReasoningEffort(')) {
+    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
+      '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly customModels?: CodexSettings["customModels"];');
+    change(files[2], `function codexReasoningEffort(
+  models: ReadonlyArray<ServerProviderModel>,
+  modelSelection: ModelSelection,
+): string | undefined {
+  const descriptor = models`, `function codexReasoningEffort(
+  models: ReadonlyArray<ServerProviderModel>,
+  modelSelection: ModelSelection,
+  customModels?: CodexSettings["customModels"],
+): string | undefined {
+  // Explicit per-instance capabilities describe this route, never the bundled
+  // model's effort defaults.
+  const explicitCapabilities = readCustomModelEntries(customModels ?? []).find(
+    (entry) => entry.slug === modelSelection.model && entry.capabilities !== null,
+  )?.capabilities;
+  if (explicitCapabilities) {
+    const explicitEffort = getProviderOptionCurrentValue(
+      getProviderOptionDescriptors({
+        caps: explicitCapabilities,
+        selections: modelSelection.options,
+      }).find((descriptor) => descriptor.id === "reasoningEffort"),
+    );
+    return typeof explicitEffort === "string" ? explicitEffort : undefined;
+  }
+  const descriptor = models`);
+    change(files[2], '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
+      '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection, input.customModels);');
+    change(files[2], '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',
+      '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection, adapterOptions.settings.customModels),');
+  } else {
+    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
+      '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
+    change(files[2], `    const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);`, `    const explicitCapabilities = readCustomModelEntries(input.customModels ?? []).find(
       (entry) => entry.slug === input.modelSelection.model && entry.capabilities !== null,
@@ -74,6 +109,7 @@ export function patchGatewayCapabilities(source) {
       ? (typeof explicitEffort === "string" ? explicitEffort : undefined)
       : getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
         codexDefaultReasoningEffortOverride(input.modelSelection.model);`);
+  }
   change(files[2], '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
     '              modelSelection: turnInput.modelSelection,\n              customModels: adapterOptions.settings.customModels,\n              hasT3Mcp:');
   change(files[3], 'export const ServerConfig = Schema.Struct({', `export const ServerConfig = Schema.Struct({

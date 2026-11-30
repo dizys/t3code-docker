@@ -39,10 +39,14 @@ docker run -d --name t3code --restart unless-stopped \
   -p 127.0.0.1:3773:3773 -p 127.0.0.1:3774:3774 \
   -v t3-home:/home/t3 -v "$PWD/workspace:/workspace" \
   -v t3-services:/var/lib/t3code/services \
-  -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -e PUID=1000 -e PGID=1000 \
   --shm-size 1g --stop-timeout 45 \
   dizys/t3code-docker
 ```
+
+Set `PUID` and `PGID` to match the workspace owner's IDs. If you run Docker
+from a root shell, use a non-root account to own the workspace
+(for example, `chown 1000:1000 workspace` for the new directory above).
 
 1. **Get the setup key:** `docker exec t3code cat /home/t3/.t3/setup-key`
 2. **Open <http://localhost:3774>** and enter it. **Overview** walks you through

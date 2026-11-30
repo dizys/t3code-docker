@@ -37,6 +37,10 @@ validated_id() {
 }
 PUID="$(validated_id PUID "$PUID")"
 PGID="$(validated_id PGID "$PGID")"
+if [ "$PUID" = 0 ]; then
+  log "ERROR: PUID must be nonzero. Use the workspace owner's non-root UID (for example, PUID=1000 PGID=1000)."
+  exit 1
+fi
 : "${T3CODE_HOME:=${T3_HOME}/.t3}"
 : "${T3CODE_HOST:=0.0.0.0}"
 : "${T3CODE_PORT:=3773}"

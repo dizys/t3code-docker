@@ -25,7 +25,7 @@ Environment variables (all optional except where noted):
 | `T3_SETUP_ACCEPT_T3_SESSIONS` | `1` | Let a browser signed in to T3 Code with terminal access open the setup page without the key. `0` always asks for the key. |
 | `T3_ALLOW_SUDO` | `0` | Give agents passwordless sudo in the container |
 | `DEEPSEEK_API_KEY` | — | Used by the DeepSeek-through-OpenCode example |
-| `PUID` / `PGID` | `1000` | Owner of files in the workspace bind mount |
+| `PUID` / `PGID` | `1000` | Owner of files in the workspace bind mount. `PUID` must be nonzero. |
 
 Volumes:
 

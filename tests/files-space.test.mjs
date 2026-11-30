@@ -7,10 +7,10 @@ import { createCleanup } from '../docker/setup/files/cleanup.mjs';
 import { createReviews } from '../docker/setup/files/reviews.mjs';
 import { createRebuildableService } from '../docker/setup/files/rebuildable.mjs';
 
-async function setup(t){const f=await filesFixture(t),values=new Map(),sizes={facts:value=>values.has(value)?{bytes:values.get(value)}:null,under:root=>[...values].filter(([value])=>value.startsWith(root+'/')),entries:()=>values};
+async function setup(t,options={}){const f=await filesFixture(t),values=new Map(),sizes={facts:value=>{const found=values.get(value);return found===undefined?null:typeof found==='number'?{bytes:found}:found;},under:root=>[...values].filter(([value])=>value.startsWith(root+'/')),entries:()=>values};
  // Tests use real repository probes and isolated filesystem/process facts.
  const {createGitService}=await import('../docker/setup/files/git.mjs');const git=createGitService({env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}),rules=createRebuildableService({sizes,git,workspace:f.workspace}),reviews=createReviews(),threads={forPath:()=>null,fresh:async()=>null};
- const cleanup=createCleanup({...f,sizes,git,rebuildable:rules,reviews,threads});return {...f,values,sizes,git,reviews,cleanup};}
+ const cleanup=createCleanup({...f,sizes,git,rebuildable:rules,reviews,threads,...options});return {...f,values,sizes,git,reviews,cleanup};}
 test('cleanup reviews only verified build output, and a newly tracked file invalidates the whole action',async t=>{
  const f=await setup(t),project=path.join(f.workspace,'project'),candidate=path.join(project,'node_modules');await fs.mkdir(candidate,{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');await fs.writeFile(path.join(candidate,'keep-until-reviewed'),'output');f.values.set(candidate,8192);
  await f.git.command(project,['init','-q']);await fs.writeFile(path.join(project,'.gitignore'),'node_modules/\n');const preview=await f.cleanup.cleanPreview({path:project});assert.equal(preview.projects[0].items[0].checked,true);
@@ -42,6 +42,19 @@ test('project delete review reports local-only commits and modified files withou
 });
 
 
-test('cleanup without a measurement reports removed folders without inventing reclaimed bytes',async t=>{
- const f=await setup(t),project=path.join(f.workspace,'unmeasured');await fs.mkdir(path.join(project,'node_modules'),{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');await fs.writeFile(path.join(project,'node_modules/cache'),'output');const preview=await f.cleanup.cleanPreview({path:project});assert.equal(preview.bytes,null);const action=await f.cleanup.clean({token:preview.token,ids:preview.projects[0].items.map(row=>row.id)}),job=await f.jobs.settled(action.job);assert.equal(job.state,'done',job.error);assert.equal(job.result.bytes,null);assert.equal(job.result.removed,1);assert.equal(job.freedBytes,null);assert.equal(await fs.readFile(path.join(project,'package.json'),'utf8'),'{}');
+test('cleanup measures unmeasured candidates itself so the review shows the space they hold',async t=>{
+ const f=await setup(t),project=path.join(f.workspace,'unmeasured');await fs.mkdir(path.join(project,'node_modules'),{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');await fs.writeFile(path.join(project,'node_modules/cache'),Buffer.alloc(2*1024*1024,1));const preview=await f.cleanup.cleanPreview({path:project});
+ assert.ok(Number.isFinite(preview.bytes)&&preview.bytes>=2*1024*1024,'preview reports a measured total');assert.ok(Number.isFinite(preview.projects[0].bytes));
+ const action=await f.cleanup.clean({token:preview.token,ids:preview.projects[0].items.map(row=>row.id)}),job=await f.jobs.settled(action.job);assert.equal(job.state,'done',job.error);assert.equal(job.result.bytes,preview.bytes);assert.equal(job.result.removed,1);assert.equal(job.freedBytes,preview.bytes);assert.equal(await fs.readFile(path.join(project,'package.json'),'utf8'),'{}');
+});
+
+test('a failed measurement leaves candidates listed with unknown sizes instead of inventing numbers',async t=>{
+ const f=await setup(t,{measure:async()=>new Map()}),project=path.join(f.workspace,'unmeasured');await fs.mkdir(path.join(project,'node_modules'),{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');await fs.writeFile(path.join(project,'node_modules/cache'),'output');const preview=await f.cleanup.cleanPreview({path:project});assert.equal(preview.bytes,null);assert.equal(preview.projects[0].items[0].bytes,null);const action=await f.cleanup.clean({token:preview.token,ids:preview.projects[0].items.map(row=>row.id)}),job=await f.jobs.settled(action.job);assert.equal(job.state,'done',job.error);assert.equal(job.result.bytes,null);assert.equal(job.result.removed,1);assert.equal(job.freedBytes,null);assert.equal(await fs.readFile(path.join(project,'package.json'),'utf8'),'{}');
+});
+
+test('a partial measurement is re-measured rather than shown as the folder’s size',async t=>{
+ const f=await setup(t,{measure:async paths=>new Map([[paths[0],3*1024*1024]])}),project=path.join(f.workspace,'partial'),candidate=path.join(project,'node_modules');await fs.mkdir(candidate,{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');await fs.writeFile(path.join(candidate,'cache'),Buffer.alloc(2*1024*1024,1));f.values.set(candidate,{bytes:1024,partial:true});
+ const preview=await f.cleanup.cleanPreview({path:project});assert.equal(preview.bytes,3*1024*1024);assert.equal(preview.projects[0].items[0].bytes,3*1024*1024);
+ const fallback=await setup(t,{measure:async()=>new Map()}),other=path.join(fallback.workspace,'partial'),otherCandidate=path.join(other,'node_modules');await fs.mkdir(otherCandidate,{recursive:true});await fs.writeFile(path.join(other,'package.json'),'{}');await fs.writeFile(path.join(otherCandidate,'cache'),'output');fallback.values.set(otherCandidate,{bytes:1024,partial:true});
+ const kept=await fallback.cleanup.cleanPreview({path:other});assert.equal(kept.bytes,1024);assert.equal(kept.projects[0].items[0].bytes,1024);
 });

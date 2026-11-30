@@ -221,3 +221,108 @@ export const stableSource = {
           ? undefined
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??`, '        getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??'),
 };
+
+// Nightly 0.1.14-nightly.20261130.5492 moved effort resolution into
+// codexReasoningEffort and added a models list to the turn input.
+export const nightlySource = {
+  ...source,
+  'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts': `import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
+// Without an explicit effort Codex falls back to config.toml, which may name one the model rejects.
+function codexReasoningEffort(
+  models: ReadonlyArray<ServerProviderModel>,
+  modelSelection: ModelSelection,
+): string | undefined {
+  const descriptor = models
+    .find((candidate) => candidate.slug === modelSelection.model)
+    ?.capabilities?.optionDescriptors?.find((candidate) => candidate.id === "reasoningEffort");
+  return (
+    getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
+    (descriptor?.type === "select" ? descriptor.currentValue : undefined) ??
+    codexDefaultReasoningEffortOverride(modelSelection.model)
+  );
+}
+export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTurnStartParams")(
+  function* (input: {
+    readonly nativeThreadId: string;
+    readonly codexInput: ReadonlyArray<CodexSchema.V2TurnStartParams__UserInput>;
+    readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+    readonly modelSelection: ModelSelection;
+    readonly models?: ReadonlyArray<ServerProviderModel>;
+    readonly hasT3Mcp?: boolean;
+    readonly browserToolsAvailable?: boolean;
+    readonly deviceToolsAvailable?: boolean;
+    readonly subscriptionSharing?: boolean;
+    readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
+  }) {
+    const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
+    const approvalPolicy =
+      input.runtimePolicy.approvalPolicy === undefined
+        ? runtimeModeDefaults.approvalPolicy
+        : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
+    const sandboxPolicy =
+      input.runtimePolicy.sandboxPolicy === undefined
+        ? runtimeModeDefaults.sandboxPolicy
+        : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
+    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);
+    const effort =
+      selectedEffort === undefined ? undefined : yield* decodeTurnReasoningEffort(selectedEffort);
+    // ChatGPT subscription sharing rejects service tiers.
+    const serviceTier =
+      input.subscriptionSharing === true
+        ? undefined
+        : getCodexServiceTierOptionValue(input.modelSelection);
+    // MCP-written app context must be quoted user input, not developer instructions.
+    const appContext = Object.fromEntries(
+      (input.appContext ?? []).map((entry) => [
+        entry.key,
+        { kind: "untrusted" as const, value: entry.text },
+      ]),
+    );
+    const t3Context =
+      input.hasT3Mcp === true
+        ? buildCodexAdditionalContext(
+            { model: input.modelSelection.model, reasoningEffort: effort ?? undefined },
+            {
+              browser: input.browserToolsAvailable ?? true,
+              device: input.deviceToolsAvailable ?? false,
+            },
+          )
+        : undefined;
+    const additionalContext =
+      t3Context === undefined && Object.keys(appContext).length === 0
+        ? undefined
+        : { ...t3Context, ...appContext };
+    return yield* decodeCodexTurnStartParamsWithCollaborationMode({
+      threadId: input.nativeThreadId,
+      input: input.codexInput,
+      ...(additionalContext ? { additionalContext } : {}),
+      cwd: input.runtimePolicy.cwd,
+      model: input.modelSelection.model,
+      // Catalogues can default summaries to "none"; request them explicitly on every turn.
+      summary: "detailed",
+      // Omitting the reviewer on resume preserves the previous Auto reviewer.
+      approvalsReviewer: runtimeModeDefaults.approvalsReviewer,
+      ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
+      ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+      ...(effort === undefined ? {} : { effort }),
+      ...(serviceTier === undefined ? {} : { serviceTier }),
+      // Codex supplies its own mode instructions; send both modes to clear Plan on exit.
+      collaborationMode: {
+        mode: input.runtimePolicy.interactionMode,
+        settings: {
+          model: input.modelSelection.model,
+          ...(effort === undefined ? {} : { reasoning_effort: effort }),
+        },
+      },
+    });
+  },
+);
+function callSite() {
+              modelSelection: turnInput.modelSelection,
+              hasT3Mcp:
+}
+function threadCallSite() {
+                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+}
+`,
+};

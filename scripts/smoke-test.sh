@@ -183,7 +183,7 @@ check "harness installer ships" "docker exec $NAME t3-harness --help"
 check "storage CLI ships" "docker exec $NAME t3-storage --help"
 boot_rejects_invalid_owner_ids() {
   local output status
-  for setting in PUID=invalid PGID=-1 PUID=4294967295; do
+  for setting in PUID=invalid PGID=-1 PUID=4294967295 PUID=0; do
     status=0
     output="$(docker run --rm --network none --read-only -e "$setting" "$IMAGE" 2>&1)" || status=$?
     [ "$status" -eq 1 ] || return 1

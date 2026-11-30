@@ -44,6 +44,10 @@ docker run -d --name t3code --restart unless-stopped \
   dizys/t3code-docker
 ```
 
+`PUID` and `PGID` should match the workspace owner. In a root shell, `id -u`
+is 0, which the container refuses: use `-e PUID=1000 -e PGID=1000` instead. A
+new, empty workspace owned by root is handed to that account on first start.
+
 1. **Get the setup key:** `docker exec t3code cat /home/t3/.t3/setup-key`
 2. **Open <http://localhost:3774>** and enter it. **Overview** walks you through
    the rest: set a public URL, pair a device with a QR code, and sign agents in

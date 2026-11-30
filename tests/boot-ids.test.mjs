@@ -21,8 +21,17 @@ test("invalid owner ids fail before account tools or volume changes", () => {
   }
 });
 
-test("default, zero, large and zero-padded owner ids reach boot as decimal integers", () => {
-  for (const [ids, expected] of [[{}, "1000:1000"], [{ PUID: "", PGID: "" }, "1000:1000"], [{ PUID: "0", PGID: "000" }, "0:0"], [{ PUID: "0001001", PGID: "4294967294" }, "1001:4294967294"]]) {
+test("root user ids fail before account tools or volume changes", () => {
+  for (const PUID of ["0", "000"]) {
+    const result = run({ PUID, PGID: "0" });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ERROR: PUID must be nonzero/);
+    assert.doesNotMatch(result.stderr, /validated:/);
+  }
+});
+
+test("valid owner ids reach boot as decimal integers", () => {
+  for (const [ids, expected] of [[{}, "1000:1000"], [{ PUID: "", PGID: "" }, "1000:1000"], [{ PGID: "000" }, "1000:0"], [{ PUID: "0001001", PGID: "4294967294" }, "1001:4294967294"]]) {
     const result = run(ids);
     assert.equal(result.status, 99);
     assert.equal(result.stderr, `validated:${expected}`);

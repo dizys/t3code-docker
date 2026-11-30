@@ -9,9 +9,10 @@ import { createLimiter,mapLimit,createCommandRunner } from './io.mjs';
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // One bounded du, never a walk: unmeasured candidates would otherwise show as
-// "Not measured" whenever the Storage scan has not covered them, hiding the
-// very folders this review exists to rank. A failed or partial pass leaves the
-// same candidates unmeasured, never invented numbers.
+// "Not measured" whenever the Storage scan has not covered them, and a
+// timed-out walk leaves a partial count that would read as the folder's real
+// size. A failed or partial pass falls back to what was known before, never
+// invented numbers.
 const measureCandidates=async paths=>{
   const rows=new Map();let stdout='';
   try{({stdout}=await createCommandRunner()('du',['-x','-B1','-s','--',...paths],{timeout:20_000,maxBuffer:1024*1024,env:{LC_ALL:'C'}}));}
@@ -39,7 +40,7 @@ export function createCleanup({policy,guard,sizes,git,rebuildable,activity,threa
       try{const listed=await directoryEntries(project),repo=await git.rootFor(project),analysis=await rebuildable.fresh(project,repo,listed.rows.map(row=>({...row,kind:row.stat?.isDirectory()?'folder':'file'})));reviewed+=analysis.candidates.length+analysis.kept.length;return {path:project,analysis};}
       catch(error){if(['EACCES','EPERM','ENOENT','missing','denied','changed','too-large'].includes(error.code))return kept('Could not read this folder completely. Kept for safety; open this project to review it separately.');throw error;}
     });
-    const running=await activity.fresh(),unmeasured=[...new Set(analyses.flatMap(({analysis})=>analysis.candidates.filter(row=>row.bytes===null).map(row=>row.path)))],measured=unmeasured.length?await measure(unmeasured):new Map(),groups=[],kept=[];let partial=false,total=0,unknown=false;
+    const running=await activity.fresh(),uncertain=[...new Set(analyses.flatMap(({analysis})=>analysis.candidates.filter(row=>row.bytes===null||row.bytesPartial).map(row=>row.path)))],measured=uncertain.length?await measure(uncertain):new Map(),groups=[],kept=[];let partial=false,total=0,unknown=false;
     for(const {path:project,analysis}of analyses){
       partial||=!!analysis.partial;const items=[];
       for(const row of analysis.kept)if(kept.length<2000)kept.push({...row,project:path.basename(project),path:path.relative(project,row.path)});
@@ -47,7 +48,7 @@ export function createCleanup({policy,guard,sizes,git,rebuildable,activity,threa
         const rule=await policy.classify(row.path);if(rule.managed||rule.ancestor){kept.push({project:path.basename(project),path:path.relative(project,row.path),reason:'Managed files are kept. Use Storage for this location.'});continue;}
         const stat=await fs.lstat(row.path,{bigint:true}),processes=users(running,row.path,path.basename(row.path)==='.next');
         const id='c_'+hash(row.path).slice(0,24),inUse=!running.complete?{complete:false,label:'Couldn’t check what’s running'}:processes.length?{complete:true,...processes[0],processes}:null;
-        const bytes=row.bytes===null?measured.get(row.path)??null:row.bytes;
+        const bytes=measured.get(row.path)??row.bytes;
         items.push({id,path:path.relative(project,row.path),absolutePath:row.path,bytes,recreate:row.recreate,group:row.group,checked:!inUse,inUse,revision:statRevision(stat)});if(bytes===null)unknown=true;else total+=bytes;
       }
       if(items.length)groups.push({name:path.basename(project),path:project,bytes:items.every(row=>row.bytes!==null)?items.reduce((sum,row)=>sum+row.bytes,0):null,items});

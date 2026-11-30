@@ -58,7 +58,7 @@ export function createRebuildableService({ sizes, git, workspace='/workspace', m
       const [stat,parent]=await Promise.all([fs.lstat(value).catch(()=>null),fs.lstat(path.dirname(value)).catch(()=>null)]);
       if(!stat){partial=true;return null;}
       if(!stat.isDirectory()||stat.isSymbolicLink())return null;
-      const common={path:value,bytes:sizes.facts(value,stat)?.bytes??null};
+      const fact=sizes.facts(value,stat),common={path:value,bytes:fact?.bytes??null,bytesPartial:!!fact?.partial};
       if(!mountFacts.available)return {...common,reason:'Mount boundaries could not be checked.'};
       if(stat.dev!==parent?.dev||mountPoints.has(value))return {...common,reason:'This folder is a mount point.'};
       if(await fs.realpath(value).catch(()=>null)!==value){partial=true;return {...common,reason:'This folder’s location changed. Measure it again.'};}

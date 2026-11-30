@@ -171,7 +171,7 @@ export function createStorageManager(options = {}) {
         await filesSizes.replace(sizes, { at: facts.at, partial });
         const { operation, policy, policyError, refreshing, ...inventory } = facts;
         await writeStorageJson(snapshotFile, { schema: 1, home: userHome, workspace, facts: inventory }, io);
-      } catch (error) { facts.error = error.message || "Storage could not be measured. Try again."; }
+      } catch (error) { facts.error = error.message || "Storage could not be measured. Try again."; console.warn(`[storage] ${facts.error}`); }
     })().finally(() => { facts.refreshing = false; scan = null; });
     return scan;
   };

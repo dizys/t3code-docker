@@ -151,9 +151,12 @@ unchecked and cannot be selected until those processes stop and the review is
 refreshed. Unknown activity also keeps the folder. Cleanup removes the reviewed
 build output permanently; source and Git history are preserved.
 
-The selected total is an estimate from the last measurement. Unknown sizes stay
-unknown. A cleanup carries on when its review closes; Transfers shows progress
-and the result. Run the project's install or build to recreate removed output.
+The selected total is an estimate from the last measurement. A candidate the
+last Storage scan has not measured is sized by one bounded `du` during the
+review itself, so a cold or failed scan never hides the space a folder holds.
+Unknown sizes stay unknown. A cleanup carries on when its review closes;
+Transfers shows progress and the result. Run the project's install or build to
+recreate removed output.
 When the disk is nearly full, Files links to Sizes, Free up space and Empty Trash.
 Storage's **Container data → Folder sizes** links back to Files for Projects,
 T3 Code data and backups.

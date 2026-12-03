@@ -205,6 +205,7 @@ RUN set -eux; \
 FROM base AS t3-native-build
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node
 COPY docker/runtime/ /src/docker/runtime/
+COPY docker/harness/version.mjs /src/docker/harness/version.mjs
 COPY scripts/build-t3-runtime.mjs /src/scripts/build-t3-runtime.mjs
 # The one bundled version pin; scripts/bump-versions.sh refreshes it.
 ARG T3_VERSION=0.1.13

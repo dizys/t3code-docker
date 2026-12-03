@@ -1,9 +1,12 @@
+import { existsSync } from "node:fs";
 import { archiveStem, releaseText } from "./releases.mjs";
 import { CHANNELS, channelOf, exactVersion, validPatchRevision } from "./state.mjs";
 import { PATCH_REVISION, ARTIFACT_TYPE, ARCHIVE_TYPE, distributionTag, channelTag, compatibleChannelTag, manifestUrl, distributionBlob } from "./distribution-spec.mjs";
 import { ARCHIVE_LIMIT, DOCUMENT_LIMIT, digestOfText as digestOf, isSha256Digest as digest } from "./release-bounds.mjs";
-import { compareVersions } from "../harness/version.mjs";
 import { registryRequest } from "./registry.mjs";
+
+const localVersion = new URL("../harness/version.mjs", import.meta.url);
+const { compareVersions } = await import(existsSync(localVersion) ? localVersion : "file:///opt/t3-harness/version.mjs");
 
 const INDEX = "application/vnd.oci.image.index.v1+json", MANIFEST = "application/vnd.oci.image.manifest.v1+json";
 

@@ -28,16 +28,16 @@ test("a missing Nightly artifact does not block a successful Stable check", asyn
 });
 
 test("image indexes, other patch revisions, wrong channels and duplicate platforms are rejected", async () => {
-  for (const mutate of [
-    (index) => { delete index.artifactType; },
-    (index) => { index.annotations['io.t3code.runtime.patch'] = 'b'.repeat(64); },
-    (index) => { index.annotations['io.t3code.runtime.version'] = version; },
-    (index) => { index.manifests.push(index.manifests.find((entry) => entry.platform.architecture === 'arm64')); },
+  for (const [mutate, error] of [
+    [(index) => { delete index.artifactType; }, /invalid integration metadata/],
+    [(index) => { index.annotations['io.t3code.runtime.patch'] = 'b'.repeat(64); }, /unexpected integration patch revision/],
+    [(index) => { index.annotations['io.t3code.runtime.version'] = version; }, /different release channel/],
+    [(index) => { index.manifests.push(index.manifests.find((entry) => entry.platform.architecture === 'arm64')); }, /exactly one/],
   ]) {
     const world = nativeRegistry({ stable: '0.1.2' });
     const url = manifestUrl(channelTag('stable')), index = JSON.parse(world.records.get(url));
     mutate(index); world.records.set(url, JSON.stringify(index));
-    await assert.rejects(packageRelease('stable', { ...world, arch: 'arm64' }), /patch|channel|exactly one/);
+    await assert.rejects(packageRelease('stable', { ...world, arch: 'arm64' }), error);
   }
 });
 

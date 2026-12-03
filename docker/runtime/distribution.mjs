@@ -9,7 +9,8 @@ const INDEX = "application/vnd.oci.image.index.v1+json", MANIFEST = "application
 
 export function validateDistributionIndex(index, expectedPatch = PATCH_REVISION) {
   const revision = index?.annotations?.["io.t3code.runtime.patch"];
-  if (index?.schemaVersion !== 2 || index.mediaType !== INDEX || index.artifactType !== ARTIFACT_TYPE || !validPatchRevision(revision) || (expectedPatch !== null && revision !== expectedPatch) || !exactVersion(index.annotations?.["io.t3code.runtime.version"]) || !Array.isArray(index.manifests)) throw new Error("The native runtime index has invalid integration metadata.");
+  if (index?.schemaVersion !== 2 || index.mediaType !== INDEX || index.artifactType !== ARTIFACT_TYPE || !exactVersion(index.annotations?.["io.t3code.runtime.version"]) || !Array.isArray(index.manifests)) throw new Error("The native runtime index has invalid integration metadata.");
+  if (!validPatchRevision(revision) || (expectedPatch !== null && revision !== expectedPatch)) throw new Error("The native runtime index has an invalid or unexpected integration patch revision.");
   const architectures = new Set();
   for (const entry of index.manifests) {
     const architecture = entry?.platform?.architecture;

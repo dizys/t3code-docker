@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { publishRuntime } from "./publish-t3-runtime.mjs";
 import { packageRelease, releaseForVersion } from "../docker/runtime/distribution.mjs";
 import { archiveStem } from "../docker/runtime/releases.mjs";
-import { PATCH_REVISION } from "../docker/runtime/distribution-spec.mjs";
+import { PATCH_REVISION, compatibleChannelTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
 
 const execute = promisify(execFile), root = await fs.mkdtemp(path.join(os.tmpdir(), "native-oci-smoke-"));
 const layout = path.join(root, "layout"), artifacts = path.join(root, "artifacts");
@@ -19,7 +19,7 @@ try {
     for (const arch of ["x64", "arm64"]) {
       const stem = archiveStem(version, arch), content = path.join(root, stem), output = path.join(artifacts, `native-${version}-${arch === "x64" ? "amd64" : "arm64"}`);
       await fs.mkdir(content, { recursive: true }); await fs.mkdir(output, { recursive: true });
-      await fs.writeFile(path.join(content, "package.json"), JSON.stringify({ name: "t3-runtime", version, containerPatch: { revision: PATCH_REVISION, source: "a".repeat(40), upstreamIntegrity: "sha256-" + "b".repeat(64) } }));
+      await fs.writeFile(path.join(content, "package.json"), JSON.stringify({ name: "t3-runtime", version, containerPatch: { revision: PATCH_REVISION, launcherProtocol: 4, source: "a".repeat(40), upstreamIntegrity: "sha256-" + "b".repeat(64) } }));
       const archive = path.join(output, `${stem}.tar.gz`);
       await execute("tar", ["-czf", archive, "-C", root, stem]);
       await fs.writeFile(path.join(output, "SHA256SUMS"), createHash("sha256").update(await fs.readFile(archive)).digest("hex") + `  ${stem}.tar.gz\n`);
@@ -39,6 +39,7 @@ try {
     return new Response(await fs.readFile(path.join(layout, "blobs/sha256", digest.slice(7))));
   };
   const stable = await packageRelease("stable", { fetcher }), nightly = await packageRelease("nightly", { fetcher });
+  assert.deepEqual(await (await fetcher(manifestUrl(compatibleChannelTag("stable")))).json(), await (await fetcher(manifestUrl(stable.distributionDigest))).json());
   assert.equal(stable.version, "0.1.3", "publishing an older version cannot move the Stable alias back");
   assert.equal(nightly.version, "0.1.4-nightly.20261026.1");
   await fs.writeFile(path.join(artifacts, "native-0.1.4-arm64/SHA256SUMS"), "0".repeat(64) + "  t3-0.1.4-linux-arm64.tar.gz\n");

@@ -4,7 +4,7 @@ import path from "node:path";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { CHANNELS, channelOf, exactVersion, readJson, writeJson } from "./state.mjs";
+import { CHANNELS, channelOf, exactVersion, readJson, validPatchRevision, writeJson } from "./state.mjs";
 import { PATCH_REVISION, distributionBlob } from "./distribution-spec.mjs";
 import { ARCHIVE_LIMIT as LIMIT, UNPACKED_LIMIT, RELEASE_HEADROOM as HEADROOM, SUMS_LIMIT, DOCUMENT_LIMIT } from "./release-bounds.mjs";
 import { registryRequest } from "./registry.mjs";
@@ -136,7 +136,7 @@ async function writableSpace(directory, required) {
 export async function unpackRelease(stage, release, { fetcher = fetch, run = execute } = {}) {
   const expectedUrl = release.patchRevision === undefined ? `${DOWNLOAD}/v${release.version}/${release.root}.tar.gz` : distributionBlob(String(release.integrity).replace("sha256-", "sha256:"));
   if (!["x64", "arm64"].some((arch) => archiveStem(release.version, arch) === release.root)
-    || (release.patchRevision !== undefined && release.patchRevision !== PATCH_REVISION)
+    || (release.patchRevision !== undefined && (!validPatchRevision(release.patchRevision) || (release.patchRevision !== PATCH_REVISION && release.compatibleFeed !== true)))
     || (release.size !== undefined && (!Number.isSafeInteger(release.size) || release.size <= 0 || release.size > LIMIT))
     || release.url !== expectedUrl
     || !/^sha256-[a-f0-9]{64}$/.test(release.integrity)) throw new Error("Invalid release download or checksum information.");

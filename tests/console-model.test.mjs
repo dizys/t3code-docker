@@ -1464,6 +1464,18 @@ test("an old image's cached native release cannot be offered as a patched integr
   assert.equal(M.runtimeView(s).integrationMissing, true);
 });
 
+test("a verified channel release can advance beyond the image patch revision", () => {
+  const runtime = { channel: 'nightly', version: '0.1.2-nightly.20261129.1',
+    patchRevision: 'a'.repeat(64), expectedPatchRevision: 'a'.repeat(64), checkedAt: NOW,
+    releases: { nightly: { version: '0.1.2-nightly.20261203.1', patchRevision: 'b'.repeat(64), compatibleFeed: true } } };
+  const status = { t3: { runtime } };
+  assert.equal(M.runtimeView(status).available, true);
+  runtime.version = runtime.releases.nightly.version;
+  runtime.patchRevision = runtime.releases.nightly.patchRevision;
+  assert.equal(M.runtimeView(status).available, false);
+  assert.equal(M.runtimeView(status).integrationMissing, false);
+});
+
 test("runtime freshness requires a successful check for the selected channel", () => {
   const s = { t3: { runtime: { channel: 'stable', version: '0.0.45', releases: { stable: { version: '0.0.45' } }, checkedAt: NOW } } };
   assert.equal(M.runtimeView(s).verified, true);

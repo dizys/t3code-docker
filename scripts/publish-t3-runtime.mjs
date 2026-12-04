@@ -9,7 +9,7 @@ import { exactVersion, channelOf } from "../docker/runtime/state.mjs";
 import { archiveStem } from "../docker/runtime/releases.mjs";
 import { compareVersions } from "../docker/harness/version.mjs";
 import { releaseForVersion, validateDistributionIndex } from "../docker/runtime/distribution.mjs";
-import { PATCH_REVISION, REPOSITORY, ARTIFACT_TYPE, ARCHIVE_TYPE, distributionTag, channelTag } from "../docker/runtime/distribution-spec.mjs";
+import { PATCH_REVISION, REPOSITORY, ARTIFACT_TYPE, ARCHIVE_TYPE, distributionTag, channelTag, compatibleChannelTag } from "../docker/runtime/distribution-spec.mjs";
 
 const execute = promisify(execFile), INDEX = "application/vnd.oci.image.index.v1+json";
 export async function publishRuntime(version, directory, { run = execute, layout = process.env.T3_RUNTIME_PUBLISH_LAYOUT, sourceSha = process.env.GITHUB_SHA } = {}) {
@@ -34,7 +34,7 @@ export async function publishRuntime(version, directory, { run = execute, layout
         const bytes = await fs.readFile(archive), hash = createHash("sha256").update(bytes).digest("hex");
         if ((await fs.readFile(path.join(dir, "SHA256SUMS"), "utf8")).trim() !== `${hash}  ${file}`) throw new Error("A tested native artifact failed its checksum.");
         const manifest = JSON.parse((await execute("tar", ["-xOf", archive, `${stem}/package.json`], { maxBuffer: 1024 * 1024 })).stdout);
-        if (manifest.name !== "t3-runtime" || manifest.version !== version || manifest.containerPatch?.revision !== PATCH_REVISION || !/^[a-f0-9]{40}$/.test(manifest.containerPatch.source) || !/^sha256-[a-f0-9]{64}$/.test(manifest.containerPatch.upstreamIntegrity)) throw new Error("Native artifact provenance differs from this source patch.");
+        if (manifest.name !== "t3-runtime" || manifest.version !== version || manifest.containerPatch?.revision !== PATCH_REVISION || ![3, 4].includes(manifest.containerPatch.launcherProtocol) || !/^[a-f0-9]{40}$/.test(manifest.containerPatch.source) || !/^sha256-[a-f0-9]{64}$/.test(manifest.containerPatch.upstreamIntegrity)) throw new Error("Native artifact provenance differs from this source patch.");
         await fs.copyFile(archive, path.join(output, file));
         prepared.push({ file, platform, source: manifest.containerPatch.source });
       }
@@ -67,12 +67,17 @@ export async function publishRuntime(version, directory, { run = execute, layout
         }
       }
     }
-    const channel = channelOf(version), alias = channelTag(channel), current = await lookup(alias);
-    if (current) validateDistributionIndex(current);
-    const currentVersion = current?.annotations?.["io.t3code.runtime.version"];
-    if (current && (current.artifactType !== ARTIFACT_TYPE || current.annotations?.["io.t3code.runtime.patch"] !== PATCH_REVISION || !exactVersion(currentVersion) || channelOf(currentVersion) !== channel)) throw new Error("Native channel alias has invalid provenance.");
-    if (!current || compareVersions(version, currentVersion) >= 0) {
-      const aliasFile = path.join(output, "alias.json"); await fs.writeFile(aliasFile, JSON.stringify(existing));
+    const channel = channelOf(version);
+    const aliasFile = path.join(output, "alias.json");
+    await fs.writeFile(aliasFile, JSON.stringify(existing));
+    for (const [alias, expectedPatch] of [[channelTag(channel), PATCH_REVISION], [compatibleChannelTag(channel), null]]) {
+      const current = await lookup(alias);
+      if (current) {
+        validateDistributionIndex(current, expectedPatch);
+        const currentVersion = current.annotations["io.t3code.runtime.version"];
+        if (channelOf(currentVersion) !== channel) throw new Error("Native channel alias has invalid provenance.");
+        if (compareVersions(version, currentVersion) <= 0) continue;
+      }
       await command(["manifest", "push", "--media-type", INDEX, `${destination}:${alias}`, aliasFile]);
     }
     return { version, patchRevision: PATCH_REVISION, tag, channel, registry: layout ? "local OCI layout" : "ghcr.io", publicReadVerified: !layout };

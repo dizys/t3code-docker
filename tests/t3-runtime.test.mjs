@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { nativeRegistry } from "./fixtures/native-registry.mjs";
-import { PATCH_REVISION, channelTag, distributionTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
+import { PATCH_REVISION, channelTag, compatibleChannelTag, distributionTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
 import { runtimePaths, writeJson, readJson, readSelection, selectedRuntime, releaseDirectory, exactVersion } from "../docker/runtime/state.mjs";
 import { createRuntimeManager, packageRelease, installRelease, executableVersion } from "../docker/runtime/manager.mjs";
 import { recoverUpdate, restoreDatabase, snapshotDatabase, syncAuthentication, pruneRuntimes, projectScopes } from "../docker/runtime/supervisor.mjs";
@@ -75,6 +75,33 @@ async function databaseWithWal(t, file, value) {
   await waitFor(() => committed);
   return { stop };
 }
+
+test("the runtime channel advances across image patch revisions", async () => {
+  const current = nativeRegistry();
+  const patchRevision = "b".repeat(64);
+  const nextVersion = "0.0.46-nightly.20261012.3000";
+  const next = nativeRegistry({ stable: null, nightly: nextVersion, patchRevision });
+  const shared = manifestUrl(compatibleChannelTag("nightly"));
+  const local = manifestUrl(channelTag("nightly"));
+  current.records.set(shared, next.records.get(local));
+  for (const [url, text] of next.records) {
+    if (url.includes("/manifests/sha256:")) current.records.set(url, text);
+  }
+
+  for (const arch of ["x64", "arm64"]) {
+    const target = await packageRelease("nightly", { fetcher: current.fetcher, arch });
+    assert.equal(target.version, nextVersion);
+    assert.equal(target.patchRevision, patchRevision);
+    assert.equal(target.compatibleFeed, true);
+  }
+
+  const index = JSON.parse(current.records.get(shared));
+  index.annotations["io.t3code.runtime.patch"] = PATCH_REVISION;
+  current.records.set(shared, JSON.stringify(index));
+  await assert.rejects(packageRelease("nightly", { fetcher: current.fetcher }), /manifest has invalid integration metadata/);
+  current.records.delete(shared);
+  assert.equal((await packageRelease("nightly", { fetcher: current.fetcher })).version, NIGHTLY);
+});
 
 test("only stable and real nightly versions can select a runtime", () => {
   for (const version of ["0.0.45", NIGHTLY]) assert.equal(exactVersion(version), true);
@@ -245,7 +272,7 @@ test("switching checks report the requested channel independently of the selecte
   assert.match(stable.error, /stable offline/);
   assert.equal(nightly.error, null);
   assert.equal(nightly.channels.nightly.version, NIGHTLY);
-  assert.equal(calls.filter(url => url.startsWith('https://ghcr.io/')).length, 4, 'concurrent channel checks share anonymous registry authentication');
+  assert.equal(calls.filter(url => url.startsWith('https://ghcr.io/token?')).length, 1, 'concurrent channel checks share anonymous registry authentication');
   await assert.rejects(manager.check({ channel: 'preview' }), /Stable or Nightly/);
 });
 

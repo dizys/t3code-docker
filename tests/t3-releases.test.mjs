@@ -72,6 +72,15 @@ test("a patched build stages separately from the same unpatched version and reco
   assert.equal(await readJson(f.paths.selection), null);
 });
 
+test("a newer patch can stage when selected by the compatible feed", async (t) => {
+  const revision = "c".repeat(64);
+  const f = await fixture(t, { native: true, revision });
+  const release = { ...f.release, patchRevision: revision };
+  await assert.rejects(installRelease(f.paths, release, f), /Invalid release download/);
+  const target = await installRelease(f.paths, { ...release, compatibleFeed: true }, f);
+  assert.equal((await readJson(path.join(target, ".installed.json"))).patchRevision, revision);
+});
+
 test("an archive with a valid checksum but a different native patch never executes or becomes selectable", async (t) => {
   const f = await fixture(t, { native: true, revision: "c".repeat(64) });
   let executed = false;

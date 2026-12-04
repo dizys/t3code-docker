@@ -3171,7 +3171,8 @@
     if (!target) return;
     const current = state.status?.t3?.runtime;
     const switching = current?.channel !== channel;
-    const integrationUpdate = !switching && target === current?.version && checked.channels[channel].patchRevision !== current?.patchRevision;
+    const integrationUpdate = !switching && target === current?.version && checked.channels[channel].patchRevision === current?.expectedPatchRevision && checked.channels[channel].patchRevision !== current?.patchRevision;
+    if (!switching && target === current?.version && !integrationUpdate) return;
     const name = channel === 'nightly' ? 'Nightly' : 'Stable';
     const ok = await Kit.confirm({
       title: switching ? 'Switch to ' + name + '?' : integrationUpdate ? 'Install T3 integration update?' : 'Update T3 Code?',

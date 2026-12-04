@@ -24,8 +24,8 @@ this setup console.
 Idle tracks console and client activity, not agent turns: a turn that
 outlasts the idle time with every client closed can still be interrupted.
 T3 Code keeps running while the release downloads, verifies
-its SHA-256 digest against the OCI artifact descriptor and checks the image's
-patch revision and container supervisor compatibility. Image builds use the same
+its SHA-256 digest against the OCI artifact descriptor, checks that the packaged
+patch revision matches the registry metadata and verifies supervisor compatibility. Image builds use the same
 source patch set and matching upstream client assets and native libraries.
 Once ready, only T3 Code restarts. Active agent turns and its terminals stop;
 clients reconnect. The Setup service and container keep running. A failed or
@@ -47,7 +47,10 @@ separately from patched variants until cache cleanup can remove them safely.
 
 Runtime builds are published as OCI artifacts in the existing public GHCR
 package. Downloads use anonymous read access and need no GitHub login or token.
-Only builds matching the image's patch set are offered. A registry outage,
+The versioned runtime channel carries tested builds across source patch changes.
+Same-version integration updates use builds for the image's own patch set. Older
+images that only read patch-specific feeds need an image upgrade to use the shared
+channel. A registry outage,
 missing build, invalid checksum or incompatible startup keeps the running version
 selected and reports the error. Checks also compare the compatible feed with
 upstream GitHub releases for the selected channel. If upstream is newer, Setup

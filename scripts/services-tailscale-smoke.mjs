@@ -66,8 +66,11 @@ const httpGet = (url, options = {}) => new Promise((resolve, reject) => {
 const exercise = async () => {
   assert.ok(process.getuid() > 0, 'ordinary applications must not need root or proxy settings');
   const peer = JSON.parse(await fs.readFile('/tmp/tailscale-fixture-peer.json', 'utf8')), name = peer.dnsName.replace(/\.$/, ''), address = peer.ips.find(ip => net.isIP(ip) === 4);
-  assert.equal((await lookup(name, { family: 4 })).address, address);
-  assert.equal((await lookup(name.split('.')[0], { family: 4 })).address, address);
+  await until('MagicDNS resolves the full and short peer names', async () => {
+    assert.equal((await lookup(name, { family: 4 })).address, address);
+    assert.equal((await lookup(name.split('.')[0], { family: 4 })).address, address);
+    return true;
+  });
   await until('tailnet peer TCP connectivity', async () => await tcp(name, 9088) === 'tcp-roundtrip');
   assert.equal(await tcp(address, 9088), 'tcp-roundtrip');
   assert.equal(await udp(name), 'udp-roundtrip'); assert.equal(await udp(address), 'udp-roundtrip');

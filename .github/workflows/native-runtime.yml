@@ -35,7 +35,6 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       versions: ${{ steps.plan.outputs.versions }}
-      revision: ${{ steps.plan.outputs.revision }}
       bundled: ${{ steps.plan.outputs.bundled }}
       nightly: ${{ steps.plan.outputs.nightly }}
     steps:
@@ -116,7 +115,7 @@ jobs:
       contents: read
       packages: write
     concurrency:
-      group: native-publish-${{ needs.plan.outputs.revision }}
+      group: native-runtime-publish
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4

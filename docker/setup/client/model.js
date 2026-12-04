@@ -130,10 +130,11 @@ const T3Model = (() => {
     const phases = { checking: 'Checking release', downloading: 'Downloading', verifying: 'Verifying download', stopping: 'Restarting T3 Code', snapshot: 'Saving a recovery snapshot', starting: 'Starting new version', restoring: 'Restoring previous version' };
     const busy = Boolean(op && phases[op.phase]);
     const target = runtime.releases?.[runtime.channel];
-    const compatible = !runtime.expectedPatchRevision || target?.patchRevision === runtime.expectedPatchRevision;
+    const imagePatch = !runtime.expectedPatchRevision || target?.patchRevision === runtime.expectedPatchRevision;
+    const compatible = imagePatch || target?.compatibleFeed;
     const release = compatible ? target?.version : null;
-    const integrationMissing = Boolean(runtime.expectedPatchRevision && runtime.patchRevision !== runtime.expectedPatchRevision);
-    const integrationUpdate = Boolean(release === runtime.version && target?.patchRevision && target.patchRevision !== runtime.patchRevision);
+    const integrationMissing = Boolean(runtime.expectedPatchRevision && runtime.patchRevision !== runtime.expectedPatchRevision && !target?.compatibleFeed);
+    const integrationUpdate = Boolean(imagePatch && release === runtime.version && target?.patchRevision && target.patchRevision !== runtime.patchRevision);
     const available = Boolean(release && (isNewer(release, runtime.version) || integrationUpdate));
     const targetVersion = busy ? op.version : available ? release : null;
     return { ...runtime, busy, phaseText: busy ? phases[op.phase] : null,

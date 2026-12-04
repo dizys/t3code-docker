@@ -14,5 +14,7 @@ for (const patch of patches) {
 export const PATCH_REVISION = hash.digest("hex");
 export const distributionTag = (version) => `native-t3-v${version}-p${PATCH_REVISION.slice(0, 16)}`;
 export const channelTag = (channel) => `native-t3-${channel}-p${PATCH_REVISION.slice(0, 16)}`;
+// Bump the channel contract when new artifacts require an incompatible image.
+export const compatibleChannelTag = (channel) => `native-t3-${channel}-v1`;
 export const manifestUrl = (reference) => `${REGISTRY}/v2/${REPOSITORY}/manifests/${reference}`;
 export const distributionBlob = (digest) => `${REGISTRY}/v2/${REPOSITORY}/blobs/${digest}`;

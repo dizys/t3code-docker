@@ -2,11 +2,11 @@ import { createHash } from "node:crypto";
 import { PATCH_REVISION, ARTIFACT_TYPE, ARCHIVE_TYPE, distributionTag, channelTag, manifestUrl } from "../../docker/runtime/distribution-spec.mjs";
 
 const hash = (value) => "sha256:" + createHash("sha256").update(value).digest("hex");
-export function nativeRegistry({ stable = "0.0.45", nightly = "0.0.46-nightly.20261011.2980", layerDigest = "sha256:" + "0".repeat(64), layerSize = 100 } = {}) {
+export function nativeRegistry({ stable = "0.0.45", nightly = "0.0.46-nightly.20261011.2980", layerDigest = "sha256:" + "0".repeat(64), layerSize = 100, patchRevision = PATCH_REVISION } = {}) {
   const records = new Map(), calls = [];
   for (const [channel, version] of [["stable", stable], ["nightly", nightly]]) {
     if (!version) continue;
-    const annotations = { "io.t3code.runtime.version": version, "io.t3code.runtime.patch": PATCH_REVISION };
+    const annotations = { "io.t3code.runtime.version": version, "io.t3code.runtime.patch": patchRevision };
     const manifests = ["amd64", "arm64"].map((architecture) => {
       const text = JSON.stringify({ schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json", artifactType: ARTIFACT_TYPE, annotations,
         layers: [{ mediaType: ARCHIVE_TYPE, digest: layerDigest, size: layerSize }] });

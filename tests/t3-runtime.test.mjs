@@ -390,7 +390,7 @@ if (context.update) {
   if (mode === 'ready') process.send({type:'prepared',updateId:context.update.id});
 }
 process.on('message', msg => { if (msg.type === 'committed') fs.writeFileSync(path.join(home, 'activated'), version); });
-process.on('SIGTERM', () => process.exit(143));
+process.on('SIGTERM', () => { if (mode !== 'stuck') process.exit(143); });
 setInterval(() => {}, 1000);
 `;
   await fs.writeFile(path.join(dir, "t3"), code, { mode: 0o755 });
@@ -417,8 +417,8 @@ test("starting a retained runtime refreshes only its image-owned Setup bridge", 
   assert.deepEqual(await fs.readFile(path.join(directory,'t3')),binaryBefore);
 });
 
-async function supervisor(t, env, timeout = 2000, authenticationTimeoutMs, commitHealthMs = 100) {
-  const options = { preparedTimeoutMs: timeout, commitHealthMs, ...(authenticationTimeoutMs === undefined ? {} : { authenticationTimeoutMs }) };
+async function supervisor(t, env, timeout = 2000, authenticationTimeoutMs, commitHealthMs = 100, extra = {}) {
+  const options = { preparedTimeoutMs: timeout, commitHealthMs, ...(authenticationTimeoutMs === undefined ? {} : { authenticationTimeoutMs }), ...extra };
   const driver = `import {runSupervisor} from ${JSON.stringify(new URL('../docker/runtime/supervisor.mjs', import.meta.url).href)}; process.exitCode = await runSupervisor(['serve'], ${JSON.stringify(options)});`;
   const child = spawn(process.execPath, ["--input-type=module", "-e", driver], { env, stdio: "pipe" });
   let log = "";
@@ -449,6 +449,32 @@ test("the supervisor handles restart requests without signaling a PID read from 
     const next = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
     return Number.isInteger(next) && next > 1 && next !== Number(first) && next !== process.pid;
   });
+  assert.doesNotThrow(() => process.kill(sup.child.pid, 0));
+});
+
+test("a restart forces out a T3 Code process that never exits after SIGTERM", async (t) => {
+  const { env, paths } = await world(t);
+  // Mirrors a release that finished its own shutdown but stayed alive, which
+  // left the supervisor waiting and every client on the starting page.
+  await fakeRuntime(paths, "0.0.45", "stuck", true);
+  const sup = await supervisor(t, env, 2000, undefined, 100, { restartTimeoutMs: 300 });
+  // These children ignore SIGTERM: kill them outright so a regression fails
+  // this test instead of hanging the whole run.
+  cleanups.get(t).push(async () => {
+    sup.child.kill("SIGKILL");
+    const starts = await fs.readFile(path.join(env.T3CODE_HOME, "starts"), "utf8").catch(() => "");
+    for (const pid of starts.split("\n").map((line) => Number(line.split(" ")[1])).filter(Number.isInteger)) {
+      try { process.kill(pid, "SIGKILL"); } catch {}
+    }
+  });
+  const first = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
+  await fs.writeFile(path.join(paths.run, "restart"), "requested");
+  await waitFor(async () => {
+    const next = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
+    return Number.isInteger(next) && next > 1 && next !== first;
+  });
+  assert.throws(() => process.kill(first, 0), { code: "ESRCH" });
+  assert.match(sup.log(), /did not exit within 1 seconds of the restart request/);
   assert.doesNotThrow(() => process.kill(sup.child.pid, 0));
 });
 

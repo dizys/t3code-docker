@@ -379,7 +379,7 @@ export async function recoverUpdate(paths) {
   await removeSnapshots(paths);
 }
 
-export async function runSupervisor(args, { env = process.env, preparedTimeoutMs = 120_000, authenticationTimeoutMs = 120_000, bundledLauncherProtocol, commitHealthMs = COMMIT_HEALTH_MS } = {}) {
+export async function runSupervisor(args, { env = process.env, preparedTimeoutMs = 120_000, authenticationTimeoutMs = 120_000, bundledLauncherProtocol, commitHealthMs = COMMIT_HEALTH_MS, restartTimeoutMs = 60_000 } = {}) {
   const paths = runtimePaths(env);
   await fs.mkdir(paths.run, { recursive: true, mode: 0o700 });
   const pidFile = path.join(paths.run, "t3.pid");
@@ -400,6 +400,15 @@ export async function runSupervisor(args, { env = process.env, preparedTimeoutMs
     if (!stopping && !target?.restartRequested && existsSync(restartFile) && target?.process.exitCode === null && target.process.signalCode === null) {
       target.restartRequested = true;
       target.process.kill("SIGTERM");
+      // A child that finishes its own shutdown but never exits (a live agent
+      // process can hold it open) would otherwise keep every client on the
+      // "starting" page until the container restarts. Force it after a deadline.
+      const deadline = setTimeout(() => {
+        if (target.process.exitCode !== null || target.process.signalCode !== null) return;
+        console.error(`[t3code] T3 Code did not exit within ${Math.ceil(restartTimeoutMs / 1000)} seconds of the restart request; stopping it`);
+        target.process.kill("SIGKILL");
+      }, restartTimeoutMs);
+      target.done.then(() => clearTimeout(deadline));
     }
   }, 250);
   restartTimer.unref();

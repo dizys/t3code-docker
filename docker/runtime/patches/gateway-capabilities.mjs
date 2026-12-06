@@ -57,9 +57,34 @@ export function patchGatewayCapabilities(source) {
     if (!entry.model.aliases?.some((alias) => customAliases.has(alias.toLowerCase()))) {`);
   change(files[2], 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
     'import { getModelSelectionStringOptionValue, getProviderOptionCurrentValue, getProviderOptionDescriptors, modelSelectionsEqual, readCustomModelEntries } from "@t3tools/shared/model";');
-  change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
-    '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
-  change(files[2], `    const selectedEffort =
+  // Upstream 0.1.14 added a `models` array to the turn input for catalog
+  // defaults. Keep our `customModels` override alongside it; older sources
+  // place `hasT3Mcp` directly after `modelSelection`.
+  if (next[files[2]].includes('    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly hasT3Mcp?: boolean;')) {
+    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly hasT3Mcp?: boolean;',
+      '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
+  } else {
+    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
+      '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
+  }
+  // Upstream 0.1.14 centralised effort defaults in `codexReasoningEffort`,
+  // which already consults the `models` catalog. Explicit per-instance
+  // capabilities still win; otherwise keep the upstream fallback verbatim.
+  if (next[files[2]].includes('    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);')) {
+    change(files[2], '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);', `    const explicitCapabilities = readCustomModelEntries(input.customModels ?? []).find(
+      (entry) => entry.slug === input.modelSelection.model && entry.capabilities !== null,
+    )?.capabilities;
+    const explicitEffort = explicitCapabilities ? getProviderOptionCurrentValue(
+      getProviderOptionDescriptors({
+        caps: explicitCapabilities,
+        selections: input.modelSelection.options,
+      }).find((descriptor) => descriptor.id === "reasoningEffort"),
+    ) : undefined;
+    const selectedEffort = explicitCapabilities
+      ? (typeof explicitEffort === "string" ? explicitEffort : undefined)
+      : codexReasoningEffort(input.models ?? [], input.modelSelection);`);
+  } else {
+    change(files[2], `    const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);`, `    const explicitCapabilities = readCustomModelEntries(input.customModels ?? []).find(
       (entry) => entry.slug === input.modelSelection.model && entry.capabilities !== null,
@@ -74,6 +99,7 @@ export function patchGatewayCapabilities(source) {
       ? (typeof explicitEffort === "string" ? explicitEffort : undefined)
       : getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
         codexDefaultReasoningEffortOverride(input.modelSelection.model);`);
+  }
   change(files[2], '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
     '              modelSelection: turnInput.modelSelection,\n              customModels: adapterOptions.settings.customModels,\n              hasT3Mcp:');
   change(files[3], 'export const ServerConfig = Schema.Struct({', `export const ServerConfig = Schema.Struct({

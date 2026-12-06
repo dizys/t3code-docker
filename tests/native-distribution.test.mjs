@@ -5,6 +5,7 @@ import { registryRequest } from "../docker/runtime/registry.mjs";
 import { packageRelease, releaseForVersion } from "../docker/runtime/distribution.mjs";
 import { PATCH_REVISION, distributionTag, channelTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
 import { files, patchProjectDirectory } from "../docker/runtime/patches/project-directory.mjs";
+import { files as capabilityFiles, patchGatewayCapabilities } from "../docker/runtime/patches/gateway-capabilities.mjs";
 
 const version = "0.1.3-nightly.20261025.3692";
 
@@ -139,4 +140,48 @@ test("mixed cwd anchors fail before modifying upstream source", () => {
   const before = structuredClone(input);
   assert.throws(() => patchProjectDirectory(input), /no longer matches/);
   assert.deepEqual(input, before);
+});
+
+const capabilityFixture = (codexAdapter) => ({
+  [capabilityFiles[0]]: '  const nameOverrides = new Map(\n    entries.filter((entry) => entry.name !== entry.slug).map((entry) => [entry.slug, entry.name]),\n  );\n  const resolvedBuiltInModels = builtInModels.map((model) => {\n    const name = nameOverrides.get(model.slug);\n    if (!name) return model;\n    const { shortName: _shortName, ...rest } = model;\n    return { ...rest, name };\n  });',
+  [capabilityFiles[1]]: '  const builtInModels = catalog.models.map((entry) => {\n    if (!entry.model.aliases?.some((alias) => customAliases.has(alias.toLowerCase()))) {',
+  [capabilityFiles[2]]: codexAdapter,
+  [capabilityFiles[3]]: 'export const ServerConfig = Schema.Struct({',
+  [capabilityFiles[4]]: '          secretProviderSettings: true,',
+  [capabilityFiles[5]]: '  getModelSelectionStringOptionValue,\n  readCustomModelEntries,\n      const reasoningEffort =\n        (fellBack\n          ? undefined\n          : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??\n        DEFAULT_TEXT_GENERATION_REASONING_EFFORT;\n          "--config",\n          `model_reasoning_effort="${reasoningEffort}"`,',
+});
+
+const oldCodexAdapter = [
+  'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
+  '    readonly modelSelection: ModelSelection;',
+  '    readonly hasT3Mcp?: boolean;',
+  '    const selectedEffort =',
+  '      getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??',
+  '      codexDefaultReasoningEffortOverride(input.modelSelection.model);',
+  '              modelSelection: turnInput.modelSelection,',
+  '              hasT3Mcp:',
+].join('\n');
+
+const newCodexAdapter = [
+  'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
+  '    readonly modelSelection: ModelSelection;',
+  '    readonly models?: ReadonlyArray<ServerProviderModel>;',
+  '    readonly hasT3Mcp?: boolean;',
+  '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
+  '              modelSelection: turnInput.modelSelection,',
+  '              hasT3Mcp:',
+].join('\n');
+
+test("gateway capabilities patch supports pre-0.1.14 and 0.1.14 codex turn inputs", () => {
+  for (const adapter of [oldCodexAdapter, newCodexAdapter]) {
+    const input = capabilityFixture(adapter), before = structuredClone(input);
+    const patched = patchGatewayCapabilities(input);
+    assert.deepEqual(input, before);
+    assert.match(patched[capabilityFiles[2]], /readonly customModels\?: CodexSettings\["customModels"\]/);
+    assert.match(patched[capabilityFiles[2]], /explicitCapabilities/);
+    assert.match(patched[capabilityFiles[2]], /customModels: adapterOptions\.settings\.customModels/);
+  }
+  const input = capabilityFixture(newCodexAdapter);
+  const patched = patchGatewayCapabilities(input);
+  assert.match(patched[capabilityFiles[2]], /codexReasoningEffort\(input\.models \?\? \[\], input\.modelSelection\)/);
 });

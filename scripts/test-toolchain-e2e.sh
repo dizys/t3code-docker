@@ -434,7 +434,9 @@ settings_now="$(settings_body)"
 T3_IDS="$(t3_ids)"
 if grok_retired; then
   info "T3 runs Grok Build through its Cursor SDK; the grok CLI is checked as a managed agent only"
-  is "T3's retired Grok ACP driver reports nothing installed" "false" "$(snapshot_installed grok)"
+  # Usually there is no grok snapshot at all, which reads as empty.
+  grok_installed="$(snapshot_installed grok)"
+  is "T3's retired Grok ACP driver reports nothing installed" "false" "${grok_installed:-false}"
 fi
 for id in $T3_IDS; do
   d="$(driver_kind "$id")"

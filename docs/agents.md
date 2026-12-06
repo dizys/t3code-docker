@@ -13,11 +13,19 @@ credentials where the server never looks.
 | Claude Code | Claude | `t3-login claude` |
 | Codex | Codex | `t3-login codex` |
 | OpenCode | OpenCode | `t3-login opencode` |
-| Cursor | Cursor (executable `cursor-agent`) | `t3-login cursor` |
-| Grok Build | Grok Build | `t3-login grok` |
+| Cursor | Cursor (executable `cursor-agent`)¹ | `t3-login cursor` |
+| Grok Build | Grok Build¹ | `t3-login grok` |
 | Muse Code | Muse Code (Nightly) | `t3-login muse` |
 | Pi | Pi | `t3-login pi`, then `/login` |
 | Antigravity | Antigravity (runtime installed by T3 Code) | — |
+
+¹ From T3 Code 0.1.14 (Nightly `0.1.14-nightly.20261201.5530` onward), T3 Code
+runs **Grok Build** through an SDK built into its Cursor provider, and turns its
+old Grok provider off. The `grok` and `cursor-agent` CLIs still install, sign in
+and run in terminals, but T3 Code's chat no longer uses either one. Grok Build
+in T3 Code is off until you turn it on in T3 Code's provider settings, and it
+keeps its own sign-in: sign in there, or add `CURSOR_API_KEY` to that provider.
+`t3-login` doesn't sign it in.
 
 **Antigravity** isn't a CLI that mise installs. T3 Code runs Google's
 Antigravity runtime, which it downloads itself (about 650 MB) into its own data

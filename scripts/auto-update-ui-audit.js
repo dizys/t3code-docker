@@ -94,6 +94,9 @@ const geometry = () => {
       const runtime = { ...fixture.t3?.runtime, channel: 'stable', version: '0.1.0',
         expectedPatchRevision: null, patchRevision: null,
         releases: { stable: { version: '0.1.0' }, nightly: { version: '0.1.1-nightly.20261017.1' } }, checkedAt: 1, checking: false,
+        // The live container's own check may carry a warning (upstream ahead
+        // of the runtime feed). This audit owns every runtime field it asserts.
+        checkWarning: null,
         checkError: "GitHub's release API rate limit was reached. Try checking again later; the running version was kept.", operation: null, supported: true };
 
       let requestedChannel;

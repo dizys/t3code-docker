@@ -15,7 +15,7 @@
 // a partial failure leaves a row that says which agent needs it.
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { ACCENTS, AGENTS, NO_KEY, PRESETS, PROTOCOLS, UNSUPPORTED_AGENTS, agentOf, presetOf } from './gateways/catalog.mjs';
+import { ACCENTS, AGENTS, NO_KEY, PRESETS, PROTOCOLS, RETIRED_AGENTS, UNSUPPORTED_AGENTS, agentOf, presetOf, retiredAgentIds } from './gateways/catalog.mjs';
 import { parseAddress, suggestName } from './gateways/address.mjs';
 import { cleanCapabilities, cleanModelIds, harnessMajor, validModelId } from './gateways/models.mjs';
 import { desiredInstance, differences, fileText, filesFor, instanceIdFor, mergeInstance, modelsFor, modelsToHide, reachesProcess } from './gateways/adapters.mjs';
@@ -107,7 +107,7 @@ const observed = (gateway, probe) => {
   return { check: checkOf(probe), latest: ids, latestCapabilities: knows ? capabilities : appliedCapabilities };
 };
 
-export function createGatewayService({ baseDir, home, env = process.env, io, t3, vault, processes, fetchImpl = globalThis.fetch, lookup, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onEvent = () => {}, getHarness, nativeCodexModels = readCodexModels } = {}) {
+export function createGatewayService({ baseDir, home, env = process.env, io, t3, vault, processes, fetchImpl = globalThis.fetch, lookup, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onEvent = () => {}, getHarness, nativeCodexModels = readCodexModels, t3Version = async () => null, compareVersions } = {}) {
   const store = createGatewayStore({ io, baseDir }), filesDir = gatewayFilesDir(baseDir);
   const probes = new Map();       // digest of address and key -> { at, probe }, so Connect reuses the test just shown
   const settling = new Map();     // gateway id -> { started, again }, while its instances start
@@ -132,7 +132,8 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
 
   const readT3 = async ({ fresh = false } = {}) => {
     if (!fresh && read && now() - readAt < READ_REUSE_MS) return read;
-    const pending = t3.read().then(value => ({ ok: true, ...value }), error => ({ ok: false, error: String(error?.message ?? error).slice(0, 240), code: error?.code ?? 'unavailable', instances: {}, providers: [] }));
+    const retired = Promise.resolve().then(t3Version).then(version => retiredAgentIds(version, compareVersions), () => []);
+    const pending = Promise.all([t3.read(), retired]).then(([value, ids]) => ({ ok: true, ...value, retired: ids }), error => ({ ok: false, error: String(error?.message ?? error).slice(0, 240), code: error?.code ?? 'unavailable', instances: {}, providers: [], retired: [] }));
     read = pending; readAt = now();
     return pending;
   };
@@ -191,6 +192,9 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     for (const agent of AGENTS) {
       const instanceId = instanceIdFor(gateway.id, agent), wanted = gateway.agents[agent.id], actual = state.instances[instanceId];
       if (!wanted?.on && !actual) continue;
+      // This T3 Code disables the driver itself. Keep the saved choice and any
+      // instance as they are, for a switch back to a release that still runs it.
+      if (wanted?.on && state.retired?.includes(agent.id)) { results.push({ agent: agent.id, ok: true, action: 'none' }); continue; }
       try {
         // An agent turned off keeps its instance, so its threads stay readable.
         if (!wanted?.on) {
@@ -430,7 +434,8 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
       key: !gateway.credentialId ? { state: 'none' } : !vaultKey ? { state: 'missing', credentialId: gateway.credentialId } : { state: 'saved', credentialId: gateway.credentialId, changedAt: vaultKey.changedAt },
       check: gateway.check ?? null, models: { ids: gateway.models?.ids ?? [], manual: gateway.models?.manual ?? [], at: gateway.models?.at ?? null, capabilities: cleanCapabilities(gateway.models?.ids ?? [], gateway.models?.capabilities) },
       latest: gateway.latest ?? null, latestCapabilities: gateway.latest ? cleanCapabilities(gateway.latest, gateway.latestCapabilities) : null, settling: settling.has(gateway.id), limits: limitsOf(gateway, state, reports),
-      agents: AGENTS.map(agent => agentRow(gateway, agent, state, vaultKey)), createdAt: gateway.createdAt,
+      // Rows match the catalog's columns: a retired agent is listed with the unsupported ones instead.
+      agents: AGENTS.filter(agent => !state.retired?.includes(agent.id)).map(agent => agentRow(gateway, agent, state, vaultKey)), createdAt: gateway.createdAt,
     };
   };
 
@@ -442,6 +447,13 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     return [{ ...found, file: shown, active: gateways.some(gateway => gateway.agents.claude?.on) }];
   };
 
+  /** What the page may offer. A retired agent moves to the list of agents a gateway can't serve, with why. */
+  const catalogFor = state => {
+    const retired = RETIRED_AGENTS.filter(entry => state.retired?.includes(entry.id));
+    return { presets: PRESETS, agents: AGENTS.filter(agent => !state.retired?.includes(agent.id)),
+      unsupported: [...UNSUPPORTED_AGENTS, ...retired.map(({ id, name, reason }) => ({ id, name, reason }))], protocols: PROTOCOLS };
+  };
+
   const status = async () => {
     const [{ gateways, revision }, state, keys] = await Promise.all([store.read(), readT3(), vault.list().catch(() => [])]);
     const reports = await readHubReports(state);
@@ -449,7 +461,7 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     return {
       ok: true, revision, gateways: gateways.map(gateway => viewOf(gateway, state, keys, reports)), conflicts: await conflictsFor(gateways),
       t3: { available: state.ok, error: state.ok ? null : state.error, code: state.ok ? null : state.code, hubs: Boolean(state.hubs), hubUrls: Object.values(state.hubSources ?? {}).map(source => source?.url).filter(Boolean) },
-      catalog: { presets: PRESETS, agents: AGENTS, unsupported: UNSUPPORTED_AGENTS, protocols: PROTOCOLS }, keys,
+      catalog: catalogFor(state), keys,
     };
   };
 
@@ -511,6 +523,8 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     const selection = cleanSelection(input.gateway.agents ?? []), manual = cleanManual(input.gateway.manual), typed = cleanKey(input.key);
     const state = await requireT3(), { gateways, revision } = await store.read();
     if (input.revision !== undefined && input.revision !== revision) throw new GatewayError('Gateways changed in another window. Refresh before adding this one.', 409, 'conflict');
+    const retired = RETIRED_AGENTS.find(entry => selection.includes(entry.id) && state.retired?.includes(entry.id));
+    if (retired) throw new GatewayError(retired.reason, 409, 'unsupported', { field: 'agents' });
     const key = await resolveKey({ key: typed, credentialId: input.credentialId ?? undefined }), managementKey = cleanManagementKey(input.managementKey);
     if (managementKey) await verifyHub(url, managementKey, state, undefined, privateHost);
     const result = recentProbe(url, key, privateHost) ?? await probe(url, key, privateHost);
@@ -568,6 +582,7 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     if (!agent || typeof input.connected !== 'boolean') throw new GatewayError('Choose an agent.');
     if (input.scope !== undefined && !['compatible', 'all'].includes(input.scope)) throw new GatewayError('Choose which models to show.');
     const state = await requireT3(), { gateways } = await current(input.revision), previous = find(gateways, input.id), row = previous.agents[agent.id];
+    if (input.connected && state.retired?.includes(agent.id)) throw new GatewayError(RETIRED_AGENTS.find(entry => entry.id === agent.id).reason, 409, 'unsupported');
     if (input.connected && !row?.on && previous.check?.protocols?.[agent.protocol] === 'missing') throw new GatewayError(`This gateway has no ${PROTOCOLS[agent.protocol].name} API, which ${agent.name} needs.`, 409, 'unsupported');
     const next = { ...previous, agents: { ...previous.agents, [agent.id]: { ...row, scope: input.scope ?? row?.scope ?? 'compatible', keyAt: row?.keyAt ?? null, on: input.connected } } };
     await store.update(undefined, rows => rows.map(entry => entry.id === next.id ? next : entry));
@@ -666,6 +681,7 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
     const connected = gateways.filter(gateway => gateway.agents.grok?.on);
     if (!connected.length) return;
     const state = await requireT3(), agent = AGENTS.find(agent => agent.id === 'grok');
+    if (state.retired?.includes(agent.id)) return { updated: 0 };
     const results = [];
     for (const gateway of connected) {
       try {

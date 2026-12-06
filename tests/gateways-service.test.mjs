@@ -13,6 +13,8 @@ import { parse as parseToml } from '../docker/setup/vendor/toml-patch.mjs';
 import { createMcpService } from '../docker/setup/mcp.mjs';
 import { createSkillsService } from '../docker/setup/skills.mjs';
 import { nativeModels } from './fixtures/codex-models.mjs';
+import { compareVersions } from '../docker/harness/version.mjs';
+import { RETIRED_AGENTS, retiredAgentIds } from '../docker/setup/gateways/catalog.mjs';
 
 const REDACTED = { redacted: true };
 const redacted = instance => ({ ...instance, environment: instance.environment?.map(row => row.sensitive ? { ...row, value: '', valueRedacted: true } : row) });
@@ -88,7 +90,7 @@ async function harness(t, options = {}) {
   const home = path.join(root, 'home'), t3 = fakeT3(options), vault = fakeVault();
   await fs.mkdir(path.join(home, '.claude'), { recursive: true });
   const stopped = [], processes = { stop: async (agent, instanceId) => { stopped.push(instanceId); return 1; } };
-  const service = createGatewayService({ baseDir: path.join(root, 'state'), home, env: {}, io: options.io ?? fs, t3, vault, processes, lookup: options.lookup, nativeCodexModels: options.nativeCodexModels ?? (async () => nativeModels), wait: options.wait ?? (() => Promise.resolve()), ...(options.now ? { now: options.now } : {}), ...(options.getHarness ? { getHarness: options.getHarness } : {}) });
+  const service = createGatewayService({ baseDir: path.join(root, 'state'), home, env: {}, io: options.io ?? fs, t3, vault, processes, lookup: options.lookup, nativeCodexModels: options.nativeCodexModels ?? (async () => nativeModels), wait: options.wait ?? (() => Promise.resolve()), ...(options.now ? { now: options.now } : {}), ...(options.getHarness ? { getHarness: options.getHarness } : {}), ...(options.t3Version ? { t3Version: options.t3Version, compareVersions } : {}) });
   return { service, t3, vault, home, root, stopped, processes, gateway: await gatewayServer(t, options.gatewayModels) };
 }
 const add = (h, agents = ['claude', 'codex', 'opencode'], over = {}) => h.service.create({ allowPrivateHost: true, gateway: { name: 'My Proxy', preset: 'cliproxyapi', url: h.gateway.url, agents, ...over }, key: 'sk-one' });
@@ -186,6 +188,53 @@ test('Pi and Grok lifecycle stays scoped through reapply, rotation, model change
   assert.equal(await fs.stat(piFile).catch(() => null), null);
   assert.equal(await fs.stat(path.join(grokHome, 'config.toml')).catch(() => null), null);
   assert.deepEqual(h.t3.state.instances, direct);
+});
+
+test('a T3 Code that retired its Grok ACP driver neither offers nor connects Grok', async t => {
+  const grok = { driver: 'grok', config: { binaryPath: '/launchers/grok' } };
+  const h = await harness(t, { t3Version: async () => '0.1.14', instances: { grok } });
+  const reason = RETIRED_AGENTS.find(entry => entry.id === 'grok').reason;
+  const before = await h.service.status();
+  assert.deepEqual(before.catalog.agents.map(agent => agent.id), ['claude', 'codex', 'opencode', 'pi']);
+  assert.deepEqual(before.catalog.unsupported.find(entry => entry.id === 'grok'), { id: 'grok', name: 'Grok Build', reason });
+  await assert.rejects(add(h, ['codex', 'grok']), { code: 'unsupported', message: reason });
+  assert.deepEqual(Object.keys(h.t3.state.instances).filter(id => id.includes('_gw_')), [], 'a refused create connects nothing');
+  const { id } = await add(h, ['codex']);
+  await assert.rejects(turn(h, id, 'grok', true), { code: 'unsupported', message: reason });
+  const view = (await h.service.status()).gateways.find(row => row.id === id);
+  assert.deepEqual(view.agents.map(row => row.id), ['claude', 'codex', 'opencode', 'pi'], 'rows match the columns the page draws');
+  assert.equal(h.t3.state.instances[`grok_gw_${id}`], undefined);
+  assert.deepEqual(h.t3.state.instances.grok, grok, 'the default Grok instance is left alone');
+});
+
+test('a saved Grok connection survives a T3 Code that retired the driver, untouched', async t => {
+  let version = '0.1.13';
+  const h = await harness(t, { t3Version: async () => version, gatewayModels: ['grok-custom'], instances: { grok: { driver: 'grok', config: { binaryPath: '/launchers/grok' } } } });
+  assert.ok((await h.service.status()).catalog.agents.some(agent => agent.id === 'grok'), 'Stable 0.1.13 still runs Grok through its CLI');
+  const { id, results } = await add(h, ['grok']);
+  assert.ok(results.every(row => row.ok), JSON.stringify(results));
+  await settled(h);
+  const saved = structuredClone(h.t3.state.instances[`grok_gw_${id}`]), writes = h.t3.writes.length;
+  assert.ok(saved, 'connected on 0.1.13');
+  version = '0.1.14-nightly.20261201.5530';
+  const { revision } = await h.service.status();
+  const reapplied = await h.service.reapply({ id, revision });
+  assert.deepEqual(reapplied.results.filter(row => row.agent === 'grok'), [{ agent: 'grok', ok: true, action: 'none' }]);
+  assert.deepEqual(h.t3.state.instances[`grok_gw_${id}`], saved);
+  assert.equal(h.t3.writes.length, writes, 'nothing is written for a driver this T3 Code disables');
+});
+
+test('Grok retires exactly from the release that replaced its ACP driver', () => {
+  const retired = version => retiredAgentIds(version, compareVersions);
+  for (const version of ['0.1.13', '0.1.14-nightly.20261130.5492']) assert.deepEqual(retired(version), [], version);
+  for (const version of ['0.1.14-nightly.20261201.5530', '0.1.14-nightly.20261204.5719', '0.1.14', '0.1.15-nightly.20261205.5786']) assert.deepEqual(retired(version), ['grok'], version);
+  for (const version of [null, '', undefined]) assert.deepEqual(retired(version), []);
+  assert.deepEqual(retiredAgentIds('0.1.14', undefined), [], 'no comparator, no guess');
+});
+
+test('an unknown T3 Code version retires nothing', async t => {
+  const h = await harness(t, { t3Version: async () => { throw new Error('no runtime'); } });
+  assert.ok((await h.service.status()).catalog.agents.some(agent => agent.id === 'grok'));
 });
 
 test('Grok preserves behavior and resources without sharing direct routing, auth or sessions', async t => {

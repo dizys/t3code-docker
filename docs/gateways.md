@@ -63,6 +63,12 @@ the API paths work. Ordinary LAN and Tailscale addresses remain supported.
 | Pi | OpenAI Chat Completions (`/v1/chat/completions`) | A per-instance provider extension, without changing its home |
 | Grok Build | OpenAI Responses (`/v1/responses`) | A private home with explicit model routes |
 
+Grok Build connects only on a T3 Code that still runs the `grok` CLI: Stable
+0.1.13 and earlier, or a Nightly before `0.1.14-nightly.20261201.5530`. Later
+releases run Grok Build through an SDK built into T3 Code, which only talks to its
+own service, and switch the old Grok driver off. There, Grok is listed with the
+agents a gateway can't serve, and a saved Grok connection is kept but not applied.
+
 A test shows which of these your gateway offers, and an agent it can't serve
 can't be turned on. Each agent has a column on the page: select a cell to turn that
 agent on or off, or to choose its models.

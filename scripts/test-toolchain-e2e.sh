@@ -280,11 +280,20 @@ snapshot_installed() { # id — true/false from T3's cached provider snapshot
   field '.installed // false' "$(cache_body "$(driver_kind "$1")")"
 }
 
+# T3 Code 0.1.14 (Nightly 20261201.5530 onward) replaced its Grok ACP driver,
+# which ran the grok CLI, with the Grok Build SDK built into its Cursor driver
+# (upstream #46363). The cursor snapshot then presents as "Grok Build" and the
+# grok driver is disabled for good, so it never reports installed. The grok CLI
+# itself is still a managed agent: everything below that is not T3's own
+# snapshot keeps checking it.
+grok_retired() { [ "$(field '.displayName // empty' "$(cache_body cursor)")" = "Grok Build" ]; }
+t3_ids() { if grok_retired; then echo "claude codex opencode cursor"; else echo "$IDS"; fi; }
+
 wait_for_all_snapshots() { # timeout seconds
   local deadline=$((SECONDS + $1)) id ready installed
   while :; do
     ready=1
-    for id in $IDS; do
+    for id in $(t3_ids); do
       installed="$(snapshot_installed "$id")"
       [ "$installed" = "true" ] || ready=0
     done
@@ -412,9 +421,9 @@ else
 fi
 
 if wait_for_all_snapshots 600; then
-  ok "T3 produced all five provider snapshots"
+  ok "T3 produced a snapshot for every provider it runs"
 else
-  no "T3 did not produce all five provider snapshots"
+  no "T3 did not produce a snapshot for every provider it runs"
   for id in $IDS; do
     info "$id snapshot: $(cache_body "$(driver_kind "$id")" | head -c 1200)"
   done
@@ -422,7 +431,12 @@ fi
 
 declare -A T3_VERSION=()
 settings_now="$(settings_body)"
-for id in $IDS; do
+T3_IDS="$(t3_ids)"
+if grok_retired; then
+  info "T3 runs Grok Build through its Cursor SDK; the grok CLI is checked as a managed agent only"
+  is "T3's retired Grok ACP driver reports nothing installed" "false" "$(snapshot_installed grok)"
+fi
+for id in $T3_IDS; do
   d="$(driver_kind "$id")"
   body="$(cache_body "$d")"
   is "$id T3 snapshot reports installed" "true" "$(field '.installed // false' "$body")"

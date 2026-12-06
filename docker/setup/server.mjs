@@ -621,6 +621,9 @@ const gateways = createGatewayService({ baseDir: STATE_DIR, home: CONTEXT_HOME, 
   t3: createGatewayT3(t3Api), vault: createGatewayVault(credentialStore), processes: createGatewayProcesses(),
   getHarness: async (provider) => (await harnessCache.snapshotCheap()).harnesses?.find((row) => row.id === provider),
   onEvent: (text) => recordEvent("gateway.saved", text),
+  // The running release decides which drivers a gateway can still steer.
+  t3Version: async () => (await runtimeManager.status())?.version ?? null,
+  compareVersions: (left, right) => harnessModule.compareVersions(left, right),
 });
 let filesPromise, filesInstance, filesPayloads = 0;
 const loadFiles = () => filesPromise ??= loadStorage().then(storage => createFilesService({

@@ -4,7 +4,7 @@ import { buildNodeImage, nativeRuntimePlan } from "../scripts/native-runtime-pla
 import { DOCUMENT_LIMIT } from "../docker/runtime/release-bounds.mjs";
 
 const stable = "0.1.9", nightly = "0.1.10-nightly.20261114.4709";
-function upstream(packages = { [stable]: "26.12.1", [nightly]: "26.13.1" }) {
+function upstream(packages = { [stable]: "26.12.1", [nightly]: "26.13.1" }, feed = { stable, nightly }) {
   const calls = [];
   return {
     calls,
@@ -17,7 +17,8 @@ function upstream(packages = { [stable]: "26.12.1", [nightly]: "26.13.1" }) {
       assert.equal(options.headers.authorization, undefined, "Public source reads must not forward credentials.");
       return Response.json({ engines: { node: packages[version] } });
     },
-    resolveRelease: async channel => ({ version: channel === "stable" ? stable : nightly }),
+    resolveRelease: async channel => ({ version: feed[channel] }),
+    resolveUpstream: async channel => (channel === "stable" ? stable : nightly),
   };
 }
 
@@ -52,9 +53,25 @@ test("scheduled native plans resolve both channels and deduplicate repeated rele
   const output = await nativeRuntimePlan({ ...world });
   assert.deepEqual(JSON.parse(output.versions), [stable, nightly]);
   const repeated = upstream();
-  const one = await nativeRuntimePlan({ ...repeated, resolveRelease: async () => ({ version: stable }) });
+  const one = await nativeRuntimePlan({ ...repeated, resolveUpstream: async () => stable });
   assert.equal(JSON.parse(one.matrix).include.length, 2);
   assert.equal(repeated.calls.length, 1);
+});
+
+test("scheduled plans build upstream releases ahead of the compatible feed", async () => {
+  let feedCalls = 0;
+  const world = upstream(undefined, { stable: "0.1.8", nightly: "0.1.9-nightly.20261113.4601" });
+  const output = await nativeRuntimePlan({ ...world, resolveRelease: async () => { feedCalls++; return { version: "0.0.0" }; } });
+  assert.deepEqual(JSON.parse(output.versions), [stable, nightly]);
+  assert.equal(JSON.parse(output.matrix).include.length, 4);
+  assert.equal(feedCalls, 0, "A reachable upstream leaves the lagging feed alone.");
+});
+
+test("an unreachable upstream falls back to rebuilding the compatible feed", async () => {
+  const world = upstream();
+  const output = await nativeRuntimePlan({ ...world, resolveUpstream: async () => { throw new Error("GitHub's release API rate limit was reached."); } });
+  assert.deepEqual(JSON.parse(output.versions), [stable, nightly]);
+  assert.equal(JSON.parse(output.matrix).include.length, 4);
 });
 
 test("unsupported Node declarations cannot select arbitrary or floating builder images", async () => {

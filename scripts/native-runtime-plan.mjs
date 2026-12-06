@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { packageRelease, fetchRelease, releaseText } from "../docker/runtime/releases.mjs";
+import { packageRelease, latestReleaseVersion, fetchRelease, releaseText } from "../docker/runtime/releases.mjs";
 import { exactVersion } from "../docker/runtime/state.mjs";
 import { PATCH_REVISION } from "../docker/runtime/distribution-spec.mjs";
 import { DOCUMENT_LIMIT } from "../docker/runtime/release-bounds.mjs";
@@ -20,12 +20,24 @@ export async function buildNodeImage(version, { fetcher = fetch } = {}) {
   return `node:${node}-trixie-slim`;
 }
 
-export async function nativeRuntimePlan({ requested, bundled = false, pinned, fetcher = fetch, resolveRelease = packageRelease } = {}) {
+// The hourly schedule tracks upstream releases so the compatible feed advances
+// without a manual dispatch. When upstream cannot be reached, fall back to
+// rebuilding the feed's known versions instead of failing the run.
+async function scheduledVersions({ fetcher, resolveRelease, resolveUpstream }) {
+  try {
+    return await Promise.all([resolveUpstream("stable", { fetcher }), resolveUpstream("nightly", { fetcher })]);
+  } catch (error) {
+    console.error(`[native-runtime] upstream channel lookup failed (${error.message}); rebuilding the compatible feed instead.`);
+    return (await Promise.all([resolveRelease("stable", { fetcher }), resolveRelease("nightly", { fetcher })])).map((release) => release.version);
+  }
+}
+
+export async function nativeRuntimePlan({ requested, bundled = false, pinned, fetcher = fetch, resolveRelease = packageRelease, resolveUpstream = latestReleaseVersion } = {}) {
   if (requested && !exactVersion(requested)) throw new Error("Choose an exact upstream T3 release.");
   pinned ??= /ARG T3_VERSION=(\S+)/.exec(fs.readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))?.[1];
   const versions = requested ? [requested] : bundled
     ? [pinned, (await resolveRelease("nightly", { fetcher })).version]
-    : (await Promise.all([resolveRelease("stable", { fetcher }), resolveRelease("nightly", { fetcher })])).map((release) => release.version);
+    : await scheduledVersions({ fetcher, resolveRelease, resolveUpstream });
   if (!versions.every(exactVersion)) throw new Error("Native build plan contains an invalid version.");
   const unique = [...new Set(versions)];
   const releases = await Promise.all(unique.map(async version => ({ version, buildNodeImage: await buildNodeImage(version, { fetcher }) })));

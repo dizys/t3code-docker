@@ -45,5 +45,21 @@ export const UNSUPPORTED_AGENTS = Object.freeze([
   Object.freeze({ id: 'antigravity', name: 'Antigravity', reason: 'The Antigravity runtime used by T3 Code has no verified gateway adapter.' }),
 ]);
 
+/**
+ * Agents a T3 Code release no longer runs through a driver a gateway can steer.
+ * T3 Code replaced its Grok ACP driver, which ran the `grok` CLI, with the Grok
+ * Build SDK built into its Cursor driver (upstream #46363, first shipped in
+ * Nightly 0.1.14-nightly.20261201.5530 and Stable 0.1.14). It force-disables
+ * every `grok` instance from then on.
+ */
+export const RETIRED_AGENTS = Object.freeze([
+  Object.freeze({ id: 'grok', name: 'Grok Build', since: '0.1.14-nightly.20261201.5530', reason: 'This T3 Code runs Grok Build through its built-in SDK, which only talks to its own service.' }),
+]);
+/** Ids retired in this T3 Code version. An unknown version retires nothing. */
+export const retiredAgentIds = (version, compareVersions) => {
+  if (typeof version !== 'string' || !version || typeof compareVersions !== 'function') return [];
+  return RETIRED_AGENTS.filter(entry => { try { return compareVersions(version, entry.since) >= 0; } catch { return false; } }).map(entry => entry.id);
+};
+
 /** Colours for a gateway's instances in T3 Code's model picker. Picked once, then kept. */
 export const ACCENTS = Object.freeze(['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6']);

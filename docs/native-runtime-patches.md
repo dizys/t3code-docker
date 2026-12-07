@@ -57,11 +57,16 @@ workspace roots, setting sources and system prompt. Antigravity links global
 instruction files and modular rules into each private `GEMINI_HOME`, alongside
 upstream's skill links. Authentication, hooks and other profile settings stay
 private. MCP configuration is copied into an owner-only snapshot: disabled
-servers are omitted and `serverUrl` is normalized to the installed ACP loader's
-`url` spelling. Content-addressed snapshots identify bridge-owned files across
-starts; manual or private conflicts remain untouched and fail with their path.
-Concurrent profile setup is serialized. Removing the global source removes only
-the bridge's matching snapshot. Changes apply when a session starts.
+servers are omitted and `serverUrl` is also written as `url` for older ACP
+loaders. T3 0.1.14 links the raw `config/mcp_config.json` itself, and
+Antigravity 1.5.25 still connects to servers marked `disabled`, so the patch
+removes that file from upstream's link list. The bridge replaces upstream's
+raw link left by an earlier start, and the CLI's 0-byte placeholder.
+Content-addressed snapshots identify bridge-owned files across starts; manual
+or private conflicts remain untouched and fail with their path, which reaches
+the session error. Concurrent profile setup is serialized. Removing the global
+source removes only the bridge's links and snapshots. Changes apply when a
+session starts.
 
 Linux ARM64 runners use upstream's native `build-exe` command without a
 cross-build target, retaining its SEA injection workaround for 16/64 KiB page

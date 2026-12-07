@@ -43,36 +43,57 @@ async function syncUserResources(profile: string, userHome: string) {
 }
 
 const fingerprint = (text: string) => createHash("sha256").update(text).digest("hex");
+const snapshotName = /^\.t3-user-mcp-([a-f0-9]{64})\.json$/;
+const absent = (error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; return null; };
+// A content-addressed snapshot identifies bridge ownership without a
+// separate marker that could go stale after an interrupted write.
+async function isSnapshot(file: string) {
+  const match = snapshotName.exec(path.basename(file));
+  if (!match) return false;
+  const info = await fs.lstat(file).catch(absent);
+  return !!info?.isFile() && info.size <= 1024 * 1024 && fingerprint(await fs.readFile(file, "utf8")) === match[1];
+}
+// Snapshots left behind when another link replaced the bridge's.
+async function removeStaleSnapshots(directory: string, keep: string | null) {
+  for (const name of await fs.readdir(directory).catch(absent) ?? []) {
+    const snapshot = path.join(directory, name);
+    if (snapshot !== keep && await isSnapshot(snapshot)) await fs.rm(snapshot, { force: true });
+  }
+}
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 async function syncAntigravityUserMcp(profile: string, userHome: string) {
   const source = path.join(userHome, ".gemini/config/mcp_config.json"), file = path.join(profile, "config/mcp_config.json");
   if (source === file) return;
   const stat = await fs.stat(source).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; return null; });
   const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; return null; });
-  let owned: string | null = null, priorLink: string | null = null;
+  let owned: string | null = null, priorLink: string | null = null, replaceable = false;
   if (existing) {
-    // A content-addressed snapshot identifies bridge ownership without a
-    // separate marker that could go stale after an interrupted write.
     if (existing.isSymbolicLink()) {
       priorLink = await fs.readlink(file);
-      const match = /^\.t3-user-mcp-([a-f0-9]{64})\.json$/.exec(priorLink);
-      if (match) {
-        const snapshot = path.join(path.dirname(file), priorLink);
-        const info = await fs.lstat(snapshot).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; return null; });
-        if (info?.isFile() && info.size <= 1024 * 1024 && fingerprint(await fs.readFile(snapshot, "utf8")) === match[1]) owned = snapshot;
-      }
+      const snapshot = path.join(path.dirname(file), priorLink);
+      if (snapshotName.test(priorLink) && await isSnapshot(snapshot)) owned = snapshot;
+      // T3 0.1.14 links the raw global file, which Antigravity reads without
+      // honoring disabled. The runtime patch stops that; take over its links.
+      else replaceable = path.resolve(path.dirname(file), priorLink) === source;
+    } else {
+      // The CLI writes a 0-byte placeholder when it starts without a config.
+      replaceable = existing.isFile() && existing.size === 0;
     }
-    if (!owned) { if (stat) throw conflict(file); return; }
+    if (!owned && !replaceable) { if (stat) throw conflict(file); return; }
   }
   const unchanged = async () => {
-    const current = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; return null; });
+    const current = await fs.lstat(file).catch(absent);
     if (!existing) { if (current) throw conflict(file); return; }
-    if (!current?.isSymbolicLink() || current.ino !== existing.ino || current.dev !== existing.dev || await fs.readlink(file) !== priorLink) throw conflict(file);
+    if (!current || current.ino !== existing.ino || current.dev !== existing.dev) throw conflict(file);
+    if (priorLink === null ? !current.isFile() || current.size !== 0 : !current.isSymbolicLink() || await fs.readlink(file) !== priorLink) throw conflict(file);
     if (owned && fingerprint(await fs.readFile(owned, "utf8")) !== path.basename(owned).slice(13, -5)) throw conflict(file);
   };
   if (!stat) {
     await unchanged();
-    if (owned) { await fs.unlink(file); await fs.unlink(owned); }
+    // An empty placeholder stays; a link to the missing source is dangling.
+    if (priorLink !== null) await fs.unlink(file);
+    if (owned) await fs.unlink(owned);
+    await removeStaleSnapshots(path.dirname(file), null);
     return;
   }
   if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error("Antigravity MCP configuration must be a regular file within 1 MiB.");
@@ -124,4 +145,5 @@ async function syncAntigravityUserMcp(profile: string, userHome: string) {
     await fs.rm(temporary, { force: true });
     if (created && !published) await fs.rm(snapshot, { force: true });
   }
+  await removeStaleSnapshots(path.dirname(file), snapshot);
 }

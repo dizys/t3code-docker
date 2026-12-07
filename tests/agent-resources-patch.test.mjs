@@ -90,6 +90,44 @@ test('Antigravity snapshots serialize concurrent starts, track removals and pres
   assert.equal(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers.private.command, 'keep');
 });
 
+test('Antigravity takes over T3 0.1.14 raw MCP links and empty CLI placeholders', async t => {
+  const { linkAntigravityUserResources, directory } = await moduleFor(t, 'antigravity-user-resources');
+  const home = path.join(directory, 'home'), profile = path.join(directory, 'profile'), root = path.join(home, '.gemini');
+  const source = path.join(root, 'config/mcp_config.json'), target = path.join(profile, 'config/mcp_config.json');
+  // The profile state #171 reports: an older snapshot plus upstream's links.
+  await put(source, JSON.stringify({ mcpServers: { on: { command: 'server' }, off: { command: 'must-not-run', disabled: true } } }));
+  await put(path.join(root, 'AGENTS.md'), '# Global');
+  await linkAntigravityUserResources(profile, home);
+  const stale = await fs.readlink(target);
+  await fs.unlink(target); await fs.symlink(source, target);
+  await fs.unlink(path.join(profile, 'AGENTS.md')); await fs.symlink(path.join(root, 'AGENTS.md'), path.join(profile, 'AGENTS.md'));
+  await put(source, JSON.stringify({ mcpServers: { next: { command: 'server' }, off: { command: 'must-not-run', disabled: true } } }));
+  await linkAntigravityUserResources(profile, home);
+  assert.match(await fs.readlink(target), /^\.t3-user-mcp-[a-f0-9]{64}\.json$/);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers), ['next']);
+  assert.deepEqual((await fs.readdir(path.dirname(target))).filter(name => name.startsWith('.t3-user-mcp-')), [await fs.readlink(target)]);
+  assert.notEqual(await fs.readlink(target), stale);
+  assert.equal(await fs.readFile(path.join(profile, 'AGENTS.md'), 'utf8'), '# Global');
+  // A raw link to a removed source is dangling, and goes with it.
+  await fs.unlink(target); await fs.symlink(source, target); await fs.unlink(source);
+  await linkAntigravityUserResources(profile, home);
+  await assert.rejects(fs.lstat(target), { code: 'ENOENT' });
+  assert.deepEqual((await fs.readdir(path.dirname(target))).filter(name => name.startsWith('.t3-user-mcp-')), []);
+  // The CLI's 0-byte placeholder stays until a global config appears.
+  await fs.writeFile(target, '');
+  await linkAntigravityUserResources(profile, home);
+  assert.equal((await fs.lstat(target)).isFile(), true);
+  await put(source, '{"mcpServers":{"later":{"command":"server"}}}');
+  await linkAntigravityUserResources(profile, home);
+  assert.equal((await fs.lstat(target)).isSymbolicLink(), true);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers), ['later']);
+  // A link elsewhere, or a placeholder with content, is still private.
+  await fs.unlink(target); await fs.writeFile(target, '{}');
+  await assert.rejects(linkAntigravityUserResources(profile, home), /private settings.*mcp_config.json/);
+  await fs.unlink(target); await fs.symlink(path.join(root, 'config/other.json'), target);
+  await assert.rejects(linkAntigravityUserResources(profile, home), /private settings.*mcp_config.json/);
+});
+
 test('Cursor keeps its primary project, source layers and tool protocol while adding one global instruction workspace', async t => {
   const { withCursorGlobalInstructions, directory } = await moduleFor(t, 'cursor-global-instructions');
   const options = { apiKey: 'private', local: { cwd: '/project', dirs: ['/other-project'], settingSources: ['user', 'project'], sandboxOptions: { enabled: true } } };
@@ -113,6 +151,22 @@ test('the resource bridges are registered and reject source drift and repeated a
   assert.match(next[files[1]], /withCursorGlobalInstructions/);
   assert.ok(creates.every(file => typeof next[file] === 'string'));
   assert.ok(patches.some(patch => patch.name === 'agent-resources'));
+  assert.match(next[files[0]], /Effect\.tryPromise\(\{\n    try: \(\) => linkAntigravityUserResources\(geminiHome, userHome\),\n    catch: \(cause\) => authSupportError\(cause instanceof Error \? cause\.message/);
   assert.throws(() => patchAgentResources(next), /already exists/);
   assert.throws(() => patchAgentResources({ ...source, [files[1]]: '' }), /no longer matches/);
+});
+
+test('the bridge stays the only owner of the profile MCP file on T3 0.1.14 and later', () => {
+  const list = mcp => `const antigravityUserConfigFiles = [\n  ["AGENTS.md"],\n  ["GEMINI.md"],\n  ["config", "skills.json"],\n${mcp ? '  ["config", "mcp_config.json"],\n' : ''}] as const;\n`;
+  const source = mcp => ({
+    [files[0]]: 'import * as NodeFSP from "node:fs/promises";\n' + list(mcp) + '  yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });',
+    [files[1]]: 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";\n.open({ ...input, options: { ...input.options, apiKey } })',
+  });
+  // 0.1.14 links the raw file; the patch drops only that entry.
+  assert.ok(patchAgentResources(source(true))[files[0]].includes(list(false)));
+  // 0.1.13 never linked it.
+  assert.ok(patchAgentResources(source(false))[files[0]].includes(list(false)));
+  // A moved entry is reviewed instead of silently kept.
+  const moved = source(true); moved[files[0]] = moved[files[0]].replace('  ["config", "mcp_config.json"],\n] as const;', '] as const;\nconst more = [["config", "mcp_config.json"]];');
+  assert.throws(() => patchAgentResources(moved), /no longer matches/);
 });

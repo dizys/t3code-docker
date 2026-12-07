@@ -61,12 +61,14 @@ servers are omitted and `serverUrl` is also written as `url` for older ACP
 loaders. T3 0.1.14 links the raw `config/mcp_config.json` itself, and
 Antigravity 1.5.25 still connects to servers marked `disabled`, so the patch
 removes that file from upstream's link list. The bridge replaces upstream's
-raw link left by an earlier start, and the CLI's 0-byte placeholder.
-Content-addressed snapshots identify bridge-owned files across starts; manual
-or private conflicts remain untouched and fail with their path, which reaches
-the session error. Concurrent profile setup is serialized. Removing the global
-source removes only the bridge's links and snapshots. Changes apply when a
-session starts.
+raw link left by an earlier start, and the CLI's 0-byte placeholder; it moves
+the placeholder aside and checks it again first, so a save that lands meanwhile
+is reported, not replaced. Content-addressed snapshots identify bridge-owned
+files across starts; a snapshot over 1 MiB is refused rather than written.
+Manual or private conflicts remain untouched and fail with their path, which
+reaches the session error. Concurrent profile setup is serialized. Removing
+the global source removes the bridge's matching snapshot and any link to the
+missing file. Changes apply when a session starts.
 
 Linux ARM64 runners use upstream's native `build-exe` command without a
 cross-build target, retaining its SEA injection workaround for 16/64 KiB page

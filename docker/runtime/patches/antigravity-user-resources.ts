@@ -53,13 +53,6 @@ async function isSnapshot(file: string) {
   const info = await fs.lstat(file).catch(absent);
   return !!info?.isFile() && info.size <= 1024 * 1024 && fingerprint(await fs.readFile(file, "utf8")) === match[1];
 }
-// Snapshots left behind when another link replaced the bridge's.
-async function removeStaleSnapshots(directory: string, keep: string | null) {
-  for (const name of await fs.readdir(directory).catch(absent) ?? []) {
-    const snapshot = path.join(directory, name);
-    if (snapshot !== keep && await isSnapshot(snapshot)) await fs.rm(snapshot, { force: true });
-  }
-}
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 async function syncAntigravityUserMcp(profile: string, userHome: string) {
   const source = path.join(userHome, ".gemini/config/mcp_config.json"), file = path.join(profile, "config/mcp_config.json");
@@ -93,7 +86,6 @@ async function syncAntigravityUserMcp(profile: string, userHome: string) {
     // An empty placeholder stays; a link to the missing source is dangling.
     if (priorLink !== null) await fs.unlink(file);
     if (owned) await fs.unlink(owned);
-    await removeStaleSnapshots(path.dirname(file), null);
     return;
   }
   if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error("Antigravity MCP configuration must be a regular file within 1 MiB.");
@@ -122,6 +114,8 @@ async function syncAntigravityUserMcp(profile: string, userHome: string) {
     return [name, { ...native, ...(typeof native.serverUrl === "string" ? { url: native.serverUrl } : {}) }];
   }));
   const next = JSON.stringify({ mcpServers: servers }, null, 2) + "\n";
+  // Larger snapshots would not be recognized as the bridge's on the next start.
+  if (Buffer.byteLength(next) > 1024 * 1024) throw new Error("Antigravity MCP configuration exceeds 1 MiB once formatted for its T3 profile. Remove unused servers from ~/.gemini/config/mcp_config.json.");
   await fs.mkdir(path.dirname(file), { recursive: true });
   const snapshot = path.join(path.dirname(file), `.t3-user-mcp-${fingerprint(next)}.json`);
   if (owned === snapshot) return;
@@ -133,17 +127,31 @@ async function syncAntigravityUserMcp(profile: string, userHome: string) {
     if (!info.isFile() || info.size > 1024 * 1024 || await fs.readFile(snapshot, "utf8") !== next) throw conflict(snapshot);
   }
   const temporary = file + ".tmp." + randomBytes(8).toString("hex");
-  let published = false;
+  let published = false, aside: string | null = null;
   try {
     await fs.symlink(path.basename(snapshot), temporary);
     await unchanged();
-    if (existing) await fs.rename(temporary, file);
-    else await fs.link(temporary, file);
+    if (existing && priorLink === null) {
+      // Move the placeholder aside before checking it again, so a save that
+      // lands meanwhile is reported instead of replaced.
+      const moved = file + ".placeholder." + randomBytes(8).toString("hex");
+      await fs.rename(file, moved);
+      const info = await fs.lstat(moved);
+      if (!info.isFile() || info.size !== 0 || info.ino !== existing.ino || info.dev !== existing.dev) {
+        try { await fs.link(moved, file); } catch { throw conflict(moved); }
+        await fs.unlink(moved);
+        throw conflict(file);
+      }
+      aside = moved;
+    }
+    // Links are replaced atomically; anything else must not be overwritten.
+    if (existing && priorLink !== null) await fs.rename(temporary, file);
+    else await fs.link(temporary, file).catch((error: NodeJS.ErrnoException) => { if (error.code === "EEXIST") throw conflict(file); throw error; });
     published = true;
     if (owned) await fs.unlink(owned);
   } finally {
     await fs.rm(temporary, { force: true });
+    if (aside) await fs.rm(aside, { force: true });
     if (created && !published) await fs.rm(snapshot, { force: true });
   }
-  await removeStaleSnapshots(path.dirname(file), snapshot);
 }

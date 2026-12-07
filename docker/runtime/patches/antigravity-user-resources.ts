@@ -152,6 +152,7 @@ async function syncAntigravityUserMcp(profile: string, userHome: string) {
   } finally {
     await fs.rm(temporary, { force: true });
     if (aside) await fs.rm(aside, { force: true });
-    if (created && !published) await fs.rm(snapshot, { force: true });
+    // Another start may have published the same snapshot meanwhile.
+    if (created && !published && await fs.readlink(file).catch(() => null) !== path.basename(snapshot)) await fs.rm(snapshot, { force: true });
   }
 }

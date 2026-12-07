@@ -26,7 +26,7 @@ export function patchAgentResources(source) {
   // Antigravity 1.5.25 still connects to servers marked disabled, so the bridge's
   // filtered snapshot stays the profile's only MCP configuration.
   // Any other quoted use is a new way of linking it and needs review.
-  const rawMcp = /["'`]mcp_config\.json["'`]/;
+  const rawMcp = /mcp_config\.json["'`]/;
   if (rawMcp.test(next[files[0]])) change(files[0], '  ["config", "skills.json"],\n  ["config", "mcp_config.json"],\n] as const;', '  ["config", "skills.json"],\n] as const;');
   if (rawMcp.test(next[files[0]])) throw new Error(`The agent-resources patch no longer matches ${files[0]}. Review the upstream source before publishing this runtime.`);
   change(files[1], 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";', 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";\nimport { withCursorGlobalInstructions } from "./globalInstructions.ts";');

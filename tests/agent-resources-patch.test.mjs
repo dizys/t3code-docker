@@ -205,6 +205,8 @@ test('the bridge stays the only owner of the profile MCP file on T3 0.1.14 and l
   assert.throws(() => patchAgentResources(moved), /no longer matches/);
   const quoted = source(true); quoted[files[0]] = quoted[files[0]].replace('["config", "mcp_config.json"]', "['config', 'mcp_config.json']");
   assert.throws(() => patchAgentResources(quoted), /no longer matches/);
+  const joined = source(true); joined[files[0]] = joined[files[0]].replace('["config", "mcp_config.json"]', '["config/mcp_config.json"]');
+  assert.throws(() => patchAgentResources(joined), /no longer matches/);
   // Releases before 0.1.12 have no list, and pass only without a raw link.
   const early = source(false); early[files[0]] = early[files[0]].replace(list(false), '');
   assert.ok(patchAgentResources(early)[files[0]].includes('linkAntigravityUserResources'));

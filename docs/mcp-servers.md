@@ -158,11 +158,14 @@ cannot receive new copies until updated; existing files remain untouched. The
 reserved Pi server name `t3-code` belongs to T3's orchestration extension.
 Grok server names must start with a letter.
 
-The installed Antigravity ACP loader reads remote servers from `url` and does
-not honor `disabled`. T3's bridge therefore creates a private snapshot that
-maps `serverUrl` to `url` and omits disabled servers. It refreshes at session
-startup, preserves private credentials and hooks, and removes its own stale
-snapshot when the global source is deleted. Private or manually edited profile
+Antigravity 1.5.25 still connects to servers marked `disabled`, and older ACP
+loaders read remote servers only from `url`. T3's bridge therefore creates a
+private snapshot that omits disabled servers and also writes `serverUrl` as
+`url`. T3 0.1.14 would link the raw file instead; the image's runtime patch
+keeps the snapshot in its place. The snapshot refreshes at session startup,
+leaves private credentials and hooks alone, and is removed when the global
+source is deleted. A global file that would make a snapshot over 1 MiB is
+reported instead of copied. Private or manually edited profile
 resources are preserved and reported as a launch conflict with their path.
 The bridge ships with the maintained Stable and Nightly runtime patches.
 

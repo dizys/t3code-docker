@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as fs from 'node:fs/promises';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
@@ -90,6 +92,76 @@ test('Antigravity snapshots serialize concurrent starts, track removals and pres
   assert.equal(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers.private.command, 'keep');
 });
 
+test('Antigravity takes over T3 0.1.14 raw MCP links and empty CLI placeholders', async t => {
+  const { linkAntigravityUserResources, directory } = await moduleFor(t, 'antigravity-user-resources');
+  const home = path.join(directory, 'home'), profile = path.join(directory, 'profile'), root = path.join(home, '.gemini');
+  const source = path.join(root, 'config/mcp_config.json'), target = path.join(profile, 'config/mcp_config.json');
+  // The profile state #171 reports: an older snapshot plus upstream's links.
+  await put(source, JSON.stringify({ mcpServers: { on: { command: 'server' }, off: { command: 'must-not-run', disabled: true } } }));
+  await put(path.join(root, 'AGENTS.md'), '# Global');
+  await linkAntigravityUserResources(profile, home);
+  const stale = await fs.readlink(target);
+  await fs.unlink(target); await fs.symlink(source, target);
+  await fs.unlink(path.join(profile, 'AGENTS.md')); await fs.symlink(path.join(root, 'AGENTS.md'), path.join(profile, 'AGENTS.md'));
+  await put(source, JSON.stringify({ mcpServers: { next: { command: 'server' }, off: { command: 'must-not-run', disabled: true } } }));
+  await linkAntigravityUserResources(profile, home);
+  assert.match(await fs.readlink(target), /^\.t3-user-mcp-[a-f0-9]{64}\.json$/);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers), ['next']);
+  // The earlier snapshot stays; only a file the bridge is replacing is removed.
+  assert.notEqual(await fs.readlink(target), stale);
+  assert.equal((await fs.lstat(path.join(path.dirname(target), stale))).isFile(), true);
+  assert.equal(await fs.readFile(path.join(profile, 'AGENTS.md'), 'utf8'), '# Global');
+  // A raw link to a removed source is dangling, and goes with it.
+  await fs.unlink(target); await fs.symlink(source, target); await fs.unlink(source);
+  await linkAntigravityUserResources(profile, home);
+  await assert.rejects(fs.lstat(target), { code: 'ENOENT' });
+  // The CLI's 0-byte placeholder stays until a global config appears.
+  await fs.writeFile(target, '');
+  await linkAntigravityUserResources(profile, home);
+  assert.equal((await fs.lstat(target)).isFile(), true);
+  await put(source, '{"mcpServers":{"later":{"command":"server"}}}');
+  await linkAntigravityUserResources(profile, home);
+  assert.equal((await fs.lstat(target)).isSymbolicLink(), true);
+  assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers), ['later']);
+  assert.deepEqual((await fs.readdir(path.dirname(target))).filter(name => name.includes('.placeholder.') || name.includes('.tmp.')), []);
+  // A link elsewhere, or a placeholder with content, is still private.
+  await fs.unlink(target); await fs.writeFile(target, '{}');
+  await assert.rejects(linkAntigravityUserResources(profile, home), /private settings.*mcp_config.json/);
+  await fs.unlink(target); await fs.symlink(path.join(root, 'config/other.json'), target);
+  await assert.rejects(linkAntigravityUserResources(profile, home), /private settings.*mcp_config.json/);
+});
+
+test('Antigravity reports a placeholder saved during takeover instead of replacing it', async t => {
+  const { linkAntigravityUserResources, directory } = await moduleFor(t, 'antigravity-user-resources');
+  const home = path.join(directory, 'home'), profile = path.join(directory, 'profile');
+  const target = path.join(profile, 'config/mcp_config.json');
+  await put(path.join(home, '.gemini/config/mcp_config.json'), '{"mcpServers":{"global":{"command":"server"}}}');
+  await put(target, '');
+  // An editor saves over the placeholder after the bridge last checked it.
+  const rename = fsp.rename;
+  t.after(() => { fsp.rename = rename; syncBuiltinESMExports(); });
+  fsp.rename = async (from, to) => {
+    if (from === target) { fsp.rename = rename; syncBuiltinESMExports(); await rename(path.join(directory, 'saved.json'), target); }
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  await put(path.join(directory, 'saved.json'), '{"mcpServers":{"private":{"command":"keep"}}}');
+  await assert.rejects(linkAntigravityUserResources(profile, home), /private settings.*mcp_config.json/);
+  assert.equal(JSON.parse(await fs.readFile(target, 'utf8')).mcpServers.private.command, 'keep');
+  assert.deepEqual((await fs.readdir(path.dirname(target))).filter(name => name !== 'mcp_config.json'), []);
+});
+
+test('Antigravity refuses a snapshot it would not recognize on the next start', async t => {
+  const { linkAntigravityUserResources, directory } = await moduleFor(t, 'antigravity-user-resources');
+  const home = path.join(directory, 'home'), profile = path.join(directory, 'profile');
+  // About 600 KB of serverUrl entries, which the snapshot also writes as url.
+  const servers = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`s${i}`, { serverUrl: 'https://example.test/' + 'x'.repeat(80) }]));
+  await put(path.join(home, '.gemini/config/mcp_config.json'), JSON.stringify({ mcpServers: servers }));
+  await assert.rejects(linkAntigravityUserResources(profile, home), /exceeds 1 MiB once formatted/);
+  await assert.rejects(fs.lstat(path.join(profile, 'config/mcp_config.json')), { code: 'ENOENT' });
+  assert.deepEqual(await fs.readdir(path.join(profile, 'config')).catch(() => []), []);
+});
+
 test('Cursor keeps its primary project, source layers and tool protocol while adding one global instruction workspace', async t => {
   const { withCursorGlobalInstructions, directory } = await moduleFor(t, 'cursor-global-instructions');
   const options = { apiKey: 'private', local: { cwd: '/project', dirs: ['/other-project'], settingSources: ['user', 'project'], sandboxOptions: { enabled: true } } };
@@ -113,6 +185,31 @@ test('the resource bridges are registered and reject source drift and repeated a
   assert.match(next[files[1]], /withCursorGlobalInstructions/);
   assert.ok(creates.every(file => typeof next[file] === 'string'));
   assert.ok(patches.some(patch => patch.name === 'agent-resources'));
+  assert.match(next[files[0]], /Effect\.tryPromise\(\{\n    try: \(\) => linkAntigravityUserResources\(geminiHome, userHome\),\n    catch: \(cause\) => authSupportError\(cause instanceof Error \? cause\.message/);
   assert.throws(() => patchAgentResources(next), /already exists/);
   assert.throws(() => patchAgentResources({ ...source, [files[1]]: '' }), /no longer matches/);
+});
+
+test('the bridge stays the only owner of the profile MCP file on T3 0.1.14 and later', () => {
+  const list = mcp => `const antigravityUserConfigFiles = [\n  ["AGENTS.md"],\n  ["GEMINI.md"],\n  ["config", "skills.json"],\n${mcp ? '  ["config", "mcp_config.json"],\n' : ''}] as const;\n`;
+  const source = mcp => ({
+    [files[0]]: 'import * as NodeFSP from "node:fs/promises";\n' + list(mcp) + '  yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });',
+    [files[1]]: 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";\n.open({ ...input, options: { ...input.options, apiKey } })',
+  });
+  // 0.1.14 links the raw file; the patch drops only that entry.
+  assert.ok(patchAgentResources(source(true))[files[0]].includes(list(false)));
+  // 0.1.13 never linked it.
+  assert.ok(patchAgentResources(source(false))[files[0]].includes(list(false)));
+  // A moved entry is reviewed instead of silently kept.
+  const moved = source(true); moved[files[0]] = moved[files[0]].replace('  ["config", "mcp_config.json"],\n] as const;', '] as const;\nconst more = [["config", "mcp_config.json"]];');
+  assert.throws(() => patchAgentResources(moved), /no longer matches/);
+  const quoted = source(true); quoted[files[0]] = quoted[files[0]].replace('["config", "mcp_config.json"]', "['config', 'mcp_config.json']");
+  assert.throws(() => patchAgentResources(quoted), /no longer matches/);
+  const joined = source(true); joined[files[0]] = joined[files[0]].replace('["config", "mcp_config.json"]', '["config/mcp_config.json"]');
+  assert.throws(() => patchAgentResources(joined), /no longer matches/);
+  // Releases before 0.1.12 have no list, and pass only without a raw link.
+  const early = source(false); early[files[0]] = early[files[0]].replace(list(false), '');
+  assert.ok(patchAgentResources(early)[files[0]].includes('linkAntigravityUserResources'));
+  early[files[0]] += '\nconst raw = ["config", "mcp_config.json"];';
+  assert.throws(() => patchAgentResources(early), /no longer matches/);
 });

@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { packageRelease, fetchRelease, releaseText } from "../docker/runtime/releases.mjs";
-import { exactVersion } from "../docker/runtime/state.mjs";
-import { PATCH_REVISION } from "../docker/runtime/distribution-spec.mjs";
+import { channelOf, exactVersion } from "../docker/runtime/state.mjs";
+import { compareVersions } from "../docker/harness/version.mjs";
+import { distributionIndex } from "../docker/runtime/distribution.mjs";
+import { PATCH_REVISION, distributionTag, channelTag, compatibleChannelTag } from "../docker/runtime/distribution-spec.mjs";
 import { DOCUMENT_LIMIT } from "../docker/runtime/release-bounds.mjs";
 
 // Native ARM64 SEA packaging injects the host Node executable. Its version
@@ -20,14 +22,34 @@ export async function buildNodeImage(version, { fetcher = fetch } = {}) {
   return `node:${node}-trixie-slim`;
 }
 
-export async function nativeRuntimePlan({ requested, bundled = false, pinned, fetcher = fetch, resolveRelease = packageRelease } = {}) {
+async function published(version, fetcher, lookup) {
+  const channel = channelOf(version);
+  const options = { fetcher, allowMissing: true };
+  const exact = await lookup(distributionTag(version), options);
+  if (exact?.version !== version) return false;
+  // A previous push can stop between the immutable tag and either channel alias.
+  for (const [tag, expectedPatch] of [[channelTag(channel), PATCH_REVISION], [compatibleChannelTag(channel), null]]) {
+    const current = await lookup(tag, { ...options, expectedPatch });
+    if (!current || channelOf(current.version) !== channel || compareVersions(current.version, version) < 0) return false;
+  }
+  return true;
+}
+
+export async function nativeRuntimePlan({
+  requested, bundled = false, scheduled = false, pinned,
+  fetcher = fetch, resolveRelease = packageRelease, lookup = distributionIndex,
+} = {}) {
   if (requested && !exactVersion(requested)) throw new Error("Choose an exact upstream T3 release.");
   pinned ??= /ARG T3_VERSION=(\S+)/.exec(fs.readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))?.[1];
   const versions = requested ? [requested] : bundled
     ? [pinned, (await resolveRelease("nightly", { fetcher })).version]
     : (await Promise.all([resolveRelease("stable", { fetcher }), resolveRelease("nightly", { fetcher })])).map((release) => release.version);
   if (!versions.every(exactVersion)) throw new Error("Native build plan contains an invalid version.");
-  const unique = [...new Set(versions)];
+  const unique = [];
+  for (const version of new Set(versions)) {
+    if (scheduled && !bundled && !requested && await published(version, fetcher, lookup)) continue;
+    unique.push(version);
+  }
   const releases = await Promise.all(unique.map(async version => ({ version, buildNodeImage: await buildNodeImage(version, { fetcher }) })));
   const matrix = { include: releases.flatMap((release) => [
     { ...release, arch: "amd64", nodeArch: "x64", runner: "ubuntu-latest" },
@@ -37,7 +59,11 @@ export async function nativeRuntimePlan({ requested, bundled = false, pinned, fe
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const output = await nativeRuntimePlan({ requested: process.env.NATIVE_VERSION?.trim(), bundled: process.env.NATIVE_BUNDLED === "true" });
+  const output = await nativeRuntimePlan({
+    requested: process.env.NATIVE_VERSION?.trim(),
+    bundled: process.env.NATIVE_BUNDLED === "true",
+    scheduled: process.env.GITHUB_EVENT_NAME === "schedule",
+  });
   if (process.env.GITHUB_OUTPUT) for (const [name, value] of Object.entries(output)) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
   console.log(JSON.stringify(output));
 }

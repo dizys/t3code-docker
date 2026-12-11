@@ -1343,11 +1343,13 @@ opencode_floor_matches_t3() {
   local declared catalogue installed
   # 0.1.11 dropped the compiled MINIMUM_OPENCODE_VERSION constant for a
   # driver-compat table; the broken-range boundary is the floor it enforces.
+  # 0.1.15 minifies the bundle, so the table can be JSON or a JS literal with
+  # bare keys and backquoted strings (\x60 keeps the backquote out of bash).
   declared="$(docker exec -i "$NAME" node --input-type=module 2>/dev/null <<NODE
 import { readFileSync } from "node:fs";
 const bundle = readFileSync("$T3_BUNDLE", "latin1");
-const entry = bundle.split('"driver": "opencode",').find(part => part.includes('"t3CodeRange": ">=0.0.46"'));
-const broken = /"range": "<([0-9.]+)",\s*"status": "broken"/.exec(entry ?? "");
+const entry = bundle.split(/"?driver"?\s*:\s*["'\x60]opencode["'\x60]/).find(part => /^\s*,\s*"?t3CodeRange"?\s*:\s*["'\x60]>=0\.0\.46["'\x60]/.test(part));
+const broken = /"?range"?\s*:\s*["'\x60]<([0-9.]+)["'\x60]\s*,\s*"?status"?\s*:\s*["'\x60]broken["'\x60]/.exec(entry ?? "");
 process.stdout.write(broken?.[1] ?? "");
 NODE
 )"

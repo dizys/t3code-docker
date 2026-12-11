@@ -44,9 +44,9 @@ export function patchContainerUpdates(source) {
     }
     next[file] = next[file].replace(before, after);
   };
-  // The helper uses these as values, so a type-only import does not count.
+  // The helper uses these names as values, so a type-only or renamed import does not count.
   for (const name of ["ManagedPolicyDocument", "Option", "Schema"]) {
-    if (!new RegExp(`^import (?:\\* as ${name} from|\\{[^}]*(?<!type )\\b${name}\\b[^}]*\\} from)`, "m").test(next[file] ?? "")) {
+    if (!new RegExp(`^import (?:\\* as ${name} from|\\{[^}]*(?<!type )(?<!as )\\b${name}\\b(?!\\s+as\\b)[^}]*\\} from)`, "m").test(next[file] ?? "")) {
       throw new Error(`The container-updates patch no longer matches ${file}. Review the upstream source before publishing this runtime.`);
     }
   }

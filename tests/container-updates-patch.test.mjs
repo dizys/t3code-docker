@@ -64,6 +64,8 @@ test('drifted upstream source is refused', () => {
     current.replace('import * as Option from "effect/Option";\n', ''),
     current.replace('import * as Schema from "effect/Schema";\n', 'import type * as Schema from "effect/Schema";\n'),
     current.replace('{ ManagedPolicyDocument, type', '{ type ManagedPolicyDocument, type'),
+    current.replace('{ ManagedPolicyDocument, type', '{ ManagedPolicyDocument as PolicySchema, type'),
+    current.replace('{ ManagedPolicyDocument, type', '{ PolicySchema as ManagedPolicyDocumentAlias, type'),
   ];
   for (const source of drifted) {
     assert.throws(() => patch(source), /container-updates patch no longer matches apps\/server\/src\/policy\/ManagedPolicy\.ts/);

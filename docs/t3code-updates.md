@@ -90,6 +90,16 @@ Conversely, credentials first issued on Nightly can contain signed permission
 claims Stable 0.0.45 cannot decode. Those devices need pairing again on Stable;
 their original credentials work again on Nightly unless revoked or expired.
 
+T3 Code clients, such as the desktop app, cannot update this container's T3
+Code themselves; use **Setup → Updates** instead. The server reports a built-in
+managed policy that turns client-started updates off. A client newer than the
+container shows "T3 Code Docker manages T3 Code updates." instead of offering
+an update, and skips the container when it updates your other machines. T3
+Code's settings therefore say this environment is managed by T3 Code Docker.
+The policy changes nothing else. If an administrator installs their own T3
+Code policy at `/etc/t3code/policy.json`, it applies as written, except that
+client-started updates stay off.
+
 The Setup bridge in the native client belongs to the Docker image. Starting a
 retained runtime refreshes only that marked script from the image, so Setup’s
 palette entries and embedded navigation stay current without a T3 runtime

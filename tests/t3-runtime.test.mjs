@@ -420,11 +420,18 @@ test("starting a retained runtime refreshes only its image-owned Setup bridge", 
 async function supervisor(t, env, timeout = 2000, authenticationTimeoutMs, commitHealthMs = 100, extra = {}) {
   const options = { preparedTimeoutMs: timeout, commitHealthMs, ...(authenticationTimeoutMs === undefined ? {} : { authenticationTimeoutMs }), ...extra };
   const driver = `import {runSupervisor} from ${JSON.stringify(new URL('../docker/runtime/supervisor.mjs', import.meta.url).href)}; process.exitCode = await runSupervisor(['serve'], ${JSON.stringify(options)});`;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", driver], { env, stdio: "pipe" });
+  // Its own process group holds every fake T3 it starts. A fake that outlives
+  // the supervisor keeps this file's stderr pipe open, and node --test then
+  // waits forever for the file to exit, so cleanup kills the whole group.
+  const child = spawn(process.execPath, ["--input-type=module", "-e", driver], { env, stdio: "pipe", detached: true });
   let log = "";
   child.stderr.on("data", (chunk) => { log += chunk; });
   const done = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
-  cleanups.get(t).push(async () => { child.kill("SIGTERM"); await done; });
+  cleanups.get(t).push(async () => {
+    child.kill("SIGTERM");
+    await done;
+    try { process.kill(-child.pid, "SIGKILL"); } catch {}
+  });
   await waitFor(async () => Boolean(await fs.readFile(path.join(env.T3_RUN_DIR, "t3.pid")).catch(() => null)));
   return { child, done, log: () => log };
 }
@@ -459,13 +466,12 @@ test("a restart forces out a T3 Code process that never exits after SIGTERM", as
   await fakeRuntime(paths, "0.0.45", "stuck", true);
   const sup = await supervisor(t, env, 2000, undefined, 100, { restartTimeoutMs: 300 });
   // These children ignore SIGTERM: kill them outright so a regression fails
-  // this test instead of hanging the whole run.
+  // this test instead of hanging the whole run. Kill the group, not the PIDs
+  // in "starts": a fake that has not booted far enough to record itself is
+  // missed by that list and outlives the test.
   cleanups.get(t).push(async () => {
-    sup.child.kill("SIGKILL");
-    const starts = await fs.readFile(path.join(env.T3CODE_HOME, "starts"), "utf8").catch(() => "");
-    for (const pid of starts.split("\n").map((line) => Number(line.split(" ")[1])).filter(Number.isInteger)) {
-      try { process.kill(pid, "SIGKILL"); } catch {}
-    }
+    try { process.kill(-sup.child.pid, "SIGKILL"); } catch {}
+    await sup.done;
   });
   const first = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
   await fs.writeFile(path.join(paths.run, "restart"), "requested");

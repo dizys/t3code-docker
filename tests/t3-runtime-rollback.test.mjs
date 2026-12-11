@@ -81,11 +81,17 @@ setInterval(() => {}, 1000);
 async function supervisor(t, env, timeout = 2000, commitHealthMs = 100) {
   const options = { preparedTimeoutMs: timeout, commitHealthMs };
   const driver = `import {runSupervisor} from ${JSON.stringify(new URL("../docker/runtime/supervisor.mjs", import.meta.url).href)}; process.exitCode = await runSupervisor(['serve'], ${JSON.stringify(options)});`;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", driver], { env, stdio: "pipe" });
+  // A fake T3 that outlives the supervisor would hold this file's stderr pipe
+  // open and hang node --test, so cleanup kills the supervisor's whole group.
+  const child = spawn(process.execPath, ["--input-type=module", "-e", driver], { env, stdio: "pipe", detached: true });
   let log = "";
   child.stderr.on("data", (chunk) => { log += chunk; });
   const done = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
-  cleanups.get(t).push(async () => { child.kill("SIGTERM"); await done; });
+  cleanups.get(t).push(async () => {
+    child.kill("SIGTERM");
+    await done;
+    try { process.kill(-child.pid, "SIGKILL"); } catch {}
+  });
   await waitFor(async () => Boolean(await fs.readFile(path.join(env.T3_RUN_DIR, "t3.pid")).catch(() => null)));
   return { child, done, log: () => log };
 }

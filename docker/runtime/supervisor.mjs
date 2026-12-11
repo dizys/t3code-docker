@@ -447,7 +447,7 @@ export async function runSupervisor(args, { env = process.env, preparedTimeoutMs
     // A foreground/container install must be changed through Setup, never by
     // the upstream systemd installer writing an unrelated service selection.
     process_.on("message", (message) => {
-      if (message?.type === "request-update" && process_.connected) process_.send({ type: "update-rejected", reason: "Update this container's T3 Code from Setup → Environment." }, () => {});
+      if (message?.type === "request-update" && process_.connected) process_.send({ type: "update-rejected", reason: "Update this container's T3 Code from Setup → Updates." }, () => {});
     });
     const target = { process: process_, done, prepared };
     launching = target;

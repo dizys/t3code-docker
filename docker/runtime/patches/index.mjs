@@ -6,6 +6,7 @@ import * as setupPalette from "./setup-palette.mjs";
 import * as gatewayCapabilities from "./gateway-capabilities.mjs";
 import * as gatewayContext from "./gateway-context.mjs";
 import * as gatewayQuota from "./gateway-quota.mjs";
+import * as containerUpdates from "./container-updates.mjs";
 
 // Included in the registry fingerprint. Bump when the build contract changes.
 export const BUILD_REVISION = 5;
@@ -16,7 +17,8 @@ export const patches = [{ name: "agent-resources", module: new URL("./agent-reso
   { name: "gateway-context", module: new URL("./gateway-context.mjs", import.meta.url), files: gatewayContext.files, creates: gatewayContext.creates, assets: gatewayContext.assets, apply: gatewayContext.patchGatewayContext },
   { name: "gateway-quota", module: new URL("./gateway-quota.mjs", import.meta.url), files: gatewayQuota.files, optionalFiles: gatewayQuota.optionalFiles, creates: gatewayQuota.creates, assets: gatewayQuota.assets, apply: gatewayQuota.patchGatewayQuota },
   { name: "opencode-skills", module: new URL("./opencode-skills.mjs", import.meta.url), files: opencodeSkills.files, apply: opencodeSkills.patchOpenCodeSkills },
-  { name: "setup-palette", module: new URL("./setup-palette.mjs", import.meta.url), files: setupPalette.files, creates: setupPalette.creates, assets: setupPalette.assets, apply: setupPalette.patchSetupPalette }];
+  { name: "setup-palette", module: new URL("./setup-palette.mjs", import.meta.url), files: setupPalette.files, creates: setupPalette.creates, assets: setupPalette.assets, apply: setupPalette.patchSetupPalette },
+  { name: "container-updates", module: new URL("./container-updates.mjs", import.meta.url), files: containerUpdates.files, apply: containerUpdates.patchContainerUpdates }];
 export const files = [...new Set(patches.flatMap((patch) => patch.files))];
 export const optionalFiles = [...new Set(patches.flatMap((patch) => patch.optionalFiles ?? []))];
 export const createdFiles = [...new Set(patches.flatMap((patch) => patch.creates ?? []))];

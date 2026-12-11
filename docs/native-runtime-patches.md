@@ -70,6 +70,20 @@ which reaches the session error. Concurrent profile setup is serialized.
 Removing the global source removes the bridge's matching snapshot and any link
 to the missing file. Changes apply when a session starts.
 
+The container updates patch tells clients that Setup installs T3 Code here.
+T3 advertises self-update for any launcher-managed server, but the supervisor
+refuses every native update request, so clients offered an update that always
+failed. The patch reads the system policy through a built-in managed policy
+that turns updates off, named "T3 Code Docker" with a link to the update docs.
+An administrator's policy keeps its own organization and settings, with only
+`limits.updates.mode` forced to `off`. Only the system policy path is changed;
+a dev build's `T3CODE_DEV_MANAGED_POLICY_PATH` override is read as upstream
+reads it. `t3 policy show` names the system path as the built-in policy's
+source even when no file exists there. If the built-in
+policy no longer decodes, the server starts unmanaged rather than refusing to
+start; the native project smoke checks the reported policy so that case fails
+CI instead.
+
 Linux ARM64 runners use upstream's native `build-exe` command without a
 cross-build target, retaining its SEA injection workaround for 16/64 KiB page
 kernels. The builder reads that path's `dist-exe/t3` output; explicit targets

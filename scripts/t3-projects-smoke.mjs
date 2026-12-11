@@ -54,6 +54,13 @@ try {
   assert(config, `Native server did not become ready: ${lastError?.message || "exited"}`);
   assert.equal(config.gatewayModelLimits, true, "A fresh patched runtime must advertise gateway context-limit support");
   assert.equal(config.newProjectsRoot, workspace, "The native client still advertises the state directory for New project");
+  // Clients must learn that Setup installs T3 Code here, or they offer an update the supervisor refuses.
+  assert.deepEqual(config.managedPolicy, {
+    organization: "T3 Code Docker",
+    supportUrl: "https://github.com/dizys/t3code-docker/blob/main/docs/t3code-updates.md",
+    lockedSettings: [],
+    limits: { updates: { mode: "off" } },
+  }, "The patched runtime must report that this container manages T3 Code updates");
   const first = await api.call("projects.createNew", { name: "Workspace project" });
   const second = await api.call("projects.createNew", { name: "Workspace project" });
   assert.equal(first.workspaceRoot, path.join(workspace, "workspace-project"));

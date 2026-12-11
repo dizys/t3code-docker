@@ -208,7 +208,7 @@ COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs
 COPY scripts/build-t3-runtime.mjs /src/scripts/build-t3-runtime.mjs
 # The one bundled version pin; scripts/bump-versions.sh refreshes it.
-ARG T3_VERSION=0.1.14
+ARG T3_VERSION=0.1.15
 ARG TARGETARCH
 ENV npm_config_store_dir=/var/cache/pnpm
 RUN --mount=type=cache,target=/var/cache/pnpm set -eux; \
@@ -361,8 +361,8 @@ FROM core AS browser
 
 # Browser automation over MCP. T3 Code's own preview tools are hosted by the
 # web/desktop client, so a phone-only setup has no eyes without this.
-ARG CHROME_DEVTOOLS_MCP_VERSION=1.15.0
-ARG PLAYWRIGHT_MCP_VERSION=0.0.86
+ARG CHROME_DEVTOOLS_MCP_VERSION=1.16.0
+ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \

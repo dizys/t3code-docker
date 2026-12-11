@@ -13,12 +13,13 @@ import * as system from "./system.mjs";
 import { serviceRequest } from "./client.mjs";
 import { createTailscaleNetworking } from './tailscale-networking.mjs';
 import { containerBoot } from './paths.mjs';
+import { userPrivilegesDropped } from './privileges.mjs';
 const domain = process.argv[2];
 if (!["user", "system"].includes(domain)) process.exit(100);
 if (domain === "user") {
   if (process.getuid() === 0 || process.geteuid() === 0) process.exit(100);
   const status = await fs.readFile("/proc/self/status", "utf8");
-  if (!/^NoNewPrivs:\s+1$/m.test(status) || !/^CapEff:\s+0+$/m.test(status) || !/^CapPrm:\s+0+$/m.test(status)) process.exit(100);
+  if (!userPrivilegesDropped(status)) process.exit(100);
 }
 const p = paths(domain);
 let store = null, controller = null, blocked = null, networking = null;

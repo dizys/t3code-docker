@@ -24,7 +24,7 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: '8,23,38,53 * * * *'
+    - cron: '17 * * * *'
 
 concurrency:
   group: native-runtime-${{ github.event_name == 'schedule' && !inputs.bundled && 'scheduled' || github.run_id }}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildNodeImage, nativeRuntimePlan } from "../scripts/native-runtime-plan.mjs";
+import { distributionTag, channelTag, compatibleChannelTag } from "../docker/runtime/distribution-spec.mjs";
 import { DOCUMENT_LIMIT } from "../docker/runtime/release-bounds.mjs";
 
 const stable = "0.1.9", nightly = "0.1.10-nightly.20261114.4709";
@@ -47,7 +48,7 @@ test("an exact requested release does not follow either moving channel", async (
   assert.equal(output.nightly, "");
 });
 
-test("scheduled native plans resolve both channels and deduplicate repeated releases", async () => {
+test("manual native plans resolve both channels and deduplicate repeated releases", async () => {
   const world = upstream();
   const output = await nativeRuntimePlan({ ...world });
   assert.deepEqual(JSON.parse(output.versions), [stable, nightly]);
@@ -55,6 +56,52 @@ test("scheduled native plans resolve both channels and deduplicate repeated rele
   const one = await nativeRuntimePlan({ ...repeated, resolveRelease: async () => ({ version: stable }) });
   assert.equal(JSON.parse(one.matrix).include.length, 2);
   assert.equal(repeated.calls.length, 1);
+});
+
+function registry(overrides = {}) {
+  const tags = new Map();
+  for (const [channel, version] of [["stable", stable], ["nightly", nightly]]) {
+    tags.set(distributionTag(version), version);
+    tags.set(channelTag(channel), version);
+    tags.set(compatibleChannelTag(channel), version);
+  }
+  return async (tag, options) => {
+    assert(tags.has(tag));
+    assert.equal(options.allowMissing, true);
+    const version = Object.hasOwn(overrides, tag) ? overrides[tag] : tags.get(tag);
+    return version && { version };
+  };
+}
+
+test("a current schedule skips both builds and source lookups even with a newer shared alias", async () => {
+  const world = upstream();
+  const lookup = registry({ [compatibleChannelTag("nightly")]: "0.1.10-nightly.20261114.4710" });
+  const plan = await nativeRuntimePlan({ ...world, scheduled: true, lookup });
+  assert.equal(plan.versions, "[]");
+  assert.deepEqual(JSON.parse(plan.matrix).include, []);
+  assert.equal(world.calls.length, 0);
+});
+
+test("a new or partially published nightly keeps both architectures without rebuilding Stable", async () => {
+  for (const overrides of [
+    { [distributionTag(nightly)]: null },
+    { [channelTag("nightly")]: null },
+    { [compatibleChannelTag("nightly")]: "0.1.10-nightly.20261114.4708" },
+  ]) {
+    const plan = await nativeRuntimePlan({ ...upstream(), scheduled: true, lookup: registry(overrides) });
+    assert.deepEqual(JSON.parse(plan.versions), [nightly]);
+    assert.deepEqual(JSON.parse(plan.matrix).include.map(job => job.arch), ["amd64", "arm64"]);
+  }
+});
+
+test("registry failures cannot masquerade as a current schedule", async () => {
+  const lookup = async () => { throw new Error("registry unavailable"); };
+  await assert.rejects(nativeRuntimePlan({ ...upstream(), scheduled: true, lookup }), /registry unavailable/);
+});
+
+test("scheduled image builds still produce both required artifacts", async () => {
+  const plan = await nativeRuntimePlan({ ...upstream(), scheduled: true, bundled: true, pinned: stable, lookup: registry() });
+  assert.deepEqual(JSON.parse(plan.versions), [stable, nightly]);
 });
 
 test("unsupported Node declarations cannot select arbitrary or floating builder images", async () => {

@@ -26,6 +26,10 @@ on:
   schedule:
     - cron: '17 * * * *'
 
+concurrency:
+  group: native-runtime-${{ github.event_name == 'schedule' && !inputs.bundled && 'scheduled' || github.run_id }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -44,23 +48,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - uses: oras-project/setup-oras@v1
-        with:
-          # The action's bundled release catalog predates this official build.
-          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
-          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
-      - name: Verify the OCI publication contract offline
-        run: node scripts/native-publish-smoke.mjs
       - id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
           NATIVE_VERSION: ${{ inputs.version }}
           NATIVE_BUNDLED: ${{ inputs.bundled }}
         run: node scripts/native-runtime-plan.mjs
+      - uses: oras-project/setup-oras@v1
+        if: steps.plan.outputs.versions != '[]'
+        with:
+          # The action's bundled release catalog predates this official build.
+          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
+          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
+      - name: Verify the OCI publication contract offline
+        if: steps.plan.outputs.versions != '[]'
+        run: node scripts/native-publish-smoke.mjs
 
   build:
     name: native ${{ matrix.version }} (${{ matrix.arch }})
     needs: plan
+    if: needs.plan.outputs.versions != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:

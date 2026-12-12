@@ -113,8 +113,12 @@ compares the environment identity, and creates another project in the workspace.
 Image jobs reuse the tested runtime artifact. The image update smoke stages the
 tested Nightly without selecting or restarting a production runtime.
 
-The **patched T3 runtime** workflow also runs hourly and can be dispatched for an
-exact older release when an installation pins that version:
+The **patched T3 runtime** workflow schedules an hourly check.
+GitHub can delay or drop scheduled runs. Checks skip a release only when its
+exact patch build exists and both the patch-specific and shared channels
+already serve that version or newer. A partial publication is retried.
+Image builds and manual runs still build and test every requested release.
+To dispatch an exact older release when an installation pins that version:
 
 ```sh
 gh workflow run native-runtime.yml -f version=0.1.2 -f publish=true

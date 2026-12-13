@@ -1615,7 +1615,7 @@
     const channelName = view.channel === 'nightly' ? 'Nightly' : 'Stable';
     const targetVersion = view.versionTo;
     const state = view.busy ? view.phaseText : submitting ? 'Starting update' : checking ? 'Checking for updates' : view.integrationUpdate ? 'Container integration update available' : view.available ? channelName + ' update available'
-      : view.checkError ? 'Couldn’t check for updates' : view.checkWarning ? 'Update check incomplete'
+      : view.checkError ? 'Couldn’t check for updates' : view.checkWarning ? (view.checkWarningKind === 'feed-behind' ? 'Compatible build delayed' : 'Update check incomplete')
       : view.integrationMissing ? 'Check for a container integration update' : view.verified ? 'Up to date' : 'Not checked yet';
     return html`<div class="tc-group tc-runtime" data-key="runtime">
       <div class="tc-row tc-runtime-row">

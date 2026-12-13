@@ -384,6 +384,52 @@ test("a Stable release less than a day old cannot hide an older one the feed is 
   assert.equal(lists, 1, 'one check reads each GitHub page once');
 });
 
+test("Stable lag counts only releases up to upstream's latest marker, within a bounded scan", async (t) => {
+  const { env, paths } = await world(t);
+  const HOUR = 60 * 60_000, clock = Date.parse('2026-12-13T12:00:00Z');
+  const at = (ms) => new Date(clock - ms).toISOString().replace('.000Z', 'Z');
+  const stable = (version, ms) => ({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: at(ms) });
+  const nightly = (n) => ({ tag_name: `v0.0.46-nightly.20261012.${3000 + n}`, draft: false, prerelease: true, published_at: at(n * HOUR) });
+  let latest, pages;
+  const manager = createRuntimeManager({ env, now: () => clock, fetcher: async (url, options) => {
+    if (url.endsWith('/releases/latest')) return new Response(JSON.stringify(latest));
+    if (url.includes('/releases?per_page=')) return new Response(JSON.stringify(pages[new URL(url).searchParams.get('page')] ?? []));
+    return registry(url, options);
+  } });
+  const verified = async (label) => {
+    const checked = await manager.check();
+    assert.equal(checked.warning, null, label);
+    assert.equal((await readJson(paths.releases)).channelCheckedAt.stable, clock, label);
+  };
+
+  // A Stable that upstream never marked latest is not something CI builds.
+  latest = stable('0.0.46', HOUR);
+  pages = { 1: [stable('0.0.48', 72 * HOUR), latest, stable('0.0.45', 200 * HOUR)] };
+  await verified('an unmarked newer Stable does not start the clock');
+
+  // "More than a day" means more than a day.
+  latest = stable('0.0.47', 24 * HOUR);
+  pages = { 1: [latest, stable('0.0.45', 200 * HOUR)] };
+  await verified('exactly one day is still within the grace');
+  latest = stable('0.0.47', 24 * HOUR + 60_000);
+  pages = { 1: [latest, stable('0.0.45', 200 * HOUR)] };
+  assert.equal((await manager.check()).warningKind, 'feed-behind');
+
+  // A Stable list mixes in Nightly builds, so the offered version can lie
+  // beyond the 100 releases the scan reads.
+  const filler = (from) => Array.from({ length: 20 }, (_, i) => nightly(from + i));
+  latest = stable('0.0.47', HOUR);
+  pages = { 1: [latest, ...filler(1).slice(1)], 2: filler(21), 3: filler(41), 4: filler(61), 5: filler(81), 6: [stable('0.0.45', 200 * HOUR)] };
+  await verified('a recent release seen before the bound is a normal lag');
+  latest = stable('0.0.47', 30 * HOUR);
+  pages[1] = [latest, ...filler(1).slice(1)];
+  assert.equal((await manager.check()).warningKind, 'feed-behind', 'an overdue release is a delay even when the scan stops early');
+  pages[1] = filler(1);
+  const unreached = await manager.check();
+  assert.equal(unreached.warningKind, 'upstream');
+  assert.match(unreached.warning, /could not tell how long.*did not reach T3 Code 0\.0\.45/);
+});
+
 test("a lagging feed still offers a newer verified compatible build", async (t) => {
   const { env, paths } = await world(t);
   await writeJson(path.join(path.dirname(paths.binary), 'package.json'), { version: '0.0.44' });

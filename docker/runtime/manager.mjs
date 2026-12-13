@@ -27,17 +27,28 @@ const errorText = (error) => String(error?.message ?? error).slice(0, 400);
 export const FEED_LAG_GRACE_MS = 24 * 60 * 60_000;
 
 /**
- * When upstream first released a version newer than `offered`. Throws when
- * the release list can't say, so Setup reports an incomplete check rather
- * than either hiding a stuck feed or claiming a delay it never measured.
+ * How long the feed's `offered` version has trailed upstream's `latest`.
+ * `since` is the earliest publication time among the releases in between
+ * that the scan saw. `unknown` explains why that can't be trusted, so Setup
+ * reports an incomplete check rather than hiding a stuck feed or claiming a
+ * delay it never measured. A release past the grace is a delay either way.
+ *
+ * The scan reads at most 100 releases, and a Stable list mixes in Nightly
+ * builds, so the previous Stable can lie beyond it. Upstream versions only
+ * move forward in time, so the releases the scan did see include the oldest
+ * missing one whenever it found any.
  */
-export async function upstreamAheadSince(channel, offered, options) {
+export async function upstreamLag(channel, offered, latest, options) {
   const { releases, complete } = await upstreamReleasesUntil(channel, offered, options);
-  const newer = releases.filter((release) => compareVersions(release.version, offered) > 0);
-  if (!complete) throw new Error(`GitHub's release list did not reach T3 Code ${offered}.`);
-  if (!newer.length) throw new Error("GitHub's release list does not include the newer release yet.");
-  if (newer.some((release) => release.publishedAt === null)) throw new Error("GitHub did not say when a newer release was published.");
-  return Math.min(...newer.map((release) => release.publishedAt));
+  // Only releases up to upstream's own latest marker: CI builds that marker.
+  const missing = releases.filter((release) => compareVersions(release.version, offered) > 0 && compareVersions(release.version, latest) <= 0);
+  const times = missing.map((release) => release.publishedAt).filter((time) => time !== null);
+  const since = times.length ? Math.min(...times) : null;
+  const unknown = times.length < missing.length ? "GitHub did not say when a newer release was published."
+    : missing.length ? null
+    : complete ? "GitHub's release list does not include the newer release yet."
+    : `GitHub's release list did not reach T3 Code ${offered}.`;
+  return { since, unknown };
 }
 
 /** Ask the release's own CLI which data store it opens, in a disposable home. */
@@ -115,11 +126,11 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, now =
         ]);
         // Only a feed that is behind needs to know for how long.
         const behind = release.status === "fulfilled" && upstream.status === "fulfilled" && compareVersions(upstream.value, release.value.version) > 0;
-        const [aheadSince] = behind ? await Promise.allSettled([upstreamAheadSince(channel, release.value.version, github)]) : [null];
-        return [release, upstream, aheadSince];
+        const [lag] = behind ? await Promise.allSettled([upstreamLag(channel, release.value.version, upstream.value, github)]) : [null];
+        return [release, upstream, lag];
       }));
       const errors = {}, warnings = {}, warningKinds = {};
-      results.forEach(([release, upstream, aheadSince], index) => {
+      results.forEach(([release, upstream, lag], index) => {
         const channel = CHANNELS[index];
         if (release.status === "rejected") {
           errors[channel] = errorText(release.reason);
@@ -129,12 +140,12 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, now =
         if (upstream.status === "rejected") {
           warnings[channel] = `Could not check upstream releases. ${errorText(upstream.reason)}`;
           warningKinds[channel] = "upstream";
-        } else if (aheadSince?.status === "rejected") {
-          warnings[channel] = `Upstream T3 Code ${upstream.value} is available, but Setup could not tell how long this image's compatible runtime feed (${release.value.version}) has been behind. ${errorText(aheadSince.reason)}`;
-          warningKinds[channel] = "upstream";
-        } else if (aheadSince && now() - aheadSince.value >= FEED_LAG_GRACE_MS) {
+        } else if (lag?.status === "fulfilled" && lag.value.since !== null && now() - lag.value.since > FEED_LAG_GRACE_MS) {
           warnings[channel] = `Upstream T3 Code ${upstream.value} is available. This image's compatible runtime feed offers ${release.value.version} and has been behind upstream for more than a day. Update the Docker image or wait for a compatible runtime build.`;
           warningKinds[channel] = "feed-behind";
+        } else if (lag && (lag.status === "rejected" || lag.value.unknown)) {
+          warnings[channel] = `Upstream T3 Code ${upstream.value} is available, but Setup could not tell how long this image's compatible runtime feed (${release.value.version}) has been behind. ${errorText(lag.status === "rejected" ? lag.reason : lag.value.unknown)}`;
+          warningKinds[channel] = "upstream";
         } else releases.channelCheckedAt[channel] = now();
       });
       releases.errors = errors;

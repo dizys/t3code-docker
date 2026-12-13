@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { unpackRelease, executableVersion, chatterSlice, latestUpstreamRelease } from "./releases.mjs";
+import { unpackRelease, executableVersion, chatterSlice, latestReleaseVersion, upstreamReleasesUntil } from "./releases.mjs";
 import { packageRelease, releaseForVersion } from "./distribution.mjs";
 import { PATCH_REVISION } from "./distribution-spec.mjs";
 import { injectSetupBridge } from "./client-shell.mjs";
@@ -26,11 +26,14 @@ const errorText = (error) => String(error?.message ?? error).slice(0, 400);
 // is only worth a warning once a newer upstream release has waited this long.
 export const FEED_LAG_GRACE_MS = 24 * 60 * 60_000;
 
-/** When upstream first got ahead of `offered`, or null when that is unknown. */
-export function upstreamAheadSince(upstream, offered) {
-  const newer = (upstream.seen ?? [upstream]).filter((release) => compareVersions(release.version, offered) > 0);
-  if (!newer.length || newer.some((release) => !Number.isFinite(release.publishedAt))) return null;
-  return Math.min(...newer.map((release) => release.publishedAt));
+/**
+ * When upstream first released a version newer than `offered`. An unknown
+ * age counts as overdue, so a lookup problem can't hide a stuck feed.
+ */
+export async function upstreamAheadSince(channel, offered, options) {
+  const { releases } = await upstreamReleasesUntil(channel, (version) => compareVersions(version, offered) <= 0, options);
+  if (!releases.length || releases.some((release) => release.publishedAt === null)) return -Infinity;
+  return Math.min(...releases.map((release) => release.publishedAt));
 }
 
 /** Ask the release's own CLI which data store it opens, in a disposable home. */
@@ -100,26 +103,28 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, now =
     if (channel !== undefined && !CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
     checking ??= (async () => {
       await load();
-      const results = await Promise.all(CHANNELS.map((channel) =>
-        Promise.allSettled([
-          packageRelease(channel, { fetcher }), latestUpstreamRelease(channel, { fetcher }),
-        ]),
-      ));
+      const results = await Promise.all(CHANNELS.map(async (channel) => {
+        const [release, upstream] = await Promise.allSettled([
+          packageRelease(channel, { fetcher }), latestReleaseVersion(channel, { fetcher }),
+        ]);
+        // Only a feed that is behind needs to know for how long.
+        const behind = release.status === "fulfilled" && upstream.status === "fulfilled" && compareVersions(upstream.value, release.value.version) > 0;
+        const aheadSince = behind ? await upstreamAheadSince(channel, release.value.version, { fetcher }).catch(() => -Infinity) : null;
+        return [release, upstream, aheadSince];
+      }));
       const errors = {}, warnings = {}, warningKinds = {};
-      results.forEach(([release, upstream], index) => {
+      results.forEach(([release, upstream, aheadSince], index) => {
         const channel = CHANNELS[index];
         if (release.status === "rejected") {
           errors[channel] = errorText(release.reason);
           return;
         }
         releases.channels[channel] = release.value;
-        const aheadSince = upstream.status === "fulfilled" && compareVersions(upstream.value.version, release.value.version) > 0
-          ? upstreamAheadSince(upstream.value, release.value.version) ?? -Infinity : null;
         if (upstream.status === "rejected") {
           warnings[channel] = `Could not check upstream releases. ${errorText(upstream.reason)}`;
           warningKinds[channel] = "upstream";
         } else if (aheadSince !== null && now() - aheadSince >= FEED_LAG_GRACE_MS) {
-          warnings[channel] = `Upstream T3 Code ${upstream.value.version} is available. This image's compatible runtime feed offers ${release.value.version} and has been behind upstream for more than a day. Update the Docker image or wait for a compatible runtime build.`;
+          warnings[channel] = `Upstream T3 Code ${upstream.value} is available. This image's compatible runtime feed offers ${release.value.version} and has been behind upstream for more than a day. Update the Docker image or wait for a compatible runtime build.`;
           warningKinds[channel] = "feed-behind";
         } else releases.channelCheckedAt[channel] = now();
       });

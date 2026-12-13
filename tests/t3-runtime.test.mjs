@@ -347,6 +347,25 @@ test("a compatible feed less than a day behind upstream is reported as up to dat
   assert.equal((await saved()).warningKinds.nightly, undefined);
 });
 
+test("a Stable release less than a day old cannot hide an older one the feed is missing", async (t) => {
+  const { env, paths } = await world(t);
+  const HOUR = 60 * 60_000, clock = Date.parse('2026-12-13T12:00:00Z');
+  const stable = (version, hours) => ({ tag_name: `v${version}`, draft: false, prerelease: false, published_at: new Date(clock - hours * HOUR).toISOString() });
+  let list = [stable('0.0.47', 5), stable('0.0.45', 200)];
+  const manager = createRuntimeManager({ env, now: () => clock, fetcher: async (url, options) => {
+    if (url.endsWith('/releases/latest')) return new Response(JSON.stringify(list[0]));
+    if (url.includes('/releases?per_page=')) return new Response(JSON.stringify(list));
+    return registry(url, options);
+  } });
+  assert.equal((await manager.check()).warning, null);
+  assert.equal((await readJson(paths.releases)).channelCheckedAt.stable, clock);
+  list = [stable('0.0.47', 5), stable('0.0.46', 28), stable('0.0.45', 200)];
+  const checked = await manager.check();
+  assert.match(checked.warning, /Upstream T3 Code 0.0.47 is available\. .*offers 0\.0\.45 and has been behind upstream for more than a day/);
+  assert.equal(checked.warningKind, 'feed-behind');
+  assert.equal((await manager.status()).checkWarningKind, 'feed-behind');
+});
+
 test("a lagging feed still offers a newer verified compatible build", async (t) => {
   const { env, paths } = await world(t);
   await writeJson(path.join(path.dirname(paths.binary), 'package.json'), { version: '0.0.44' });

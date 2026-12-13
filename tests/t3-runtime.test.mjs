@@ -376,6 +376,8 @@ if (process.argv[2] === 'auth') {
   return;
 }
 if (context.protocol !== ${launcherProtocol ?? 3}) process.exit(8);
+// Before "starts": a test that sees its PID there knows how SIGTERM is handled.
+process.on('SIGTERM', () => { if (mode !== 'stuck') process.exit(143); });
 fs.appendFileSync(path.join(home, 'starts'), version + ' ' + process.pid + '\\n');
 fs.writeFileSync(path.join(home, 'project-environment.json'), JSON.stringify({ projectsDir: process.env.T3CODE_PROJECTS_DIR, home, version }));
 if (context.update) {
@@ -390,7 +392,6 @@ if (context.update) {
   if (mode === 'ready') process.send({type:'prepared',updateId:context.update.id});
 }
 process.on('message', msg => { if (msg.type === 'committed') fs.writeFileSync(path.join(home, 'activated'), version); });
-process.on('SIGTERM', () => { if (mode !== 'stuck') process.exit(143); });
 setInterval(() => {}, 1000);
 `;
   await fs.writeFile(path.join(dir, "t3"), code, { mode: 0o755 });
@@ -473,7 +474,14 @@ test("a restart forces out a T3 Code process that never exits after SIGTERM", as
     try { process.kill(-sup.child.pid, "SIGKILL"); } catch {}
     await sup.done;
   });
-  const first = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
+  // The PID file can be read mid-write (empty reads as 0, our own group), and
+  // a fake signalled before it ignores SIGTERM just dies. Wait for both.
+  let first;
+  await waitFor(async () => {
+    first = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());
+    return Number.isInteger(first) && first > 1;
+  });
+  await waitFor(async () => (await fs.readFile(path.join(env.T3CODE_HOME, "starts"), "utf8").catch(() => "")).split("\n").some(line => line.endsWith(" " + first)));
   await fs.writeFile(path.join(paths.run, "restart"), "requested");
   await waitFor(async () => {
     const next = Number((await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")).trim());

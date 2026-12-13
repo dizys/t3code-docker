@@ -27,13 +27,17 @@ const errorText = (error) => String(error?.message ?? error).slice(0, 400);
 export const FEED_LAG_GRACE_MS = 24 * 60 * 60_000;
 
 /**
- * When upstream first released a version newer than `offered`. An unknown
- * age counts as overdue, so a lookup problem can't hide a stuck feed.
+ * When upstream first released a version newer than `offered`. Throws when
+ * the release list can't say, so Setup reports an incomplete check rather
+ * than either hiding a stuck feed or claiming a delay it never measured.
  */
 export async function upstreamAheadSince(channel, offered, options) {
-  const { releases } = await upstreamReleasesUntil(channel, (version) => compareVersions(version, offered) <= 0, options);
-  if (!releases.length || releases.some((release) => release.publishedAt === null)) return -Infinity;
-  return Math.min(...releases.map((release) => release.publishedAt));
+  const { releases, complete } = await upstreamReleasesUntil(channel, offered, options);
+  const newer = releases.filter((release) => compareVersions(release.version, offered) > 0);
+  if (!complete) throw new Error(`GitHub's release list did not reach T3 Code ${offered}.`);
+  if (!newer.length) throw new Error("GitHub's release list does not include the newer release yet.");
+  if (newer.some((release) => release.publishedAt === null)) throw new Error("GitHub did not say when a newer release was published.");
+  return Math.min(...newer.map((release) => release.publishedAt));
 }
 
 /** Ask the release's own CLI which data store it opens, in a disposable home. */
@@ -103,13 +107,15 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, now =
     if (channel !== undefined && !CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
     checking ??= (async () => {
       await load();
+      // One check reads each GitHub release page once, whichever lookup asks first.
+      const github = { fetcher, pages: new Map() };
       const results = await Promise.all(CHANNELS.map(async (channel) => {
         const [release, upstream] = await Promise.allSettled([
-          packageRelease(channel, { fetcher }), latestReleaseVersion(channel, { fetcher }),
+          packageRelease(channel, { fetcher }), latestReleaseVersion(channel, github),
         ]);
         // Only a feed that is behind needs to know for how long.
         const behind = release.status === "fulfilled" && upstream.status === "fulfilled" && compareVersions(upstream.value, release.value.version) > 0;
-        const aheadSince = behind ? await upstreamAheadSince(channel, release.value.version, { fetcher }).catch(() => -Infinity) : null;
+        const [aheadSince] = behind ? await Promise.allSettled([upstreamAheadSince(channel, release.value.version, github)]) : [null];
         return [release, upstream, aheadSince];
       }));
       const errors = {}, warnings = {}, warningKinds = {};
@@ -123,7 +129,10 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, now =
         if (upstream.status === "rejected") {
           warnings[channel] = `Could not check upstream releases. ${errorText(upstream.reason)}`;
           warningKinds[channel] = "upstream";
-        } else if (aheadSince !== null && now() - aheadSince >= FEED_LAG_GRACE_MS) {
+        } else if (aheadSince?.status === "rejected") {
+          warnings[channel] = `Upstream T3 Code ${upstream.value} is available, but Setup could not tell how long this image's compatible runtime feed (${release.value.version}) has been behind. ${errorText(aheadSince.reason)}`;
+          warningKinds[channel] = "upstream";
+        } else if (aheadSince && now() - aheadSince.value >= FEED_LAG_GRACE_MS) {
           warnings[channel] = `Upstream T3 Code ${upstream.value} is available. This image's compatible runtime feed offers ${release.value.version} and has been behind upstream for more than a day. Update the Docker image or wait for a compatible runtime build.`;
           warningKinds[channel] = "feed-behind";
         } else releases.channelCheckedAt[channel] = now();

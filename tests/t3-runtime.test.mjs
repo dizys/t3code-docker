@@ -283,6 +283,9 @@ test("a frozen compatible feed reports a newer upstream release and retains its 
     if (newer && url.endsWith('/releases/latest')) {
       return new Response(JSON.stringify({ tag_name: 'v0.0.47', draft: false, prerelease: false }));
     }
+    if (newer && url.includes('/releases?per_page=')) {
+      return new Response(JSON.stringify([{ tag_name: 'v0.0.47', draft: false, prerelease: false, published_at: '2026-01-01T00:00:00Z' }, { tag_name: 'v0.0.45', draft: false, prerelease: false }, { tag_name: `v${NIGHTLY}`, draft: false, prerelease: true }]));
+    }
     return registry(url, options);
   } };
   const manager = createRuntimeManager(options);
@@ -297,7 +300,7 @@ test("a frozen compatible feed reports a newer upstream release and retains its 
   assert.equal(after.releases.stable.version, '0.0.45');
   assert.equal(after.checkError, null);
   assert.match(after.checkWarning, /Update the Docker image/);
-  assert.equal(after.checkWarningKind, 'feed-behind', 'an upstream release without a publication time is treated as long overdue');
+  assert.equal(after.checkWarningKind, 'feed-behind');
   assert.equal((await createRuntimeManager(options).status()).checkWarning, after.checkWarning);
   assert.equal(after.releases.nightly.version, NIGHTLY);
   const nightly = await manager.check({ channel: 'nightly' });
@@ -338,9 +341,12 @@ test("a compatible feed less than a day behind upstream is reported as up to dat
   await later.check({ channel: 'nightly' });
   assert.equal((await saved()).channelCheckedAt.nightly, clock, 'a warning keeps the last verified time');
 
-  // Without a publication time there is no way to tell how long the feed has waited.
+  // Without a publication time there is no way to tell how long the feed has
+  // waited: neither hide it nor claim a delay. The check is incomplete.
   upstream = [{ ...nightly('0.0.46-nightly.20261013.3000', 2), published_at: undefined }, nightly(NIGHTLY, 30)];
-  assert.equal((await manager.check({ channel: 'nightly' })).warningKind, 'feed-behind');
+  const unknown = await manager.check({ channel: 'nightly' });
+  assert.equal(unknown.warningKind, 'upstream');
+  assert.match(unknown.warning, /could not tell how long .*0\.0\.46-nightly\.20261011\.2980.* has been behind\. GitHub did not say when/);
 
   upstream = [nightly(NIGHTLY, 30)];
   assert.equal((await manager.check({ channel: 'nightly' })).warning, null);
@@ -364,6 +370,18 @@ test("a Stable release less than a day old cannot hide an older one the feed is 
   assert.match(checked.warning, /Upstream T3 Code 0.0.47 is available\. .*offers 0\.0\.45 and has been behind upstream for more than a day/);
   assert.equal(checked.warningKind, 'feed-behind');
   assert.equal((await manager.status()).checkWarningKind, 'feed-behind');
+
+  // A failed history lookup is an incomplete check, not a measured delay.
+  let lists = 0;
+  const limited = createRuntimeManager({ env, now: () => clock, fetcher: async (url, options) => {
+    if (url.endsWith('/releases/latest')) return new Response(JSON.stringify(list[0]));
+    if (url.includes('/releases?per_page=')) { lists += 1; return new Response('', { status: 429 }); }
+    return registry(url, options);
+  } });
+  const failed = await limited.check();
+  assert.equal(failed.warningKind, 'upstream');
+  assert.match(failed.warning, /could not tell how long.*rate limit/);
+  assert.equal(lists, 1, 'one check reads each GitHub page once');
 });
 
 test("a lagging feed still offers a newer verified compatible build", async (t) => {

@@ -82,8 +82,13 @@ export async function releaseForVersion(version, { fetcher = fetch, arch = proce
   return { version, name: "t3-runtime", root, url: `${base}/${name}`, integrity: `sha256-${archiveChecksum(sums, name)}` };
 }
 
-// GitHub's own format. Anything looser (Date.parse takes "2027") is unknown.
-const releaseTime = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+// GitHub's own format, as a real date. Anything looser is unknown: Date.parse
+// takes "2027", and rolls 2026-02-30 over to March 2.
+function releaseTime(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 19) === value.slice(0, 19) ? time : null;
+}
 
 /** A published release in `channel`, or null for drafts, previews and malformed entries. */
 function channelRelease(entry, channel) {
@@ -93,11 +98,19 @@ function channelRelease(entry, channel) {
   return { version, publishedAt: releaseTime(entry.published_at) };
 }
 
-export async function latestReleaseVersion(channel, { fetcher = fetch, token = process.env.GITHUB_TOKEN } = {}) {
+/** A GitHub API document. Pass the same `pages` map to read each URL once. */
+function releaseDocument(url, { fetcher, token, pages }) {
+  const load = async () => JSON.parse(await boundedText(await get(url, { fetcher, api: true, token }), DOCUMENT_LIMIT));
+  if (!pages) return load();
+  if (!pages.has(url)) pages.set(url, load());
+  return pages.get(url);
+}
+
+export async function latestReleaseVersion(channel, { fetcher = fetch, token = process.env.GITHUB_TOKEN, pages } = {}) {
   if (!CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
   for (let page = 1; page <= 5; page += 1) {
     const url = channel === "stable" ? `${API}/latest` : `${API}?per_page=${PAGE_SIZE}&page=${page}`;
-    const data = JSON.parse(await boundedText(await get(url, { fetcher, api: true, token }), DOCUMENT_LIMIT));
+    const data = await releaseDocument(url, { fetcher, token, pages });
     const entries = channel === "stable" ? [data] : data;
     if (!Array.isArray(entries)) throw new Error("GitHub did not return a release list.");
     const release = entries.map((entry) => channelRelease(entry, channel)).find(Boolean);
@@ -108,20 +121,21 @@ export async function latestReleaseVersion(channel, { fetcher = fetch, token = p
 }
 
 /**
- * Upstream releases in `channel` that `reached` rejects, with publication
- * times, read from the full release list until a page includes one it accepts.
- * Setup reads how long its compatible feed has been behind from these. Both
- * channels use the list, so a Stable release cannot hide an older one.
+ * Upstream releases in `channel` listed before `offered`, with publication
+ * times, read from the full release list until a page includes `offered`.
+ * `complete` is false when the bounded scan never found it. Setup reads how
+ * long its compatible feed has been behind from these. Both channels use the
+ * list, so a Stable release cannot hide an older one.
  */
-export async function upstreamReleasesUntil(channel, reached, { fetcher = fetch, token = process.env.GITHUB_TOKEN } = {}) {
+export async function upstreamReleasesUntil(channel, offered, { fetcher = fetch, token = process.env.GITHUB_TOKEN, pages } = {}) {
   if (!CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
   const newer = [];
   for (let page = 1; page <= 5; page += 1) {
-    const entries = JSON.parse(await boundedText(await get(`${API}?per_page=${PAGE_SIZE}&page=${page}`, { fetcher, api: true, token }), DOCUMENT_LIMIT));
+    const entries = await releaseDocument(`${API}?per_page=${PAGE_SIZE}&page=${page}`, { fetcher, token, pages });
     if (!Array.isArray(entries)) throw new Error("GitHub did not return a release list.");
     let found = false;
     for (const release of entries.map((entry) => channelRelease(entry, channel)).filter(Boolean)) {
-      if (reached(release.version)) found = true;
+      if (release.version === offered) found = true;
       else newer.push(release);
     }
     if (found || entries.length < PAGE_SIZE) return { releases: newer, complete: found };

@@ -263,20 +263,26 @@ test("the upstream lag scan reads the release list until it reaches the offered 
   const calls = [];
   const pages = { 1: Array.from({ length: 20 }, (_, i) => nightly(40 - i)), 2: [entry("0.1.1"), nightly(20, { published_at: "2027" }), nightly(19), nightly(18), nightly(17)] };
   const fetcher = async (url) => { calls.push(url); return new Response(JSON.stringify(pages[new URL(url).searchParams.get("page")] ?? [])); };
-  const reached = (version) => version <= "0.1.1-nightly.20261019.3318";
-  const found = await upstreamReleasesUntil("nightly", reached, { fetcher });
+  const found = await upstreamReleasesUntil("nightly", "0.1.1-nightly.20261019.3318", { fetcher });
   assert.equal(calls.length, 2, "a page of newer releases continues to the next page");
   assert.equal(found.complete, true);
-  assert.deepEqual(found.releases.map((release) => release.version).slice(-2), ["0.1.1-nightly.20261019.3320", "0.1.1-nightly.20261019.3319"]);
-  assert.equal(found.releases.length, 22, "Stable entries and releases at or below the offered version are left out");
+  assert.deepEqual(found.releases.map((release) => release.version).slice(-3), ["0.1.1-nightly.20261019.3320", "0.1.1-nightly.20261019.3319", "0.1.1-nightly.20261019.3317"]);
+  assert.equal(found.releases.length, 23, "Stable entries and the offered version itself are left out");
   assert.equal(found.releases.find((release) => release.version.endsWith(".3320")).publishedAt, null, "a year-only time is unknown, not a date");
-  assert.equal(found.releases.at(-1).publishedAt, Date.parse("2026-10-19T19:00:00Z"));
+  assert.equal(found.releases.at(-2).publishedAt, Date.parse("2026-10-19T19:00:00Z"));
+  const impossible = await upstreamReleasesUntil("nightly", "none", { fetcher: async () => new Response(JSON.stringify([nightly(1, { published_at: "2026-02-30T00:00:00Z" })])) });
+  assert.equal(impossible.releases[0].publishedAt, null, "an impossible date is unknown, not rolled over to March");
 
   // Stable reads the list too, so a recent release cannot hide an older missing one.
   const list = [entry("0.1.3", { published_at: "2026-10-20T00:00:00Z" }), entry("0.1.3-nightly.20261019.1", { prerelease: true }), entry("0.1.2", { published_at: "2026-10-18T00:00:00Z" }), entry("0.1.1", { published_at: "2026-10-01T00:00:00Z" })];
-  const stable = await upstreamReleasesUntil("stable", (version) => version === "0.1.1", { fetcher: async () => new Response(JSON.stringify(list)) });
+  const stable = await upstreamReleasesUntil("stable", "0.1.1", { fetcher: async () => new Response(JSON.stringify(list)) });
   assert.deepEqual(stable, { complete: true, releases: [{ version: "0.1.3", publishedAt: Date.parse("2026-10-20T00:00:00Z") }, { version: "0.1.2", publishedAt: Date.parse("2026-10-18T00:00:00Z") }] });
-  const unbounded = await upstreamReleasesUntil("nightly", () => false, { fetcher: async () => new Response(JSON.stringify(Array(20).fill(nightly(1)))) });
+  // A recent backport below the offered version does not end the scan early.
+  const pages2 = { 1: [entry("0.1.0", { published_at: "2026-10-20T00:00:00Z" }), ...Array(19).fill(entry("0.1.3-nightly.20261019.1", { prerelease: true }))], 2: [entry("0.1.2", { published_at: "2026-10-18T00:00:00Z" }), entry("0.1.1")] };
+  const backport = await upstreamReleasesUntil("stable", "0.1.1", { fetcher: async (url) => new Response(JSON.stringify(pages2[new URL(url).searchParams.get("page")] ?? [])) });
+  assert.equal(backport.complete, true);
+  assert.deepEqual(backport.releases.map((release) => release.version), ["0.1.0", "0.1.2"]);
+  const unbounded = await upstreamReleasesUntil("nightly", "0.1.0-nightly.20261001.1", { fetcher: async () => new Response(JSON.stringify(Array(20).fill(nightly(1)))) });
   assert.equal(unbounded.complete, false);
 });
 

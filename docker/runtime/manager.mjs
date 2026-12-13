@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { unpackRelease, executableVersion, chatterSlice, latestReleaseVersion } from "./releases.mjs";
+import { unpackRelease, executableVersion, chatterSlice, latestUpstreamRelease } from "./releases.mjs";
 import { packageRelease, releaseForVersion } from "./distribution.mjs";
 import { PATCH_REVISION } from "./distribution-spec.mjs";
 import { injectSetupBridge } from "./client-shell.mjs";
@@ -21,6 +21,17 @@ const execute = promisify(execFile);
 export { executableVersion } from "./releases.mjs";
 export { packageRelease } from "./distribution.mjs";
 const errorText = (error) => String(error?.message ?? error).slice(0, 400);
+// CI builds the compatible feed from a scheduled run that GitHub often starts
+// hours late, while upstream ships Nightly several times a day. Being behind
+// is only worth a warning once a newer upstream release has waited this long.
+export const FEED_LAG_GRACE_MS = 24 * 60 * 60_000;
+
+/** When upstream first got ahead of `offered`, or null when that is unknown. */
+export function upstreamAheadSince(upstream, offered) {
+  const newer = (upstream.seen ?? [upstream]).filter((release) => compareVersions(release.version, offered) > 0);
+  if (!newer.length || newer.some((release) => !Number.isFinite(release.publishedAt))) return null;
+  return Math.min(...newer.map((release) => release.publishedAt));
+}
 
 /** Ask the release's own CLI which data store it opens, in a disposable home. */
 export async function discoverRuntime(binary, paths, { run = execute, env = process.env } = {}) {
@@ -74,7 +85,7 @@ export async function installRelease(paths, release, { fetcher = fetch, run = ex
   } finally { await fs.rm(stage, { recursive: true, force: true }); }
 }
 
-export function createRuntimeManager({ env = process.env, fetcher = fetch, install = installRelease, supervised = () => false, restart = async () => {}, onEvent = () => {} } = {}) {
+export function createRuntimeManager({ env = process.env, fetcher = fetch, now = Date.now, install = installRelease, supervised = () => false, restart = async () => {}, onEvent = () => {} } = {}) {
   const paths = runtimePaths(env);
   const lockContext = { fs: createFs(), lockPath: path.join(paths.root, "update.lock"), pid: process.pid, now: Date.now, lockStaleMs: 15 * 60_000 };
   let checking = null;
@@ -91,10 +102,10 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
       await load();
       const results = await Promise.all(CHANNELS.map((channel) =>
         Promise.allSettled([
-          packageRelease(channel, { fetcher }), latestReleaseVersion(channel, { fetcher }),
+          packageRelease(channel, { fetcher }), latestUpstreamRelease(channel, { fetcher }),
         ]),
       ));
-      const errors = {}, warnings = {};
+      const errors = {}, warnings = {}, warningKinds = {};
       results.forEach(([release, upstream], index) => {
         const channel = CHANNELS[index];
         if (release.status === "rejected") {
@@ -102,21 +113,26 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
           return;
         }
         releases.channels[channel] = release.value;
+        const aheadSince = upstream.status === "fulfilled" && compareVersions(upstream.value.version, release.value.version) > 0
+          ? upstreamAheadSince(upstream.value, release.value.version) ?? -Infinity : null;
         if (upstream.status === "rejected") {
           warnings[channel] = `Could not check upstream releases. ${errorText(upstream.reason)}`;
-        } else if (compareVersions(upstream.value, release.value.version) > 0) {
-          warnings[channel] = `Upstream T3 Code ${upstream.value} is available. This image's compatible runtime feed offers ${release.value.version}. Update the Docker image or wait for a compatible runtime build.`;
-        } else releases.channelCheckedAt[channel] = Date.now();
+          warningKinds[channel] = "upstream";
+        } else if (aheadSince !== null && now() - aheadSince >= FEED_LAG_GRACE_MS) {
+          warnings[channel] = `Upstream T3 Code ${upstream.value.version} is available. This image's compatible runtime feed offers ${release.value.version} and has been behind upstream for more than a day. Update the Docker image or wait for a compatible runtime build.`;
+          warningKinds[channel] = "feed-behind";
+        } else releases.channelCheckedAt[channel] = now();
       });
       releases.errors = errors;
       releases.warnings = warnings;
-      releases.checkedAt = Date.now();
+      releases.warningKinds = warningKinds;
+      releases.checkedAt = now();
       await writeJson(paths.releases, releases);
       return { ...releases };
     })().finally(() => { checking = null; });
     const result = await checking;
     channel ??= (await readSelection(paths)).channel;
-    return { ...result, error: result.errors[channel] ?? null, warning: result.warnings[channel] ?? null };
+    return { ...result, error: result.errors[channel] ?? null, warning: result.warnings[channel] ?? null, warningKind: result.warningKinds[channel] ?? null };
   };
   const status = async () => {
     await load();
@@ -131,7 +147,7 @@ export function createRuntimeManager({ env = process.env, fetcher = fetch, insta
     }
     const hasHistory = (name) => fs.access(path.join(paths.home, "userdata", name)).then(() => true, () => false);
     const separateHistory = await hasHistory("state.sqlite") && await hasHistory("statev2.sqlite");
-    return { ...selection, version: runtime.version, patchRevision: runtime.patchRevision, expectedPatchRevision: PATCH_REVISION, bundled: runtime.bundled, separateHistory, releases: releases.channels, checkedAt: releases.channelCheckedAt[selection.channel] ?? null, checking: Boolean(checking), checkError: releases.errors?.[selection.channel] ?? null, checkWarning: releases.warnings?.[selection.channel] ?? null, operation, supported: supervised() };
+    return { ...selection, version: runtime.version, patchRevision: runtime.patchRevision, expectedPatchRevision: PATCH_REVISION, bundled: runtime.bundled, separateHistory, releases: releases.channels, checkedAt: releases.channelCheckedAt[selection.channel] ?? null, checking: Boolean(checking), checkError: releases.errors?.[selection.channel] ?? null, checkWarning: releases.warnings?.[selection.channel] ?? null, checkWarningKind: releases.warnings?.[selection.channel] ? releases.warningKinds?.[selection.channel] ?? null : null, operation, supported: supervised() };
   };
   const update = async ({ channel, version } = {}) => {
     if (!CHANNELS.includes(channel) || !exactVersion(version) || channelOf(version) !== channel) return { http: 400, body: { ok: false, error: "Choose a published Stable or Nightly release." } };

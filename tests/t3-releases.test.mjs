@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
-import { archiveStem, archiveChecksum, packageRelease, releaseForVersion, unpackRelease, validateArchive, fetchRelease } from "../docker/runtime/releases.mjs";
+import { archiveStem, archiveChecksum, latestUpstreamRelease, packageRelease, releaseForVersion, unpackRelease, validateArchive, fetchRelease } from "../docker/runtime/releases.mjs";
 import { installRelease } from "../docker/runtime/manager.mjs";
 import { installImageRelease } from "../docker/runtime/install.mjs";
 import { runtimePaths, readJson, writeJson } from "../docker/runtime/state.mjs";
@@ -256,6 +256,17 @@ test("nightly discovery skips previews and drafts, follows pages and stops at it
   for (const release of [preview, entry(VERSION), entry("0.1.0", { draft: true }), entry("0.1.0", { prerelease: true }), entry("0.1.0", { tag_name: "0.1.0" })]) {
     await assert.rejects(packageRelease("stable", { fetcher: async () => new Response(JSON.stringify(release)) }), /published stable/);
   }
+});
+
+test("upstream lookup reports publication times for every channel release it saw", async () => {
+  const older = "0.1.1-nightly.20261018.3300", newer = "0.1.1-nightly.20261019.3349";
+  const releases = [entry("0.1.1-preview.20261019.3350"), entry(newer, { published_at: "2026-10-19T08:00:00Z" }), entry("0.1.0"), entry(older, { published_at: "not a date" })];
+  const found = await latestUpstreamRelease("nightly", { fetcher: async () => new Response(JSON.stringify(releases)) });
+  assert.deepEqual(found, { version: newer, publishedAt: Date.parse("2026-10-19T08:00:00Z"), seen: [
+    { version: newer, publishedAt: Date.parse("2026-10-19T08:00:00Z") }, { version: older, publishedAt: null },
+  ] });
+  const stable = await latestUpstreamRelease("stable", { fetcher: async () => new Response(JSON.stringify(entry("0.1.0", { published_at: "2026-10-18T00:00:00Z" }))) });
+  assert.equal(stable.publishedAt, Date.parse("2026-10-18T00:00:00Z"));
 });
 
 test("missing, malformed or duplicate architecture checksums cannot select a release", async () => {

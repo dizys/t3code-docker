@@ -82,22 +82,34 @@ export async function releaseForVersion(version, { fetcher = fetch, arch = proce
   return { version, name: "t3-runtime", root, url: `${base}/${name}`, integrity: `sha256-${archiveChecksum(sums, name)}` };
 }
 
-export async function latestReleaseVersion(channel, { fetcher = fetch, token = process.env.GITHUB_TOKEN } = {}) {
+/**
+ * The newest upstream release in a channel, plus every channel release the
+ * lookup saw with its publication time, newest first. Setup uses those times
+ * to tell how long its compatible runtime feed has been behind upstream.
+ */
+export async function latestUpstreamRelease(channel, { fetcher = fetch, token = process.env.GITHUB_TOKEN } = {}) {
   if (!CHANNELS.includes(channel)) throw new Error("Choose Stable or Nightly.");
+  const seen = [];
   for (let page = 1; page <= 5; page += 1) {
     const url = channel === "stable" ? `${API}/latest` : `${API}?per_page=${PAGE_SIZE}&page=${page}`;
     const data = JSON.parse(await boundedText(await get(url, { fetcher, api: true, token }), DOCUMENT_LIMIT));
     const entries = channel === "stable" ? [data] : data;
     if (!Array.isArray(entries)) throw new Error("GitHub did not return a release list.");
-    const release = entries.find((entry) => {
+    for (const entry of entries) {
       const tag = typeof entry?.tag_name === "string" ? entry.tag_name : "";
       const version = tag.replace(/^v/, "");
-      return !entry?.draft && exactVersion(version) && tag === `v${version}` && channelOf(version) === channel && (channel !== "stable" || entry.prerelease === false);
-    });
-    if (release) return release.tag_name.slice(1);
+      if (entry?.draft || !exactVersion(version) || tag !== `v${version}` || channelOf(version) !== channel || (channel === "stable" && entry.prerelease !== false)) continue;
+      const published = typeof entry.published_at === "string" ? Date.parse(entry.published_at) : NaN;
+      seen.push({ version, publishedAt: Number.isFinite(published) ? published : null });
+    }
+    if (seen.length) return { ...seen[0], seen };
     if (channel === "stable" || entries.length < PAGE_SIZE) break;
   }
   throw new Error(`GitHub did not return a published ${channel} release. Try checking again later.`);
+}
+
+export async function latestReleaseVersion(channel, options = {}) {
+  return (await latestUpstreamRelease(channel, options)).version;
 }
 
 export async function packageRelease(channel, { fetcher = fetch, arch = process.arch, token = process.env.GITHUB_TOKEN } = {}) {

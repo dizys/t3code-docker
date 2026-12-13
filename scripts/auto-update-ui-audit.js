@@ -96,7 +96,7 @@ const geometry = () => {
         releases: { stable: { version: '0.1.0' }, nightly: { version: '0.1.1-nightly.20261017.1' } }, checkedAt: 1, checking: false,
         // The live container's own check may carry a warning (upstream ahead
         // of the runtime feed). This audit owns every runtime field it asserts.
-        checkWarning: null,
+        checkWarning: null, checkWarningKind: null,
         checkError: "GitHub's release API rate limit was reached. Try checking again later; the running version was kept.", operation: null, supported: true };
 
       let requestedChannel;
@@ -532,6 +532,11 @@ const geometry = () => {
       await refreshStatus();
       await card.getByText('Update check incomplete', { exact: true }).waitFor();
       assert.equal(await card.getByText('Up to date', { exact: true }).count(), 0);
+      // A feed that is behind upstream did finish its check; say what is late instead.
+      runtime.checkWarningKind = 'feed-behind';
+      await refreshStatus();
+      await card.getByText('Compatible build delayed', { exact: true }).waitFor();
+      assert.equal(await card.getByText('Update check incomplete', { exact: true }).count(), 0);
       runtime.releases.stable.version = '0.1.1';
       runtime.checkWarning = runtime.checkWarning.replace('offers 0.1.0', 'offers 0.1.1');
       await refreshStatus();
@@ -542,7 +547,7 @@ const geometry = () => {
       await compatibleDialog.getByText('0.1.1', { exact: true }).waitFor();
       await compatibleDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await compatibleDialog.waitFor({ state: 'hidden' });
-      runtime.checkWarning = null;
+      runtime.checkWarning = null; runtime.checkWarningKind = null;
       runtime.releases.stable.version = runtime.version;
 
       const savedRuntime = structuredClone(runtime), savedServerVersion = fixture.server.version;

@@ -297,6 +297,7 @@ test("a frozen compatible feed reports a newer upstream release and retains its 
   assert.equal(after.releases.stable.version, '0.0.45');
   assert.equal(after.checkError, null);
   assert.match(after.checkWarning, /Update the Docker image/);
+  assert.equal(after.checkWarningKind, 'feed-behind', 'an upstream release without a publication time is treated as long overdue');
   assert.equal((await createRuntimeManager(options).status()).checkWarning, after.checkWarning);
   assert.equal(after.releases.nightly.version, NIGHTLY);
   const nightly = await manager.check({ channel: 'nightly' });
@@ -305,6 +306,45 @@ test("a frozen compatible feed reports a newer upstream release and retains its 
   newer = false;
   assert.equal((await manager.check()).warning, null);
   assert.equal((await manager.status()).checkWarning, null);
+});
+
+test("a compatible feed less than a day behind upstream is reported as up to date", async (t) => {
+  const { env, paths } = await world(t);
+  const HOUR = 60 * 60_000, clock = Date.parse('2026-12-13T12:00:00Z');
+  const at = (hours) => new Date(clock - hours * HOUR).toISOString();
+  const nightly = (version, hours) => ({ tag_name: `v${version}`, draft: false, prerelease: true, published_at: at(hours) });
+  let upstream = [nightly('0.0.46-nightly.20261013.3000', 2), nightly('0.0.46-nightly.20261012.2990', 8), nightly(NIGHTLY, 30)];
+  const manager = createRuntimeManager({ env, now: () => clock, fetcher: async (url, options) => {
+    if (url.includes('/releases?per_page=')) return new Response(JSON.stringify(upstream));
+    return registry(url, options);
+  } });
+  const fresh = await manager.check({ channel: 'nightly' });
+  assert.equal(fresh.warning, null, 'upstream got ahead 8 hours ago');
+  assert.equal(fresh.warningKind, null);
+  const saved = async () => readJson(paths.releases);
+  assert.deepEqual((await saved()).warnings, {});
+  assert.equal((await saved()).channelCheckedAt.nightly, clock, 'a finished check within the grace window counts as verified');
+
+  // The newest upstream build is recent, but the feed has missed an older one for over a day.
+  upstream = [nightly('0.0.46-nightly.20261013.3000', 2), nightly('0.0.46-nightly.20261012.2990', 25), nightly(NIGHTLY, 30)];
+  const behind = await manager.check({ channel: 'nightly' });
+  assert.match(behind.warning, /Upstream T3 Code 0.0.46-nightly.20261013.3000 is available\. .*offers 0\.0\.46-nightly\.20261011\.2980 and has been behind upstream for more than a day/);
+  assert.equal(behind.warningKind, 'feed-behind');
+  assert.equal((await saved()).warningKinds.nightly, 'feed-behind');
+  const later = createRuntimeManager({ env, now: () => clock + HOUR, fetcher: async (url, options) => {
+    if (url.includes('/releases?per_page=')) return new Response(JSON.stringify(upstream));
+    return registry(url, options);
+  } });
+  await later.check({ channel: 'nightly' });
+  assert.equal((await saved()).channelCheckedAt.nightly, clock, 'a warning keeps the last verified time');
+
+  // Without a publication time there is no way to tell how long the feed has waited.
+  upstream = [{ ...nightly('0.0.46-nightly.20261013.3000', 2), published_at: undefined }, nightly(NIGHTLY, 30)];
+  assert.equal((await manager.check({ channel: 'nightly' })).warningKind, 'feed-behind');
+
+  upstream = [nightly(NIGHTLY, 30)];
+  assert.equal((await manager.check({ channel: 'nightly' })).warning, null);
+  assert.equal((await saved()).warningKinds.nightly, undefined);
 });
 
 test("a lagging feed still offers a newer verified compatible build", async (t) => {
@@ -341,6 +381,7 @@ test("an upstream rate limit preserves the last check time and still refreshes c
   const checked = await manager.check();
   assert.equal(checked.error, null);
   assert.match(checked.warning, /rate limit/);
+  assert.equal(checked.warningKind, 'upstream');
   const after = await manager.status();
   assert.equal(after.checkedAt, before.checkedAt);
   assert.equal(after.releases.stable.version, '0.0.46');

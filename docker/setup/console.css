@@ -76,6 +76,11 @@ html.tc-locked { overflow: hidden; }
 .tc-page-learn { color: var(--fg); white-space: nowrap; text-decoration: underline; text-decoration-color: var(--border-strong);
   text-underline-offset: 3px; text-decoration-thickness: 1px; border-radius: 2px; }
 .tc-page-learn:hover { color: var(--accent-text); text-decoration-color: currentColor; }
+/* An inline action at the end of a card footer's sentence, styled like Learn more. */
+.tc-foot-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--fg); cursor: pointer; text-align: left;
+  text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.tc-foot-link:hover { color: var(--accent-text); text-decoration-color: currentColor; }
+:where(.tc-root) .tc-foot-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 .tc-page-head-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); min-height: 1.75rem; }
 /* Inside T3 Code the close button holds the top right corner: the head keeps
    clear of it only as far as the page's own margin does not already. */

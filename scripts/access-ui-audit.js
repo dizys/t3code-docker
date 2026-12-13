@@ -21,6 +21,13 @@ const geometry = () => {
     if (r.left < -1 || r.right > innerWidth + 1) issues.push('card/dialog outside viewport');
     if (el.closest('.tc-layer') && (r.top < -1 || r.bottom > innerHeight + 1)) issues.push('dialog outside viewport');
   }
+  // Sections in a tab panel need the page's rhythm between them, not touch.
+  const panel = document.getElementById('access-tabpanel');
+  const blocks = panel ? [...panel.children].filter(el => el.getBoundingClientRect().height) : [];
+  for (let i = 1; i < blocks.length; i++) {
+    const gap = blocks[i].getBoundingClientRect().top - blocks[i - 1].getBoundingClientRect().bottom;
+    if (gap < 16) issues.push(`${blocks[i].className || blocks[i].tagName} is ${Math.round(gap)}px below the block above it`);
+  }
   return issues;
 };
 

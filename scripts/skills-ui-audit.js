@@ -431,6 +431,9 @@ const checkSelect = async (page, select, theme) => {
         console.log('Recovery text contrast', theme, (await checkNoticeContrast(target.locator('#skill-import-error .tc-notice-desc'))).toFixed(2) + ':1');
         await shot('retry-installation');
         await next().click();
+        // The click returns before the retry reaches the fixture. Its result
+        // renders only after the response, so the attempt is recorded by then.
+        await target.locator('.tc-result-hero').waitFor();
         const attempts = writes.filter(write => write.path.endsWith('/install')).slice(-2);
         assert.deepEqual(attempts[0].input, attempts[1].input, 'recover the original idempotent request');
         assert.equal(writes.filter(write => write.path.endsWith('/plan')).length, plannedBeforeInstall);

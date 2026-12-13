@@ -288,6 +288,9 @@ try {
     assert.equal(await tab('Connections').getAttribute('aria-selected'), 'true');
     assert.deepEqual(errors, [], tag + ': browser errors');
     checks.push({ width, theme, embedded, fontSize, checks: ['editor close button alignment', 'create literal argv', 'environment and Vault reference forms', 'review', 'lost submission recovery', 'stale status retains last-known rows', 'observed status', 'logs', 'stop for now', 'disable', 'remove', 'draft preservation', 'SSH key privacy', 'optional SSH install', 'Mise components and versions link to service management', 'SSH bundled components', 'closed service deep links stay closed', 'first and pending Tailscale sign-in actions', 'resuming sign-in creates no operation', 'expired sign-in recovery', 'Tailscale device approval and signed-in actions', 'unavailable Tailscale state', 'connection review', 'client route and instructions', 'reported client test', 'route removal', 'Access tabs', 'keyboard tabs', 'geometry', 'no browser exceptions'] });
+    // The console keeps polling, so a fetch from a route handler can still be in
+    // flight here. Closing under it is an uncaught rejection that ends the audit.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close(); console.log(JSON.stringify({ ok: true, ...checks.at(-1) }));
   }
   await fs.writeFile(path.join(output, 'results.json'), JSON.stringify(checks, null, 2) + '\n');

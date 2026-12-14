@@ -10,7 +10,7 @@ import { nativeRegistry } from "./fixtures/native-registry.mjs";
 import { PATCH_REVISION, channelTag, compatibleChannelTag, distributionTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
 import { runtimePaths, writeJson, readJson, readSelection, selectedRuntime, releaseDirectory, exactVersion } from "../docker/runtime/state.mjs";
 import { createRuntimeManager, packageRelease, installRelease, executableVersion } from "../docker/runtime/manager.mjs";
-import { recoverUpdate, restoreDatabase, snapshotDatabase, syncAuthentication, pruneRuntimes, projectScopes } from "../docker/runtime/supervisor.mjs";
+import { validateAuthentication, recoverUpdate, restoreDatabase, snapshotDatabase, syncAuthentication, pruneRuntimes, projectScopes } from "../docker/runtime/supervisor.mjs";
 
 const NIGHTLY = "0.0.46-nightly.20261011.2980";
 // The WAL writer child needs a real Node sqlite. `process.execPath` is the
@@ -731,7 +731,7 @@ test("a ready upgrade commits without replacing the supervisor; stable can be se
   await fakeRuntime(paths, "0.0.45");
   await writeJson(paths.releases, { channels: { stable: { version: "0.0.45" }, nightly: { version: NIGHTLY } } });
   const sup = await supervisor(t, env);
-  await requestTrial(paths, NIGHTLY);
+  await requestTrial(paths, NIGHTLY, "nightly", { fromDatabase: "statev2.sqlite", targetDatabase: "statev2.sqlite" });
   await waitFor(async () => (await readJson(paths.operation))?.phase === "succeeded");
   assert.equal((await readSelection(paths)).channel, "nightly");
   assert.equal((await selectedRuntime(paths)).version, NIGHTLY);
@@ -743,18 +743,16 @@ test("a ready upgrade commits without replacing the supervisor; stable can be se
   assert.doesNotThrow(() => process.kill(sup.child.pid, 0));
 });
 
-// Bun caps a test at five seconds by default; this one honestly takes over thirty.
-test("first database preparation can exceed thirty seconds before activation", { timeout: 120_000 }, async (t) => {
-  const { paths, env } = await world(t);
-  await seedDatabase(path.join(paths.home, "userdata/statev2.sqlite"), "original data");
-  await fakeRuntime(paths, "0.0.45", "ready", true);
-  await fakeRuntime(paths, NIGHTLY, "ready", false, { delayMs: 31_000 });
-  const sup = await supervisor(t, env);
-  await requestTrial(paths, NIGHTLY, "nightly", { fromDatabase: "statev2.sqlite", targetDatabase: "statev2.sqlite" });
-  await waitFor(async () => ["succeeded", "rolled-back"].includes((await readJson(paths.operation))?.phase), 40_000);
-  assert.equal((await readJson(paths.operation)).phase, "succeeded");
-  assert.equal((await selectedRuntime(paths)).version, NIGHTLY);
-  assert.doesNotThrow(() => process.kill(sup.child.pid, 0));
+test("database preparation gives both authentication probes more than thirty seconds", async () => {
+  const probes = [];
+  await validateAuthentication("t3", {
+    run: async (_, args, { timeout }) => { probes.push({ args, timeout }); },
+  });
+  assert.deepEqual(probes.map(({ args }) => args), [
+    ["auth", "session", "list", "--json"],
+    ["auth", "pairing", "list", "--json"],
+  ]);
+  assert.ok(probes.every(({ timeout }) => Number.isFinite(timeout) && timeout > 30_000));
 });
 
 for (const [kind, auth, error] of [

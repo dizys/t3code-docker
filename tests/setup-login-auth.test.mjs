@@ -64,11 +64,16 @@ test('punctuated key round-trips, throttle resets on any accepted key, hostile p
   const raw = await (await fetch(`${base}/hello`, { headers: { cookie: `t3setup=${KEY}` } })).json();
   assert.equal(raw.signedIn, false, 'the unencoded key is not the cookie (its ; ends the value)');
 
-  // The third failure waits 750 ms. An accepted header must reset the next delay to 250 ms.
-  for (let i = 0; i < 2; i++) assert.equal((await login('wrong')).status, 303);
+  // Wrong keys make later answers wait; an accepted header key - how
+  // t3-expose and scripts authenticate - clears that wait again, as a
+  // successful /login does. Before, only /login cleared it. Each failure
+  // adds 250ms to that guess, so four wrong keys make the following
+  // guess wait over a second unless a right key reset the count.
+  for (let i = 0; i < 4; i++) assert.equal((await login('wrong')).status, 303);
   const throttled = await timed(fetch(`${base}/status`, { headers: { 'x-t3-setup-key': 'wrong' } }));
   assert.equal(throttled.response.status, 401);
-  assert.ok(throttled.ms >= 700, `wrong guesses should slow the next answer, took ${throttled.ms}ms`);
+  assert.ok(throttled.ms >= 750, `wrong guesses should slow the next answer, took ${throttled.ms}ms`);
+  for (let i = 0; i < 3; i++) assert.equal((await login('wrong')).status, 303);
   const viaHeader = await fetch(`${base}/hello`, { headers: { 'x-t3-setup-key': KEY } });
   assert.equal((await viaHeader.json()).signedIn, true);
   const cleared = await timed(fetch(`${base}/status`, { headers: { 'x-t3-setup-key': 'wrong' } }));

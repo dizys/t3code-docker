@@ -68,6 +68,8 @@ retry() { local n=$1; shift; local i; for i in $(seq 1 "$n"); do
   if eval "$*" >/dev/null 2>&1; then return 0; fi; sleep 2; done; return 1; }
 
 STATE_MOUNT=""
+PAGE_HTML=""
+SETUP_COPY=""
 # Keep verbose check output for the failure summary, including live pin
 # lookups and the layout audits which otherwise have their output discarded.
 UI_AUDIT_LOG="${UI_AUDIT_LOG:-}"
@@ -79,26 +81,14 @@ cleanup() {
   docker rm -f "$NAME" "${NAME}-mount" "${NAME}-boot" "${NAME}-anon" "${NAME}-env" \
     "${NAME}-one" "${NAME}-badport" >/dev/null 2>&1 || true
   rm -f "${ONE_JAR:-}" 2>/dev/null || true
+  rm -f "$PAGE_HTML" 2>/dev/null || true
+  [ -n "$SETUP_COPY" ] && rm -rf "$SETUP_COPY" 2>/dev/null || true
   [ "${UI_AUDIT_LOG_CREATED:-0}" = 1 ] && rm -f "$UI_AUDIT_LOG" 2>/dev/null || true
   if [ -n "$STATE_MOUNT" ]; then
     sudo rm -rf "$STATE_MOUNT" 2>/dev/null || rm -rf "$STATE_MOUNT" 2>/dev/null || true
   fi
 }
 trap cleanup EXIT
-
-summary() {
-  if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
-    printf '\nBrowser scenario timings\n'
-    awk '/^(PASS|FAIL) .* [0-9]+\/[0-9]+ .* \([0-9.]+s\)$/ { print }' "$UI_AUDIT_LOG"
-  fi
-  printf '\n%d passed, %d failed\n\n' "$pass" "$fail"
-  if [ "$fail" -gt 0 ] && [ -s "$UI_AUDIT_LOG" ]; then
-    printf 'Smoke test diagnostics:\n'
-    sed 's/^/  /' "$UI_AUDIT_LOG"
-    printf '\n'
-  fi
-  [ "$fail" -eq 0 ]
-}
 
 printf '\nSmoke-testing %s (variant %s)\n\n' "$IMAGE" "$VARIANT"
 
@@ -116,13 +106,7 @@ LEGACY_ENV=(-e GOROOT=/usr/local/go -e GOPATH=/home/t3/go
 LEGACY_PATH=/usr/local/bun/bin:/usr/local/deno/bin:/usr/local/cargo/bin:/usr/local/go/bin:/home/t3/go/bin:/opt/cursor/.local/bin:/opt/npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Forward an optional CI token by name, without writing it into logs or images.
-boot_options=()
-case "${SMOKE_SUITE:-all}" in
-  all) ;;
-  pr) boot_options=(-e T3_PREINSTALL=none --health-interval=3s) ;;
-  *) echo "Unknown smoke suite" >&2; exit 2 ;;
-esac
-docker run -d --name "$NAME" "${boot_options[@]}" \
+docker run -d --name "$NAME" \
   -p "127.0.0.1:${PORT}:3773" \
   -e "T3_PUBLIC_URL=${PUBLIC_URL}" \
   -e "T3_SETUP_KEY=${SETUP_KEY}" \
@@ -240,8 +224,14 @@ credentials_roundtrip() {
 }
 check "saved credentials stay private through the setup API and installed helpers" credentials_roundtrip
 storage_cli_has_disk() {
-  docker exec "$NAME" t3-storage status --json | jq -e '
-    .disk | (.totalBytes | numbers > 0) and (.availableBytes | numbers >= 0)'
+  local output
+  output="$(docker exec "$NAME" t3-storage status --json)" || return 1
+  printf '%s' "$output" | python3 -c '
+import json, sys
+disk = json.load(sys.stdin)["disk"]
+assert disk["totalBytes"] > 0
+assert disk["availableBytes"] >= 0
+'
 }
 check "storage CLI reads filesystem space" storage_cli_has_disk
 background_checks_keep_attempts() {
@@ -534,11 +524,6 @@ docker exec "$NAME" sh -c \
   "curl -sS -c /tmp/jar -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login" >/dev/null 2>&1
 check "grants a session for the right key" \
   "docker exec $NAME sh -c 'curl -fsS -b /tmp/jar http://127.0.0.1:3774/status | grep -q publicUrl'"
-if [ "${SMOKE_SUITE:-all}" = pr ]; then
-  summary
-  exit 0
-fi
-
 files_browse_works() {
   docker exec -i -u t3 -e FILES_SMOKE_KEY="$SETUP_KEY" "$NAME" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -745,8 +730,10 @@ t3_native_archive_stages() {
 }
 check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
 
-check "native New project creates repositories in the workspace" \
+native_projects() {
   docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
+}
+check "native New project creates repositories in the workspace" native_projects
 
 # This container carries an older image's settings (see LEGACY_ENV). They are
 # reported, the image still names itself correctly, and nothing it started runs
@@ -892,9 +879,7 @@ browser_audit() {
     "$NAME" node "$audit_root/scripts/$1" "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
 }
 if [ "$HAS_BROWSER" -eq 1 ]; then
-  docker exec "$NAME" mkdir -p "$audit_root/docker"
-  docker exec "$NAME" ln -s /opt/t3-setup "$audit_root/docker/setup"
-  "$SCRIPT_DIR/console-audits.sh" archive | docker exec -i "$NAME" tar -xf - -C "$audit_root"
+  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
   check "Context draft recovery" "browser_audit context-ui-audit.js"
   check "overlay motion and focus" "browser_audit layers-ui-audit.js"
   check "row alignment and wrapping" "browser_audit row-ui-audit.js"
@@ -923,13 +908,13 @@ assert {'claude', 'codex', 'opencode'} <= providers, providers
 check "shared MCP servers list without secrets" mcp_servers_list_without_secrets
 
 console_audits() {
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
-    -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs -e T3_GATEWAYS_MODULE=/opt/t3-setup/gateways.mjs \
-    "$NAME" bash "$audit_root/scripts/console-audits.sh" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
+  "$SCRIPT_DIR/console-audits.sh" run "$NAME" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
 }
 if [ "$HAS_BROWSER" -eq 1 ]; then
   check "Vault drafts, host trust, conflicts and recovery" "browser_audit credentials-ui-audit.mjs"
-  check "Skills, Settings and Files browser scenarios" console_audits
+  if [ "${T3_SPLIT_AUDITS:-false}" != true ]; then
+    check "Skills, Settings and Files browser scenarios" console_audits
+  fi
 fi
 
 hello_says_only_what_it_may() {
@@ -1657,6 +1642,34 @@ added_tool_uninstalls() {
 }
 check "and uninstalls, leaving nothing in the config or the list" added_tool_uninstalls
 
+# The client script used to be embedded in a template literal in server.mjs,
+# which quietly ate escapes on the way out: `/\s+/` reached the browser as
+# `/s+/` and split agent names on the letter s. That is not a syntax error in
+# the result, so parsing it proves nothing; assert instead that what the
+# browser receives is byte-for-byte the file on disk.
+client_script_is_verbatim() {
+  local expected_scripts
+  PAGE_HTML="$(mktemp)"; SETUP_COPY="$(mktemp -d)"
+  docker exec "$NAME" sh -c \
+    "curl -sS -c /tmp/j3 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login && \
+     curl -sS -b /tmp/j3 http://127.0.0.1:3774/" > "$PAGE_HTML" || return 1
+  docker cp "$NAME:/opt/t3-setup/." "$SETUP_COPY" >/dev/null 2>&1 || return 1
+  expected_scripts="$(docker exec "$NAME" /usr/local/bin/node --input-type=module -e '
+    import { CONSOLE_SCRIPTS } from "/opt/t3-setup/page.mjs";
+    process.stdout.write(JSON.stringify(CONSOLE_SCRIPTS));
+  ')" || return 1
+  # Every inlined script names its file; each must arrive byte for byte.
+  python3 - "$PAGE_HTML" "$SETUP_COPY" "$expected_scripts" <<'PYEOF'
+import json, os, re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+blocks = re.findall(r'<script nonce="[^"]*" data-src="([^"]+)">(.*?)</script>', page, re.S)
+if [src for src, _ in blocks] != json.loads(sys.argv[3]):
+    sys.exit(1)
+for src, code in blocks:
+    if code != open(os.path.join(sys.argv[2], src), encoding="utf-8").read():
+        sys.exit(1)
+PYEOF
+}
 # Antigravity is T3 Code's to install: it pins Google's runtime and owns the
 # sign-in, and the console drives both through T3's own API. Without pulling
 # the 650 MB runtime here, check the console reaches that API as a session of
@@ -1782,6 +1795,10 @@ if [ "$HAS_BROWSER" -eq 1 ]; then
   check "the console has no layout defects" "browser_audit ui-audit.js"
   check "T3 Code reaches the console through Settings" setup_bridge_works
 fi
+
+check "the browser gets the client script verbatim" client_script_is_verbatim
+check "and those scripts parse" \
+  "docker exec $NAME sh -c 'for f in /opt/t3-setup/app.js /opt/t3-setup/client/*.js /opt/t3-setup/design/ui.js; do node --check \"\$f\" || exit 1; done'"
 
 # A proxy routing a path prefix here forwards it intact. Serving the page only
 # at / turned that into a bare "unauthorized", which reads as a wrong password.
@@ -2169,4 +2186,14 @@ check "and a helper run as root under it steps down and works" \
   "output_has 'docker exec ${NAME}-boot t3-harness list' '^claude'"
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 
-summary
+if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
+  printf '\nBrowser scenario timings\n'
+  awk '/^(PASS|FAIL) .* [0-9]+\/[0-9]+ .* \([0-9.]+s\)$/ { print }' "$UI_AUDIT_LOG"
+fi
+printf '\n%d passed, %d failed\n\n' "$pass" "$fail"
+if [ "$fail" -gt 0 ] && [ -s "$UI_AUDIT_LOG" ]; then
+  printf 'Smoke test diagnostics:\n'
+  sed 's/^/  /' "$UI_AUDIT_LOG"
+  printf '\n'
+fi
+[ "$fail" -eq 0 ]

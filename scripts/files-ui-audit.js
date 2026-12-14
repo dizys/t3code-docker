@@ -135,14 +135,10 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await target.locator('.tc-files-goto').waitFor({state:'detached'});await target.locator('[data-files-row][data-path$="next.config.mjs"]').waitFor();
    const file=target.locator('[data-files-row][data-path$="next.config.mjs"]');
    await file.click();await target.locator('.tc-fprev').waitFor();assert.match(await target.locator('.tc-fprev').innerText(),/reactStrictMode/);await fits();await shot('preview');
-   // Exercise a real poll in each presentation, without paying two polling periods per theme and width.
-   const checkPolling = TAB || (theme === 'light' && variant === 'desktop')
-     || (theme === 'dark' && (variant === 'phone' || variant === 'embedded-modal'));
-   if (checkPolling) {
-     await target.evaluate(()=>{window.__filesRow=document.querySelector('[data-files-row][data-path$="next.config.mjs"]');});
-     await page.waitForTimeout(5200);
-     assert.equal(await target.evaluate(()=>window.__filesRow===document.querySelector('[data-files-row][data-path$="next.config.mjs"]')),true);
-   }
+   // Polling keeps the same row and field objects. A preview has an explicit close.
+   await target.evaluate(()=>{window.__filesRow=document.querySelector('[data-files-row][data-path$="next.config.mjs"]');});
+   await page.waitForTimeout(5200);
+   assert.equal(await target.evaluate(()=>window.__filesRow===document.querySelector('[data-files-row][data-path$="next.config.mjs"]')),true);
    if(!await target.getByRole('button',{name:'Close details',exact:true}).count()){await page.screenshot({path:path.join(out,variant+'-'+theme+'-lost-details.png')});console.error('Lost details',await target.evaluate(()=>({top:Kit.top()?.kind,layers:document.querySelectorAll('.tc-layer').length,close:[...document.querySelectorAll('[aria-label="Close details"]')].map(x=>({html:x.outerHTML,inert:!!x.closest('[inert]')})),text:document.body.innerText.slice(-3000)})),errors,requests.slice(-8));}
    await target.getByRole('button',{name:'Close details',exact:true}).click();
    // A failed preview has a local retry, with no stale content under its title.
@@ -184,13 +180,8 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    gate=delayGate();await target.evaluate(()=>{location.hash='files/projects/acme-web/apps/web';});await target.locator('[aria-label="Loading files"]').waitFor();
    await target.evaluate(()=>{location.hash='files';});await target.locator('[data-files-row]').first().waitFor();gate.resolve();gate=null;await page.waitForTimeout(100);
    assert.equal(await target.evaluate(()=>location.hash),'#files');assert.match(await target.locator('#files-browser').innerText(),/ml-experiments/);
-   await target.evaluate(()=>{location.hash='overview';});
-   await target.locator('#page-overview:not([hidden])').waitFor();
-   if (checkPolling) {
-     const before=requests.length;
-     await page.waitForTimeout(5200);
-     assert.equal(requests.length,before,'Leaving the page stops the Files poller');
-   }
+   // Leaving the page stops the Files poller.
+   await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;await page.waitForTimeout(5200);assert.equal(requests.length,before);
    assert.deepEqual(errors,[],'No page exceptions');console.log(`${variant} ${theme}: passed`);
   },{name:'Files',output:out});
  }finally{await browser.close();}

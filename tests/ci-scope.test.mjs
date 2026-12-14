@@ -29,22 +29,6 @@ test('only known documentation paths can avoid the image matrix', () => {
   assert.equal(documentationOnly([...Array.from({ length: 1000 }, (_, i) => `docs/${i}.md`), 'Dockerfile']), false);
 });
 
-test('only PRs limited to Node test entrypoints and docs can skip the image matrix', async t => {
-  const r = await repository(t);
-  await r.put('tests/files.test.mjs');
-  await r.put('docs/start.md', 'New guide\n');
-  const head = r.commit();
-  assert.equal(checkScope('pull_request', pr(r.base, head), { cwd: r.cwd }).full, false);
-  assert.equal(checkScope('push', push(r.base, head), { cwd: r.cwd }).full, true);
-  for (const file of ['tests/lib/zip-fixture.mjs', 'tests/fixtures/native-registry.mjs',
-    'tests/fixtures/data.test.mjs', 'tests/run-t3.test.sh', 'scripts/smoke-test.sh', 'Dockerfile']) {
-    await r.put(file, 'image input\n');
-    const next = r.commit();
-    assert.equal(checkScope('pull_request', pr(r.base, next), { cwd: r.cwd }).full, true, file);
-    r.git('reset', '--hard', head);
-  }
-});
-
 test('a docs push skips image checks, but any code commit in the push keeps them', async t => {
   const r = await repository(t);
   await r.put('README.md', 'New guide\n');
@@ -105,59 +89,5 @@ test('the CLI defaults to full verification when its event cannot be read', asyn
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const output = path.join(cwd, 'output');
   execFileSync(process.execPath, [new URL('../scripts/ci-scope.mjs', import.meta.url).pathname], { env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: path.join(cwd, 'missing'), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
-  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\nfixtures=true\nlifecycle=true\n');
-});
-
-test('only feature scripts covered by browser fixtures can bypass PR images', () => {
-  const base = 'a'.repeat(40), head = 'b'.repeat(40);
-  const paths = ['docker/setup/client/files.js', 'docker/setup/client/skills.js', 'tests/files.test.mjs', 'docs/start.md'];
-  const git = () => paths.join('\0') + '\0';
-  const scope = () => checkScope('pull_request', pr(base, head), { git });
-  assert.equal(scope().full, false);
-  assert.equal(scope().fixtures, true);
-  assert.equal(checkScope('push', push(base, head), { git }).full, true);
-  for (const input of ['client/files-new.js', 'client/base.js', 'client/credentials.js', 'files.mjs', 'console.css']) {
-    paths.push('docker/setup/' + input);
-    assert.equal(scope().full, true, input);
-    paths.pop();
-  }
-});
-
-test('image PRs run lifecycle installs for toolchain inputs', async t => {
-  const r = await repository(t);
-  await r.put('docker/setup/app.js');
-  assert.equal(checkScope('pull_request', pr(r.base, r.commit()), { cwd: r.cwd }).lifecycle, false);
-  await r.put('docker/harness/install.sh');
-  assert.equal(checkScope('pull_request', pr(r.base, r.commit()), { cwd: r.cwd }).lifecycle, true);
-});
-
-test('parallel PR checks wait for every suite and surface a failing child', async t => {
-  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-image-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
-  await fs.mkdir(path.join(cwd, 'scripts'));
-  const suites = ['smoke-test', 'test-services-e2e', 'test-services-tailscale-e2e', 'test-toolchain-e2e'];
-  for (const name of suites) {
-    await fs.writeFile(path.join(cwd, 'scripts', name + '.sh'), `#!/bin/bash
-if [[ "${name}" == test-services-e2e ]]; then
-  sleep 0.05
-  touch services-finished
-elif [[ "${name}" == test-services-tailscale-e2e && ! -f services-finished ]]; then
-  exit 2
-fi
-echo "${name} $* \${SMOKE_SUITE:-}" >> jobs
-[[ "$FAIL" != "${name}" ]]
-`, { mode: 0o755 });
-  }
-  const run = (variant, fail = '') => execFileSync('bash', [path.resolve('scripts/test-pr-image.sh'), variant],
-    { cwd, env: { PATH: process.env.PATH, FAIL: fail, LIFECYCLE: String(Boolean(fail)) } });
-  assert.throws(() => run('core', suites[1]), { status: 1 });
-  const jobs = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');
-  assert.deepEqual(jobs.trim().split('\n').map(line => line.split(' ')[0]).sort(), suites);
-  await fs.unlink(path.join(cwd, 'jobs'));
-  assert.throws(() => run('core', suites[2]), { status: 1 });
-  await fs.unlink(path.join(cwd, 'jobs'));
-  run('browser');
-  const browser = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');
-  assert.match(browser, /smoke-test --variant browser t3code:browser pr/);
-  assert.doesNotMatch(browser, /tailscale|toolchain/);
+  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\n');
 });

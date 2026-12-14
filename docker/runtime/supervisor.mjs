@@ -379,20 +379,7 @@ export async function recoverUpdate(paths) {
   await removeSnapshots(paths);
 }
 
-// The release must decode both copied tables. The first command may also import the full legacy history.
-export async function validateAuthentication(binary, { env, timeout = 120_000, run = promisify(execFile) }) {
-  for (const kind of ["session", "pairing"]) {
-    try { await run(binary, ["auth", kind, "list", "--json"], { env, timeout, maxBuffer: 8 * 1024 * 1024 }); }
-    catch (error) {
-      if (error.killed && error.code === null && error.signal === "SIGTERM") {
-        throw new Error(`Preparing this release's database and validating device access timed out after ${Math.ceil(timeout / 1000)} seconds. The channel switch was stopped.`);
-      }
-      throw new Error("This release cannot read the paired devices or pairing links safely. The channel switch was stopped.");
-    }
-  }
-}
-
-export async function runSupervisor(args, { env = process.env, preparedTimeoutMs = 120_000, authenticationTimeoutMs, bundledLauncherProtocol, commitHealthMs = COMMIT_HEALTH_MS, restartTimeoutMs = 60_000 } = {}) {
+export async function runSupervisor(args, { env = process.env, preparedTimeoutMs = 120_000, authenticationTimeoutMs = 120_000, bundledLauncherProtocol, commitHealthMs = COMMIT_HEALTH_MS, restartTimeoutMs = 60_000 } = {}) {
   const paths = runtimePaths(env);
   await fs.mkdir(paths.run, { recursive: true, mode: 0o700 });
   const pidFile = path.join(paths.run, "t3.pid");
@@ -498,7 +485,21 @@ export async function runSupervisor(args, { env = process.env, preparedTimeoutMs
       await phase("starting");
       await syncAuthentication(paths, request);
       const runtime = await selectedRuntime(paths, { version: request.version, patchRevision: request.patchRevision });
-      if (request.targetDatabase) await validateAuthentication(runtime.binary, { env, timeout: authenticationTimeoutMs });
+      if (request.targetDatabase) {
+        // DDL equality does not guarantee that the release can decode its
+        // scopes or client metadata. Its own CLI validates both copied tables
+        // before a trial is allowed to activate. The first command may also
+        // import the complete legacy history into the release's new database.
+        for (const kind of ["session", "pairing"]) {
+          try { await promisify(execFile)(runtime.binary, ["auth", kind, "list", "--json"], { env, timeout: authenticationTimeoutMs, maxBuffer: 8 * 1024 * 1024 }); }
+          catch (error) {
+            if (error.killed && error.code === null && error.signal === "SIGTERM") {
+              throw new Error(`Preparing this release's database and validating device access timed out after ${Math.ceil(authenticationTimeoutMs / 1000)} seconds. The channel switch was stopped.`);
+            }
+            throw new Error("This release cannot read the paired devices or pairing links safely. The channel switch was stopped.");
+          }
+        }
+      }
       child = await launch(runtime, { id: request.id, fromVersion: request.fromVersion, targetVersion: request.version, dbPath: path.join(paths.home, "userdata", request.targetDatabase || "statev2.sqlite"), status: "pending" });
       await child.prepared;
       if (stopping) return;

@@ -4,36 +4,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { inspect } = require('node:util');
 
-// Pair themes with distinct layouts on PRs. Preserve cases with dedicated assertions.
-const prLayouts = {
-  Files: ['light:desktop', 'dark:phone', 'dark:embedded-modal', 'light:embedded-compact', 'dark:embedded-phone'],
-  'Files changes': ['light:desktop', 'dark:narrow', 'light:embedded', 'dark:embedded-phone'],
-  'Files archives': ['light:desktop', 'dark:phone', 'light:embedded', 'dark:embedded-phone'],
-  'Shared editor': ['light:desktop', 'dark:phone', 'light:tab-narrow', 'dark:tab-wide'],
-  Skills: ['light:1440', 'dark:390', 'light:820', 'dark:1198'],
-  'Skills hooks': ['light:1440', 'dark:360', 'light:1198'],
-  'Skills updates': ['light:1440', 'dark:390', 'light:1198'],
-  Updates: ['dark:320', 'light:1100', 'dark:390:embedded', 'light:1198:embedded'],
-  MCP: ['light:desktop', 'dark:phone', 'light:embedded', 'dark:embedded-phone'],
-  Gateways: ['light:desktop', 'dark:phone', 'light:embedded', 'dark:embedded-phone'],
-};
-
-function prCases(name, cases) {
-  const layouts = prLayouts[name];
-  if (!layouts) throw new Error('Missing PR layouts for ' + name);
-  return layouts.map(key => {
-    const matches = cases.filter(([theme, variant, , embedded]) =>
-      key === theme + ':' + variant + (name === 'Updates' && embedded ? ':embedded' : ''));
-    if (matches.length !== 1) throw new Error(name + ': expected one case for ' + key);
-    return matches[0];
-  });
-}
-
 async function runCases(cases, work, {
   name = 'Browser audit', output, screenshots = process.env.T3_UI_AUDIT_SCREENSHOTS,
   workers = process.env.T3_UI_AUDIT_WORKERS ?? '1', log = console.log,
 } = {}) {
-  if (process.env.T3_UI_AUDIT_PROFILE === 'pr') cases = prCases(name, cases);
   workers = Number(workers);
   if (![1, 2].includes(workers)) throw new Error('T3_UI_AUDIT_WORKERS must be 1 or 2');
   if (!cases.length) throw new Error(name + ': no scenarios selected');

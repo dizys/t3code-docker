@@ -1,12 +1,7 @@
 import { execFileSync } from 'node:child_process';
 
-const fixtureClients = new Set([
-  'files', 'files-archives', 'files-dialogs', 'files-editor', 'files-model', 'files-space', 'files-transfers',
-  'gateway-editor', 'gateway-inspector', 'gateway-model', 'gateways',
-  'mcp', 'mcp-command', 'mcp-editor', 'mcp-inspector', 'mcp-model',
-  'skills', 'skill-diff', 'skill-hooks', 'skill-import', 'skill-inspector', 'skill-model', 'skill-update',
-].map(name => 'docker/setup/client/' + name + '.js'));
-
+// Only documentation and its screenshot generator can skip image checks. Keep
+// an allowlist: new build inputs, tests and workflow files get the full matrix.
 export function documentationOnly(paths) {
   return paths.length > 0 && paths.every(file =>
     ['README.md', 'CONTRIBUTING.md', 'LICENSE', 'scripts/readme-media.js'].includes(file)
@@ -34,18 +29,7 @@ export function checkScope(eventName, event, { cwd = process.cwd(), git = execFi
   } catch {
     return full('Change range unavailable; run all checks');
   }
-  if (documentationOnly(paths)) {
-    return { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` };
-  }
-  if (eventName === 'pull_request' && paths.length) {
-    const inputs = paths.filter(file => !/^tests\/[\w.-]+\.test\.mjs$/.test(file) && !documentationOnly([file]));
-    if (!inputs.length) return { full: false, reason: 'Source tests and documentation only; skip image builds' };
-    if (inputs.every(file => fixtureClients.has(file))) {
-      return { full: false, fixtures: true, reason: 'Console feature scripts only; run source and browser checks' };
-    }
-    const lifecycle = paths.some(file =>
-      /^(Dockerfile$|docker\/(harness\/|provider-integration\/|bin\/|lib\/|mise\/|entrypoint\.sh|run-t3\.sh)|scripts\/test-toolchain-e2e\.sh)/.test(file));
-    return { full: true, lifecycle, reason: 'Verify native images and console fixtures' };
-  }
-  return full('Image or CI inputs changed, or the change range is empty');
+  return documentationOnly(paths)
+    ? { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` }
+    : full('Image, test or CI inputs changed, or the change range is empty');
 }

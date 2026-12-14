@@ -105,5 +105,20 @@ test('the CLI defaults to full verification when its event cannot be read', asyn
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const output = path.join(cwd, 'output');
   execFileSync(process.execPath, [new URL('../scripts/ci-scope.mjs', import.meta.url).pathname], { env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: path.join(cwd, 'missing'), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
-  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\n');
+  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\nfixtures=true\n');
+});
+
+test('only feature scripts covered by browser fixtures can bypass PR images', () => {
+  const base = 'a'.repeat(40), head = 'b'.repeat(40);
+  const paths = ['docker/setup/client/files.js', 'docker/setup/client/skills.js', 'tests/files.test.mjs', 'docs/start.md'];
+  const git = () => paths.join('\0') + '\0';
+  const scope = () => checkScope('pull_request', pr(base, head), { git });
+  assert.equal(scope().full, false);
+  assert.equal(scope().fixtures, true);
+  assert.equal(checkScope('push', push(base, head), { git }).full, true);
+  for (const input of ['client/files-new.js', 'client/base.js', 'client/credentials.js', 'files.mjs', 'console.css']) {
+    paths.push('docker/setup/' + input);
+    assert.equal(scope().full, true, input);
+    paths.pop();
+  }
 });

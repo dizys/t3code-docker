@@ -1,9 +1,7 @@
-// Freeze the existing scenario matrix while changing only its scheduling.
-// Load the real audit entrypoints; stub the browser and stop at the queue
-// boundary so omitted/duplicated viewports cannot hide behind green workers.
 import test from 'node:test';
+import runner from '../scripts/lib/browser-audit-cases.cjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -35,12 +33,13 @@ const loader = `
 const Module = require('node:module'), path = require('node:path');
 const original = Module._load;
 Module._load = function(request, ...args) {
-  if (request.endsWith('/browser-audit-cases.cjs')) return { runCases: async cases => console.log('CASES:' + JSON.stringify(cases)) };
+  if (request.endsWith('/browser-audit-cases.cjs')) return { runCases: async (cases, work, { name }) => console.log('CASES:' + JSON.stringify({ name, cases })) };
   if (request === 'playwright' || request === 'playwright-core') return { chromium: { launch: async () => ({ close: async () => {} }) } };
   return original.call(this, request, ...args);
 };
 global.fetch = async () => ({ ok: true, json: async () => ({ harnesses: [{ id: 'muse' }], setup: {} }) });
 const entry = process.env.AUDIT_ENTRY;
+if (entry.endsWith('/skills-ui-audit.js')) require(path.join(path.dirname(entry), 'lib/skills-fixtures.cjs')).createSkillsFixtures();
 process.argv = ['node', entry, 'http://fixture.invalid/', 'fixture'];
 require(entry);
 `;
@@ -50,20 +49,43 @@ require(entry);
 test('all ten audit entrypoints retain every original theme, viewport and embed scenario', { timeout: 120_000 }, async t => {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-audit-coverage-'));
   t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const archive = execFileSync('bash', ['scripts/console-audits.sh', 'archive'], { cwd: new URL('..', import.meta.url) });
+  execFileSync('tar', ['-xf', '-', '-C', output], { input: archive });
+  // Run the packaged entrypoint with a failing audit. Later suites must still run.
+  await fs.writeFile(path.join(output, 'node'), `#!/bin/bash
+echo "$1 $T3_UI_AUDIT_WORKERS $T3_UI_AUDIT_PROFILE $T3_UI_AUDIT_SCREENSHOTS"
+[[ "$1" != skills-hooks-ui-audit.js ]]
+`, { mode: 0o700 });
+  const result = spawnSync('bash', ['console-audits.sh', 'all', 'fixture'], {
+    cwd: output, encoding: 'utf8', env: { ...process.env, PATH: output + ':' + process.env.PATH },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n').sort(), Object.keys(matrices).sort().map(entry =>
+    entry + (entry === 'skills-update-ui-audit.js' ? ' 1' : ' 2') + ' all failures'));
+  let total = 0, pr = 0;
   const capture = (entry, extra = {}) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^T3_.*UI/.test(key)));
     for (const prefix of ['FILES','EDITOR','SKILLS','HOOKS','SKILL_UPDATE','AUTO_UPDATE','GATEWAYS','MCP']) env[`T3_${prefix}_UI_OUTPUT`] = output;
     const result = spawnSync(nodeBinary(), ['-e', loader], {
-      env: { ...env, ...extra, AUDIT_ENTRY: new URL('../scripts/' + entry, import.meta.url).pathname },
+      env: { ...env, ...extra, AUDIT_ENTRY: path.join(output, entry) },
       encoding: 'utf8', timeout: 30000,
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
     const lines = result.stdout.split('\n').filter(line => line.startsWith('CASES:'));
     assert.equal(lines.length, 1, entry + ' registers one complete queue');
-    return JSON.parse(lines[0].slice(6));
+    const { name, cases } = JSON.parse(lines[0].slice(6));
+    if (!Object.keys(extra).length) {
+      const selected = runner.prCases(name, cases);
+      total += cases.length;
+      pr += selected.length;
+      assert.equal(new Set(selected).size, selected.length);
+      assert.deepEqual(new Set(selected.map(row => row[0])), new Set(['light', 'dark']));
+    }
+    return cases;
   };
   for (const [entry, expected] of Object.entries(matrices)) assert.deepEqual(capture(entry), expected, entry);
+  t.diagnostic(`Browser scenarios per image: ${total}. PR scenarios across all runners: ${pr}.`);
   for (const entry of ['files-ui-audit.js','mcp-ui-audit.js','gateways-ui-audit.js']) {
     const height = entry === 'gateways-ui-audit.js' ? 820 : 900;
     const expected = entry === 'files-ui-audit.js'

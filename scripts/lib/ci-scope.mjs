@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
 
+const fixtureClients = new Set([
+  'files', 'files-archives', 'files-dialogs', 'files-editor', 'files-model', 'files-space', 'files-transfers',
+  'gateway-editor', 'gateway-inspector', 'gateway-model', 'gateways',
+  'mcp', 'mcp-command', 'mcp-editor', 'mcp-inspector', 'mcp-model',
+  'skills', 'skill-diff', 'skill-hooks', 'skill-import', 'skill-inspector', 'skill-model', 'skill-update',
+].map(name => 'docker/setup/client/' + name + '.js'));
+
 export function documentationOnly(paths) {
   return paths.length > 0 && paths.every(file =>
     ['README.md', 'CONTRIBUTING.md', 'LICENSE', 'scripts/readme-media.js'].includes(file)
@@ -30,10 +37,12 @@ export function checkScope(eventName, event, { cwd = process.cwd(), git = execFi
   if (documentationOnly(paths)) {
     return { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` };
   }
-  // Image smoke consumes tests/fixtures and tests/lib, but never the Node test entrypoints.
-  if (eventName === 'pull_request' && paths.length && paths.every(file =>
-    /^tests\/[\w.-]+\.test\.mjs$/.test(file) || documentationOnly([file]))) {
-    return { full: false, reason: 'Source tests and documentation only; skip image builds' };
+  if (eventName === 'pull_request' && paths.length) {
+    const inputs = paths.filter(file => !/^tests\/[\w.-]+\.test\.mjs$/.test(file) && !documentationOnly([file]));
+    if (!inputs.length) return { full: false, reason: 'Source tests and documentation only; skip image builds' };
+    if (inputs.every(file => fixtureClients.has(file))) {
+      return { full: false, fixtures: true, reason: 'Console feature scripts only; run source and browser checks' };
+    }
   }
   return full('Image or CI inputs changed, or the change range is empty');
 }

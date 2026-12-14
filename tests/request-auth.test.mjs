@@ -136,7 +136,8 @@ test("concurrent bad guesses queue per IP and flood past the cap with 429", { ti
   assert.ok(statuses.every((s) => s === 401 || s === 429), `guesses answer 401 or 429, got ${statuses}`);
   assert.ok(ms >= 1200, `queued guesses should take their delays in turn, took ${ms}ms`);
   // The same queue protects the cookie/header oracle even on public pages.
-  for (const [index, route, header] of [[1, '/', 'cookie'], [2, '/hello', 'x-t3-setup-key'], [3, '/status', 'cookie']]) {
+  const routes = [[1, '/', 'cookie'], [2, '/hello', 'x-t3-setup-key'], [3, '/status', 'cookie']];
+  await Promise.all(routes.map(async ([index, route, header]) => {
     const ip = `192.0.2.${index}`;
     const headers = { 'x-forwarded-for': ip, [header]: header === 'cookie' ? 't3setup=wrong' : 'wrong' };
     const guesses = Array.from({ length: 4 }, () => fetch(base + route, { headers }));
@@ -147,8 +148,7 @@ test("concurrent bad guesses queue per IP and flood past the cap with 429", { ti
     assert.ok(answers.every(response => response.status === (route === '/status' ? 401 : 200)));
     const signedIn = await fetch(base + '/hello', { headers: { 'x-forwarded-for': ip, 'x-t3-setup-key': 'queue-fixture-setup-key' } });
     assert.equal((await signedIn.json()).signedIn, true, 'authentication recovers after draining');
-  }
-
+  }));
 });
 
 test("isSameOriginRequest accepts Sec-Fetch-Site same-origin and rejects other fetch sites", () => {
@@ -238,7 +238,7 @@ test("T3 session POST succeeds without Sec-Fetch-Site when Origin matches Host",
       MISE_DATA_DIR: path.join(root, "mise-data"), MISE_STATE_DIR: path.join(root, "mise-state"),
       MISE_CONFIG_DIR: path.join(root, "mise-config"),
       T3_HARNESS_MODULE: fileURLToPath(new URL("../docker/harness/index.mjs", import.meta.url)),
-      T3_SETUP_KEY: "origin-fixture-setup-key", T3_SETUP_KEY_SOURCE: "env",
+      T3_SETUP_ACCEPT_T3_SESSIONS: "1", T3_SETUP_KEY: "origin-fixture-setup-key", T3_SETUP_KEY_SOURCE: "env",
       T3_SETUP_PORT: String(port), T3CODE_PORT: String(t3Port), T3_INFRA_LAUNCHER: "/bin/false",
       T3_RUN_DIR: path.join(root, "run"),
       T3_RUNTIME_MODULE: fileURLToPath(new URL("../docker/runtime/manager.mjs", import.meta.url)),

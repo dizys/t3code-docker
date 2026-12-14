@@ -45,14 +45,14 @@ node scripts/t3-runtime-smoke.mjs docker/runtime docker/t3-client/setup-bridge.j
 
 | Change or event | Validation |
 | --- | --- |
-| Image, application source, smoke fixtures or workflow change | Lint, source tests, native runtime builds, core/browser smoke tests on amd64/arm64, agent lifecycle on amd64 |
+| Other image, application source, smoke fixtures or workflow change | Lint, source tests, native runtime builds, core/browser smoke tests on amd64/arm64, agent lifecycle on amd64 |
+| PR limited to allowlisted Files, Skills, MCP or Gateways client scripts, optional Node tests and docs | Source, console and all three fixture jobs, no image builds |
 | Documentation only | Lint, all source tests, Compose validation and console browser checks |
 | PR limited to top-level `tests/*.test.mjs` and optional docs | Same checks as documentation only |
 | Tag, scheduled run or manual dispatch | Full matrix regardless of changed paths |
 
 The documentation allowlist in `scripts/lib/ci-scope.mjs` covers root
-documentation, `docs/` and the README screenshot generator. The test-only
-exception applies only to pull requests. Image smoke reads helpers and fixtures
+documentation, `docs/` and the README screenshot generator. The client and test exceptions apply only to pull requests. Image smoke reads helpers and fixtures
 from `tests/lib/` and `tests/fixtures/`, so both still trigger the full matrix.
 Unknown events, missing history and unrecognized paths run the full matrix.
 New PR pushes cancel that PR's superseded run without cancelling main or
@@ -67,17 +67,23 @@ through `CHROME_PATH`.
 
 For local scenario concurrency, set `T3_UI_AUDIT_WORKERS=2`. CI uses two workers
 for Skills library/hooks, Files, the shared editor, Updates, MCP and Gateways.
-Each scenario owns its context, fixtures and cleanup; ZIP downloads have a
-separate HTTP fixture. On PRs, each architecture runs browser runtime checks,
-Skills, Settings and Files on four separate runners. Each runner runs one suite
-at a time. Local smoke and release jobs run the entire suite on one image.
+Each scenario owns its context, fixtures and cleanup. PRs run the ten
+fixture-backed audits once on hosted Chrome across three jobs. Reproduce them
+with `scripts/console-audits.sh skills`, `scripts/console-audits.sh settings`
+and `scripts/console-audits.sh files`. Each command starts a disposable console
+on port 23785. Set `T3_PREVIEW_PORT` to use another port.
+
+The PR profile pairs themes with representative layouts (39 scenarios).
+Full image smoke runs all 122 scenarios on each browser image, including
+on main, tags, schedules and manual builds. PR image jobs still exercise
+the installed runtime, browser integration, Vault and managed services.
 
 Image smoke sets `T3_UI_AUDIT_SCREENSHOTS=failures` for the scenario runner.
 Direct audit commands still save routine screenshots by default. Files exercises
 two real polling periods on light desktop, dark phone and dark embedded modal.
-Every viewport still checks layout, navigation and preview interactions.
+Every selected Files viewport checks layout, navigation and preview interactions.
 
-The ten Skills update-review scenarios stay serial: their native phone
+Skills update-review scenarios stay serial: their native phone
 keyboard-scroll assertion has failed under concurrency on amd64. Vault,
 native integration and lifecycle checks also remain serial. All selected
 scenarios run even after a failure, with timings and failure screenshots.

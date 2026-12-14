@@ -22,10 +22,11 @@ env:
   IMAGE: ${{ github.repository }}
 
 jobs:
-  lint:
+  scope:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      fixtures: ${{ steps.scope.outputs.fixtures }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +39,17 @@ jobs:
       - name: Classify the complete change range
         id: scope
         run: node scripts/ci-scope.mjs
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Shell scripts parse and pass shellcheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck zip unzip
@@ -95,11 +107,36 @@ jobs:
             /tmp/t3-access-ui-audit
           if-no-files-found: ignore
 
+  fixtures:
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.fixtures == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [skills, settings, files]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Console browser regression
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          SUITE: ${{ matrix.suite }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --no-package-lock --no-save playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
+          scripts/console-audits.sh "$SUITE"
+
   native-runtime:
-    needs: [lint, console]
+    needs: [scope, lint, console]
     # Keep the workflow and lint check present on every PR. A skipped whole
     # workflow can leave required checks pending indefinitely.
-    if: needs.lint.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true'
     permissions:
       contents: read
       packages: write
@@ -141,7 +178,7 @@ jobs:
   # digest and `merge` stitches the tested digests into the release tags, so
   # nothing is rebuilt between test and publish.
   build:
-    name: ${{ matrix.target }}${{ matrix.suite && format(' {0}', matrix.suite) || '' }} (${{ matrix.platform }})
+    name: ${{ matrix.target }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     needs: [lint, native-runtime]
     timeout-minutes: 180
@@ -151,13 +188,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Only PRs split the browser checks. Published digests always run the complete suite.
-        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["", "skills", "settings", "files"]' || '[""]') }}
         target: [core, browser]
-        exclude:
-          - { target: core, suite: skills }
-          - { target: core, suite: settings }
-          - { target: core, suite: files }
         platform: [amd64, arm64]
         include:
           - platform: amd64
@@ -190,7 +221,6 @@ jobs:
           name: native-${{ needs.native-runtime.outputs.bundled }}-${{ matrix.platform }}
           path: native-bundled
       - uses: actions/download-artifact@v4
-        if: matrix.suite == ''
         with:
           name: native-${{ needs.native-runtime.outputs.nightly }}-${{ matrix.platform }}
           path: native-nightly
@@ -200,10 +230,11 @@ jobs:
           NATIVE_ARCH: ${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}
         run: |
           set -euo pipefail
-          (cd native-bundled && sha256sum -c SHA256SUMS)
-          if [ "${{ matrix.suite }}" = "" ]; then
-            (cd native-nightly && sha256sum -c SHA256SUMS)
-          fi
+          cd native-bundled
+          sha256sum -c SHA256SUMS
+          cd ../native-nightly
+          sha256sum -c SHA256SUMS
+          cd ..
           mkdir -p native-context/out/runtime
           tar -xzf "native-bundled/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C native-context/out/runtime
 
@@ -238,7 +269,7 @@ jobs:
             IMAGE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('{0}@{1}', github.ref_name, github.sha) }}
             IMAGE_VARIANT=${{ matrix.target }}
           cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
-          cache-to: ${{ !matrix.suite && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
+          cache-to: type=gha,mode=min,scope=${{ matrix.target }}-${{ matrix.platform }}
 
       # buildx pushes an index when it attaches provenance, so the digest above
       # refers to that index. Its platform member is the artifact the checks and
@@ -261,7 +292,7 @@ jobs:
 
       - name: Smoke test
         env:
-          SMOKE_SUITE: ${{ matrix.suite || (github.event_name == 'pull_request' && matrix.target == 'browser' && 'runtime') || 'all' }}
+          SMOKE_SUITE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ needs.native-runtime.outputs.nightly }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -276,7 +307,6 @@ jobs:
           fi
 
       - name: Managed services E2E (native architecture)
-        if: matrix.suite == ''
         env:
           VARIANT: ${{ matrix.target }}
           PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
@@ -304,7 +334,7 @@ jobs:
       # mise's latest of each, so it runs on every build rather than first
       # meeting a new upstream release on the day of a tag.
       - name: Harness lifecycle E2E (native amd64)
-        if: matrix.platform == 'amd64' && matrix.suite == ''
+        if: matrix.platform == 'amd64'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.target }}

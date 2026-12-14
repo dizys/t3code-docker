@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { skillInventories } from '../scripts/lib/skills-fixtures.cjs';
 
 const context = vm.createContext({});
 vm.runInContext(fs.readFileSync(new URL('../docker/setup/client/skill-model.js', import.meta.url), 'utf8'), context);
@@ -20,7 +21,7 @@ const installed = roots.slice(0, 5).map(root => root.owner);
 
 test('eight-provider browser fixtures share physical identities, reach and native controls', () => {
   const fixture = name => JSON.parse(fs.readFileSync(new URL('../scripts/fixtures/console/' + name + '.json', import.meta.url), 'utf8'));
-  const inventories = Object.fromEntries(model.providers.map(provider => [provider.id, fixture('skills-' + provider.id)]));
+  const inventories = skillInventories();
   const reach = fixture('skills-reach');
   assert(model.providers.every(provider => inventories[provider.id].skills.length));
   const rows = model.join(Object.fromEntries(installed.map(id => [id, inventories[id]])), reach);

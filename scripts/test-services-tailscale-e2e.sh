@@ -8,6 +8,7 @@ SCRATCH="$(mktemp -d)"
 CONTROL_IMAGE="headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970"
 cleanup() {
   local result=$? role
+  trap - ERR
   if [ "$result" -ne 0 ]; then
     for role in control peer client; do
       docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' \

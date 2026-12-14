@@ -10,7 +10,7 @@ import { nativeRegistry } from "./fixtures/native-registry.mjs";
 import { PATCH_REVISION, channelTag, compatibleChannelTag, distributionTag, manifestUrl } from "../docker/runtime/distribution-spec.mjs";
 import { runtimePaths, writeJson, readJson, readSelection, selectedRuntime, releaseDirectory, exactVersion } from "../docker/runtime/state.mjs";
 import { createRuntimeManager, packageRelease, installRelease, executableVersion } from "../docker/runtime/manager.mjs";
-import { validateAuthentication, recoverUpdate, restoreDatabase, snapshotDatabase, syncAuthentication, pruneRuntimes, projectScopes } from "../docker/runtime/supervisor.mjs";
+import { finalizeCommit, rollbackCommit, validateAuthentication, recoverUpdate, restoreDatabase, snapshotDatabase, syncAuthentication, pruneRuntimes, projectScopes } from "../docker/runtime/supervisor.mjs";
 
 const NIGHTLY = "0.0.46-nightly.20261011.2980";
 // The WAL writer child needs a real Node sqlite. `process.execPath` is the
@@ -513,9 +513,13 @@ if (context.update) {
   added.exec('CREATE TABLE IF NOT EXISTS introduced (id TEXT)');
   added.close();
   if (mode === 'crash') process.exit(9);
-  if (mode === 'ready') process.send({type:'prepared',updateId:context.update.id});
+  if (mode === 'ready' || mode === 'crash-after-commit') process.send({type:'prepared',updateId:context.update.id});
 }
-process.on('message', msg => { if (msg.type === 'committed') fs.writeFileSync(path.join(home, 'activated'), version); });
+process.on('message', msg => {
+  if (msg.type !== 'committed') return;
+  fs.writeFileSync(path.join(home, 'activated'), version);
+  if (mode === 'crash-after-commit') setTimeout(() => process.exit(9), 300);
+});
 setInterval(() => {}, 1000);
 `;
   await fs.writeFile(path.join(dir, "t3"), code, { mode: 0o755 });
@@ -1166,4 +1170,136 @@ test("new nightly devices remain readable on Stable and regain only their prior 
   restricted.prepare("INSERT INTO auth_sessions VALUES ('unsafe-old-parent', 'device', 'issued', 'bearer-access-token', ?, NULL)").run(JSON.stringify(["orchestration:operate"]));
   restricted.close();
   await assert.rejects(syncAuthentication(paths, { fromDatabase: "statev2.sqlite", targetDatabase: "state.sqlite", fromScopes: GRANULAR, targetScopes: LEGACY }), /Revoke it before switching/);
+});
+
+test("a release that crashes after commit is rolled back instead of rebooted", async (t) => {
+  const { paths, env } = await world(t);
+  await seedDatabase(path.join(paths.home, "userdata/statev2.sqlite"), "original data");
+  await fakeRuntime(paths, "0.0.45", "ready", true);
+  await fakeRuntime(paths, NIGHTLY, "crash-after-commit");
+  const sup = await supervisor(t, env, 2000, undefined, 8000);
+  const starts = () => fs.readFile(path.join(paths.home, "starts"), "utf8").catch(() => "");
+  await waitFor(async () => (await starts()).includes("0.0.45"));
+  await requestTrial(paths, NIGHTLY);
+  await waitFor(async () => (await readJson(paths.operation))?.phase === "rolled-back", 10_000);
+  assert.match((await readJson(paths.operation)).error, /exited before it stayed up/);
+  assert.equal((await selectedRuntime(paths)).version, "0.0.45");
+  assert.equal(await databaseContent(path.join(paths.home, "userdata/statev2.sqlite")), "original data");
+  // The supervisor relaunches the previous release instead of exiting, so a
+  // container restart would boot the good binary rather than crash-loop.
+  await waitFor(async () => (await starts()).split("\n").filter((line) => line.startsWith("0.0.45 ")).length === 2, 10_000);
+  // The terminal receipt precedes cleanup. Relaunch proves the supervisor has
+  // also finished removing the request mutex before this assertion reads it.
+  assert.equal(await readJson(paths.request), null);
+  assert.doesNotThrow(() => process.kill(sup.child.pid, 0));
+});
+
+test("a stale upgrade request boots the saved selection instead of throwing", async (t) => {
+  const { paths, env } = await world(t);
+  await fakeRuntime(paths, "0.0.45");
+  await writeJson(paths.selection, { schema: 1, channel: "stable", version: "0.0.45" });
+  await writeJson(paths.request, { id: randomUUID(), version: NIGHTLY, channel: "nightly", fromVersion: "0.0.45", phase: "stopping", previous: { schema: 1, channel: "stable", version: "0.0.44" } });
+  // The image was downgraded (or the selection hand-fixed) after the request
+  // was written, so it can never match. Booting must discard it and serve.
+  await supervisor(t, env);
+  await waitFor(async () => (await fs.readFile(path.join(paths.home, "starts"), "utf8").catch(() => "")).includes("0.0.45"));
+  assert.equal((await readSelection(paths)).version, "0.0.45");
+  assert.equal((await readJson(paths.operation)).phase, "interrupted");
+  assert.match((await readJson(paths.operation)).error, /stale upgrade request/);
+  assert.equal(await readJson(paths.request), null);
+});
+
+test("a committed selection naming the request still refuses a mismatched patch", async (t) => {
+  const { paths } = await world(t);
+  const request = { id: randomUUID(), version: "0.0.45", channel: "stable", fromVersion: "0.0.45", phase: "starting", previous: { schema: 1, channel: "stable", version: "0.0.45" } };
+  await writeJson(paths.request, request);
+  await writeJson(paths.selection, { schema: 1, version: request.version, channel: "stable", updateId: request.id, patchRevision: "a".repeat(64) });
+  await assert.rejects(recoverUpdate(paths), /does not match/);
+  assert.equal((await readJson(paths.request)).id, request.id);
+});
+
+test("snapshots cover only the migrating stores, not thread histories", async (t) => {
+  const { paths } = await world(t);
+  const userdata = path.join(paths.home, "userdata");
+  await seedDatabase(path.join(userdata, "statev2.sqlite"), "migrating data");
+  await seedDatabase(path.join(userdata, "threads.sqlite"), "thread history");
+  await fs.mkdir(path.join(userdata, "cache"), { recursive: true });
+  await seedDatabase(path.join(userdata, "cache/history.db"), "nested history");
+  await snapshotDatabase(paths, "migrating-only", { fromDatabase: "statev2.sqlite", targetDatabase: "statev2.sqlite" });
+  const backup = await readJson(path.join(paths.backup, "complete.json"));
+  assert.deepEqual(backup.files, ["statev2.sqlite"]);
+  assert.equal(await fs.readFile(path.join(paths.backup, "files/cache/history.db")).catch(() => null), null);
+  assert.equal(await databaseContent(path.join(userdata, "threads.sqlite")), "thread history");
+  await fs.writeFile(path.join(userdata, "statev2.sqlite"), "trial data");
+  await restoreDatabase(paths, "migrating-only");
+  assert.equal(await databaseContent(path.join(userdata, "statev2.sqlite")), "migrating data");
+  assert.equal(await databaseContent(path.join(userdata, "threads.sqlite")), "thread history");
+  assert.equal(await databaseContent(path.join(userdata, "cache/history.db")), "nested history");
+});
+
+test("snapshots default to the legacy and current stores without histories", async (t) => {
+  const { paths } = await world(t);
+  const userdata = path.join(paths.home, "userdata");
+  for (const name of ["state.sqlite", "statev2.sqlite"]) await seedDatabase(path.join(userdata, name), "migrating " + name);
+  await seedDatabase(path.join(userdata, "threads.sqlite"), "thread history");
+  await snapshotDatabase(paths, "defaults");
+  const backup = await readJson(path.join(paths.backup, "complete.json"));
+  assert.deepEqual([...backup.files].sort(), ["state.sqlite", "statev2.sqlite"]);
+});
+
+test("interrupted successful cleanup never tries to roll back a removed snapshot", async (t) => {
+  const { paths } = await world(t);
+  await seedDatabase(path.join(paths.home, "userdata/statev2.sqlite"), "healthy data");
+  const request = { id: randomUUID(), version: NIGHTLY, channel: "nightly", fromVersion: "0.0.45", phase: "committed", previous: { schema: 1, channel: "stable", version: "0.0.45" } };
+  await snapshotDatabase(paths, request.id);
+  await writeJson(paths.request, request);
+  await writeJson(paths.selection, { schema: 1, channel: request.channel, version: request.version, updateId: request.id });
+  // Simulate a crash after snapshot cleanup but before the terminal receipt.
+  const rename = fs.rename;
+  fs.rename = async (from, to) => {
+    if (to === paths.operation) throw new Error("interrupted terminal write");
+    return rename(from, to);
+  };
+  try { await assert.rejects(finalizeCommit(paths, request), /interrupted terminal write/); }
+  finally { fs.rename = rename; }
+  await recoverUpdate(paths);
+  assert.equal((await readSelection(paths)).version, NIGHTLY);
+  assert.equal((await readJson(paths.operation)).phase, "succeeded");
+  assert.equal(await databaseContent(path.join(paths.home, "userdata/statev2.sqlite")), "healthy data");
+  assert.equal(await readJson(paths.request), null);
+});
+
+test("stopping during the commit window releases its timer promptly", async (t) => {
+  const { paths, env } = await world(t);
+  await seedDatabase(path.join(paths.home, "userdata/statev2.sqlite"), "original data");
+  await fakeRuntime(paths, "0.0.45", "ready", true);
+  await fakeRuntime(paths, NIGHTLY, "crash-after-commit");
+  const sup = await supervisor(t, env, 2000, undefined, 8000);
+  await requestTrial(paths, NIGHTLY);
+  await waitFor(async () => (await fs.readFile(path.join(paths.home, "activated"), "utf8").catch(() => "")) === NIGHTLY);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  sup.child.kill("SIGTERM");
+  const exited = await Promise.race([sup.done.then(() => true), new Promise(resolve => { const timer=setTimeout(()=>resolve(false),1500);timer.unref(); })]);
+  assert.equal(exited, true, "the health timer must not hold shutdown open");
+});
+
+test("interrupted rollback cleanup resumes without an already removed snapshot", async (t) => {
+  const { paths } = await world(t);
+  await seedDatabase(path.join(paths.home, "userdata/statev2.sqlite"), "original data");
+  const request = { id: randomUUID(), version: NIGHTLY, channel: "nightly", fromVersion: "0.0.45", phase: "committed", previous: { schema: 1, channel: "stable", version: "0.0.45" } };
+  await snapshotDatabase(paths, request.id);
+  await writeJson(paths.request, request);
+  await writeJson(paths.selection, { schema: 1, channel: request.channel, version: request.version, updateId: request.id });
+  const rm = fs.rm;
+  fs.rm = async (file, options) => {
+    await rm(file, options);
+    if (file === paths.backup) throw new Error("interrupted rollback cleanup");
+  };
+  try { await assert.rejects(rollbackCommit(paths, request, "early exit"), /interrupted rollback cleanup/); }
+  finally { fs.rm = rm; }
+  await recoverUpdate(paths);
+  assert.equal((await readSelection(paths)).version, "0.0.45");
+  assert.equal((await readJson(paths.operation)).phase, "rolled-back");
+  assert.equal(await databaseContent(path.join(paths.home, "userdata/statev2.sqlite")), "original data");
+  assert.equal(await readJson(paths.request), null);
 });

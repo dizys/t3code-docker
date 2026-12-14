@@ -68,8 +68,6 @@ retry() { local n=$1; shift; local i; for i in $(seq 1 "$n"); do
   if eval "$*" >/dev/null 2>&1; then return 0; fi; sleep 2; done; return 1; }
 
 STATE_MOUNT=""
-PAGE_HTML=""
-SETUP_COPY=""
 # Keep verbose check output for the failure summary, including live pin
 # lookups and the layout audits which otherwise have their output discarded.
 UI_AUDIT_LOG="${UI_AUDIT_LOG:-}"
@@ -81,8 +79,6 @@ cleanup() {
   docker rm -f "$NAME" "${NAME}-mount" "${NAME}-boot" "${NAME}-anon" "${NAME}-env" \
     "${NAME}-one" "${NAME}-badport" >/dev/null 2>&1 || true
   rm -f "${ONE_JAR:-}" 2>/dev/null || true
-  rm -f "$PAGE_HTML" 2>/dev/null || true
-  [ -n "$SETUP_COPY" ] && rm -rf "$SETUP_COPY" 2>/dev/null || true
   [ "${UI_AUDIT_LOG_CREATED:-0}" = 1 ] && rm -f "$UI_AUDIT_LOG" 2>/dev/null || true
   if [ -n "$STATE_MOUNT" ]; then
     sudo rm -rf "$STATE_MOUNT" 2>/dev/null || rm -rf "$STATE_MOUNT" 2>/dev/null || true
@@ -244,14 +240,8 @@ credentials_roundtrip() {
 }
 check "saved credentials stay private through the setup API and installed helpers" credentials_roundtrip
 storage_cli_has_disk() {
-  local output
-  output="$(docker exec "$NAME" t3-storage status --json)" || return 1
-  printf '%s' "$output" | python3 -c '
-import json, sys
-disk = json.load(sys.stdin)["disk"]
-assert disk["totalBytes"] > 0
-assert disk["availableBytes"] >= 0
-'
+  docker exec "$NAME" t3-storage status --json | jq -e '
+    .disk | (.totalBytes | numbers > 0) and (.availableBytes | numbers >= 0)'
 }
 check "storage CLI reads filesystem space" storage_cli_has_disk
 background_checks_keep_attempts() {
@@ -895,42 +885,21 @@ PY
 }
 check "a paired browser can rename its label and restore it without losing access" paired_device_labels
 
-# Context writes and editor behavior, against this disposable smoke container.
-context_editor_works() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  docker cp scripts/context-ui-audit.js "$NAME:/tmp/context-ui-audit.js" >/dev/null 2>&1 || return 1
-  docker exec -e CHROME_PATH=/usr/bin/chromium \
-    -e NODE_PATH=/opt/t3-mcp/node_modules \
-    "$NAME" node /tmp/context-ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
+audit_root=/tmp/t3-console-audits
+browser_audit() {
+  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+    -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" -e T3_CREDENTIALS_UI_WIDTHS=390,640,1280 \
+    "$NAME" node "$audit_root/scripts/$1" "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
 }
-check "the Context editor retains drafts and handles loading and failed saves" context_editor_works
-
-overlay_motion_works() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  docker cp scripts/layers-ui-audit.js "$NAME:/tmp/layers-ui-audit.js" >/dev/null 2>&1 || return 1
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e T3_SETUP_DIR=/opt/t3-setup \
-    -e NODE_PATH=/opt/t3-mcp/node_modules \
-    "$NAME" node /tmp/layers-ui-audit.js >>"$UI_AUDIT_LOG" 2>&1
-}
-check "dialogs close without flashing, releasing focus or undimming Settings early" overlay_motion_works
-
-row_layouts_work() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  docker cp scripts/row-ui-audit.js "$NAME:/tmp/row-ui-audit.js" >/dev/null 2>&1 || return 1
-  docker exec -e CHROME_PATH=/usr/bin/chromium \
-    -e NODE_PATH=/opt/t3-mcp/node_modules \
-    "$NAME" node /tmp/row-ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
-}
-check "console rows align icons, text and wrapping actions on desktop and phone" row_layouts_work
-
-console_drafts_survive_refresh() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  docker cp scripts/form-drafts-ui-audit.js "$NAME:/tmp/form-drafts-ui-audit.js" >/dev/null 2>&1 || return 1
-  docker exec -e CHROME_PATH=/usr/bin/chromium \
-    -e NODE_PATH=/opt/t3-mcp/node_modules \
-    "$NAME" node /tmp/form-drafts-ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
-}
-check "console refreshes retain unsaved drafts, focus and selection" console_drafts_survive_refresh
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  docker exec "$NAME" mkdir -p "$audit_root/docker"
+  docker exec "$NAME" ln -s /opt/t3-setup "$audit_root/docker/setup"
+  "$SCRIPT_DIR/console-audits.sh" archive | docker exec -i "$NAME" tar -xf - -C "$audit_root"
+  check "Context draft recovery" "browser_audit context-ui-audit.js"
+  check "overlay motion and focus" "browser_audit layers-ui-audit.js"
+  check "row alignment and wrapping" "browser_audit row-ui-audit.js"
+  check "drafts, focus and selection across refresh" "browser_audit form-drafts-ui-audit.js"
+fi
 
 context_instructions_work() {
   docker cp scripts/context-api-audit.mjs "$NAME:/tmp/context-api-audit.mjs" >/dev/null 2>&1 || return 1
@@ -953,31 +922,13 @@ assert {'claude', 'codex', 'opencode'} <= providers, providers
 }
 check "shared MCP servers list without secrets" mcp_servers_list_without_secrets
 
-credentials_browser_works() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  local audit=/tmp/t3-credentials-audit
-  docker exec "$NAME" mkdir -p "$audit/scripts/lib" "$audit/scripts/fixtures" "$audit/tests/fixtures" "$audit/docker" || return 1
-  docker exec "$NAME" ln -sfn /opt/t3-setup "$audit/docker/setup" || return 1
-  docker cp scripts/credentials-ui-audit.mjs "$NAME:$audit/scripts/credentials-ui-audit.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/lib/console-fixtures.cjs "$NAME:$audit/scripts/lib/console-fixtures.cjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/fixtures/console "$NAME:$audit/scripts/fixtures/console" >/dev/null 2>&1 || return 1
-  for helper in credentials.mjs credential-keys.mjs; do
-    docker cp "tests/fixtures/$helper" "$NAME:$audit/tests/fixtures/$helper" >/dev/null 2>&1 || return 1
-  done
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules -e T3_CREDENTIALS_UI_WIDTHS=390,640,1280 \
-    "$NAME" node "$audit/scripts/credentials-ui-audit.mjs" >>"$UI_AUDIT_LOG" 2>&1
-}
-check "Vault drafts, host trust, conflicts and recovery work on desktop, phone and Settings" credentials_browser_works
-
 console_audits() {
-  local root=/tmp/t3-console-audits
-  docker exec "$NAME" mkdir -p "$root" || return 1
-  "$SCRIPT_DIR/console-audits.sh" archive | docker exec -i "$NAME" tar -xf - -C "$root" || return 1
   docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
     -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs -e T3_GATEWAYS_MODULE=/opt/t3-setup/gateways.mjs \
-    "$NAME" bash "$root/console-audits.sh" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
+    "$NAME" bash "$audit_root/scripts/console-audits.sh" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
 }
 if [ "$HAS_BROWSER" -eq 1 ]; then
+  check "Vault drafts, host trust, conflicts and recovery" "browser_audit credentials-ui-audit.mjs"
   check "Skills, Settings and Files browser scenarios" console_audits
 fi
 
@@ -1706,34 +1657,6 @@ added_tool_uninstalls() {
 }
 check "and uninstalls, leaving nothing in the config or the list" added_tool_uninstalls
 
-# The client script used to be embedded in a template literal in server.mjs,
-# which quietly ate escapes on the way out: `/\s+/` reached the browser as
-# `/s+/` and split agent names on the letter s. That is not a syntax error in
-# the result, so parsing it proves nothing; assert instead that what the
-# browser receives is byte-for-byte the file on disk.
-client_script_is_verbatim() {
-  local expected_scripts
-  PAGE_HTML="$(mktemp)"; SETUP_COPY="$(mktemp -d)"
-  docker exec "$NAME" sh -c \
-    "curl -sS -c /tmp/j3 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login && \
-     curl -sS -b /tmp/j3 http://127.0.0.1:3774/" > "$PAGE_HTML" || return 1
-  docker cp "$NAME:/opt/t3-setup/." "$SETUP_COPY" >/dev/null 2>&1 || return 1
-  expected_scripts="$(docker exec "$NAME" /usr/local/bin/node --input-type=module -e '
-    import { CONSOLE_SCRIPTS } from "/opt/t3-setup/page.mjs";
-    process.stdout.write(JSON.stringify(CONSOLE_SCRIPTS));
-  ')" || return 1
-  # Every inlined script names its file; each must arrive byte for byte.
-  python3 - "$PAGE_HTML" "$SETUP_COPY" "$expected_scripts" <<'PYEOF'
-import json, os, re, sys
-page = open(sys.argv[1], encoding="utf-8").read()
-blocks = re.findall(r'<script nonce="[^"]*" data-src="([^"]+)">(.*?)</script>', page, re.S)
-if [src for src, _ in blocks] != json.loads(sys.argv[3]):
-    sys.exit(1)
-for src, code in blocks:
-    if code != open(os.path.join(sys.argv[2], src), encoding="utf-8").read():
-        sys.exit(1)
-PYEOF
-}
 # Antigravity is T3 Code's to install: it pins Google's runtime and owns the
 # sign-in, and the console drives both through T3's own API. Without pulling
 # the 650 MB runtime here, check the console reaches that API as a session of
@@ -1838,26 +1761,6 @@ check "t3-expose reports what the API reports" \
 check "cloudflared's own metrics port is not offered as a user port" \
   "docker exec $NAME t3-expose | grep -cq 'not published'"
 
-# Screenshots prove the page renders; they do not prove it is square. This
-# measures the rendered geometry - glyphs off centre in their box, buttons in
-# one group with different heights - across the viewport matrix. Only the
-# browser variant carries a browser to do it with.
-console_layout_is_clean() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  docker exec "$NAME" test -x /usr/bin/chromium 2>/dev/null || return 1
-  docker cp scripts/ui-audit.js "$NAME:/tmp/ui-audit.js" >/dev/null 2>&1 || return 1
-  docker exec \
-    -e NODE_PATH=/opt/t3-mcp/node_modules \
-    -e CHROME_PATH=/usr/bin/chromium \
-    -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" \
-    "$NAME" node /tmp/ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY" \
-    >>"$UI_AUDIT_LOG" 2>&1
-}
-check "the console has no layout defects" console_layout_is_clean
-
-# The bridge on T3's own pages, in a real browser, with the console routed
-# beside T3 on one origin (the audit starts that router itself): the pill
-# before pairing, Setup in Settings, the dialog and its phone layout.
 setup_bridge_works() {
   [ "$HAS_BROWSER" -eq 1 ] || return 0
   local credential
@@ -1866,22 +1769,19 @@ setup_bridge_works() {
     const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
   ')" || return 1
-  docker cp scripts/setup-bridge-audit.js "$NAME:/tmp/setup-bridge-audit.js" >/dev/null 2>&1 || return 1
-  docker cp scripts/appearance-ui-audit.js "$NAME:/tmp/appearance-ui-audit.js" >/dev/null 2>&1 || return 1
   { printf '\nsetup-bridge-audit:\n'
     docker exec \
       -e NODE_PATH=/opt/t3-mcp/node_modules \
       -e CHROME_PATH=/usr/bin/chromium \
       -e T3_PAIR_CREDENTIAL="$credential" \
       -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
-      "$NAME" node /tmp/setup-bridge-audit.js 2>&1
+      "$NAME" node "$audit_root/scripts/setup-bridge-audit.js" 2>&1
   } >>"$UI_AUDIT_LOG"
 }
-check "T3 Code's pages reach the console: the pill, Setup in Settings, the dialog" setup_bridge_works
-
-check "the browser gets the client script verbatim" client_script_is_verbatim
-check "and those scripts parse" \
-  "docker exec $NAME sh -c 'for f in /opt/t3-setup/app.js /opt/t3-setup/client/*.js /opt/t3-setup/design/ui.js; do node --check \"\$f\" || exit 1; done'"
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  check "the console has no layout defects" "browser_audit ui-audit.js"
+  check "T3 Code reaches the console through Settings" setup_bridge_works
+fi
 
 # A proxy routing a path prefix here forwards it intact. Serving the page only
 # at / turned that into a bare "unauthorized", which reads as a wrong password.

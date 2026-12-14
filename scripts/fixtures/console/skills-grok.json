@@ -9,674 +9,6 @@
       "path": "/home/t3/.grok/skills"
     }
   ],
-  "skills": [
-    {
-      "id": "c415dc71840a096e47c7edf4629d935f",
-      "path": "/home/t3/.claude/skills/built-in-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/built-in-browser/SKILL.md",
-      "name": "built-in-browser",
-      "description": "Read this skill before the first step that uses the built-in browser, the browser pane inside the Claude desktop app: sign-ins, tabs and site approvals.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2048,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-built-in-browser",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "2aabf383df6b8714e73ca6271642f9ef",
-      "path": "/home/t3/.claude/skills/chrome-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/chrome-browser/SKILL.md",
-      "name": "chrome-browser",
-      "description": "Read this skill before the first step that uses Claude in Chrome, the browser extension that acts in your real Chrome with your own sign-ins.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2135,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-chrome-browser",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "5b9df32d667e266349defea7cbca5dcc",
-      "path": "/home/t3/.claude/skills/computer-use/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/computer-use/SKILL.md",
-      "name": "computer-use",
-      "description": "Read before any request to do something in an app on your own computer, or to look at your screen. Covers access, picking the right tool and safety rules.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2222,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-computer-use",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "d23428b4f5d4c396884c4d671eef0572",
-      "path": "/home/t3/.claude/skills/deep-research/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/deep-research/SKILL.md",
-      "name": "deep-research",
-      "description": "Use when a prompt needs research across many sources, a comparison of options or a review of studies, synthesised into a narrative report.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 4628,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-deep-research",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "bb5280220f95ee3d218a5777c1a4d2b8",
-      "path": "/home/t3/.claude/skills/docs/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docs/SKILL.md",
-      "name": "docs",
-      "description": "Editable docs people share and comment on: the default for any document, report, proposal or guide to keep, share or print.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2396,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-docs",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "39e93cea8588d20fcfd1063b4407a11f",
-      "path": "/home/t3/.claude/skills/docx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docx/SKILL.md",
-      "name": "docx",
-      "description": "Use whenever you want to create, read, edit or manipulate Word documents (.docx) or Word templates (.dotx).",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2483,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-docx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "87f822cf05615d1221ff695e879dfa7f",
-      "path": "/home/t3/.claude/skills/frontend-design/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/frontend-design/SKILL.md",
-      "name": "frontend-design",
-      "description": "Distinctive, intentional visual design when building new UI or reshaping an existing one: aesthetic direction, typography and choices that don’t read as templated.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2570,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-frontend-design",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "d8ca5e0361c6c2ed952bbd554e7e6162",
-      "path": "/home/t3/.claude/skills/google-workspace/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/google-workspace/SKILL.md",
-      "name": "google-workspace",
-      "description": "Read before the first Google Drive, Docs, Sheets or Slides connector call whenever the task creates or changes a Google file.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2657,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-google-workspace",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "1ab3f9935b29f9019ca2d4f6b40cbfba",
-      "path": "/home/t3/.claude/skills/import-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/import-memory/SKILL.md",
-      "name": "import-memory",
-      "description": "Import a memory export from another AI assistant into Claude’s memory, conversationally and additively, with the content treated as data.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2744,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-import-memory",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "f3b29858930d83514ca1660c6e1d52d0",
-      "path": "/home/t3/.claude/skills/memax-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/memax-memory/SKILL.md",
-      "name": "memax-memory",
-      "description": "Persistent memory layer using Memax: recall past context and store new learnings across sessions through the Memax tools.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2831,
-      "error": null,
-      "metadataError": "Name doesn’t match folder: use memax-memory in the frontmatter name.",
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-memax-memory",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "79496ea8c34a4b3441466fbeb16eef4a",
-      "path": "/home/t3/.claude/skills/morning/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/morning/SKILL.md",
-      "name": "morning",
-      "description": "Render your morning brief as a styled page, or set it up as a recurring weekday task. Use only when you ask for the brief.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 2918,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-morning",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "c077e0e734aa92963709b0214c35f35a",
-      "path": "/home/t3/.claude/skills/pdf/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pdf/SKILL.md",
-      "name": "pdf",
-      "description": "Anything with PDF files: read or extract text and tables, merge or split, rotate, watermark, fill forms and OCR scanned pages.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3005,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-pdf",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "aa5c26cf60e64a559d26441c1e4897e2",
-      "path": "/home/t3/.claude/skills/pptx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pptx/SKILL.md",
-      "name": "pptx",
-      "description": "Any time a .pptx or .potx file is involved, as input, output or both: decks, templates, speaker notes and layouts.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3092,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-pptx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "4a8d2bdf22d701edeb620eff04a006b6",
-      "path": "/home/t3/.claude/skills/skill-creator/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/skill-creator/SKILL.md",
-      "name": "skill-creator",
-      "description": "Create new skills, improve existing ones and measure how reliably they trigger, with evals and benchmark variance.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3179,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-skill-creator",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "861d1cf825b33cedc42cf76be92e3505",
-      "path": "/home/t3/.claude/skills/xlsx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/xlsx/SKILL.md",
-      "name": "xlsx",
-      "description": "Any task where a spreadsheet file is the main input or output: open, fix, build, chart or convert .xlsx, .csv and .tsv files.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3266,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-xlsx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "0ef261d770fcc841359733957a67f7b6",
-      "path": "/home/t3/.agents/skills/find-skills/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.agents/skills/find-skills/SKILL.md",
-      "name": "find-skills",
-      "description": "Helps discover and install agent skills when you ask how to do something, look for a skill, or want to extend what an agent can do.",
-      "source": "Shared .agents",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3353,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-find-skills",
-      "readOnlyReason": "Managed by the skills CLI; reinstall from its source",
-      "packageManaged": true,
-      "packageSource": "vercel-labs/skills"
-    },
-    {
-      "id": "48d8748b246b4c9ede018927d3e0fd2a",
-      "path": "/home/t3/.agents/skills/commit-style/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.agents/skills/commit-style/SKILL.md",
-      "name": "commit-style",
-      "description": "House rules for commit messages: an imperative subject under 72 characters, a wrapped body that says why, and no trailers.",
-      "source": "Shared .agents",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3440,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-commit-style",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "8d69cf1877684cf28699cda0fb982edc",
-      "path": "/home/t3/.cursor/skills/release-notes/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.cursor/skills/release-notes/SKILL.md",
-      "name": "release-notes",
-      "description": "Draft release notes from the pull requests merged since the last tag, grouped by area, in the project’s changelog style.",
-      "source": "Cursor compatibility",
-      "scope": "user",
-      "state": "enabled",
-      "native": false,
-      "bytes": 3527,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "enabled",
-          "label": "On"
-        },
-        {
-          "value": "disabled",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-grok",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.grok/config.toml",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-release-notes",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    }
-  ],
   "roots": [
     {
       "path": "/home/t3/.claude/skills",
@@ -706,5 +38,125 @@
   "coverage": "settings",
   "warnings": [],
   "nativeError": null,
-  "scannedAt": 1792575000000
+  "scannedAt": 1792575000000,
+  "defaults": {
+    "state": "enabled",
+    "native": false,
+    "canToggle": false,
+    "canSetState": true,
+    "stateOptions": [
+      {
+        "value": "enabled",
+        "label": "On"
+      },
+      {
+        "value": "disabled",
+        "label": "Off"
+      }
+    ],
+    "stateRevision": "fixture-state-grok",
+    "stateAuthority": "user-policy",
+    "statePath": "/home/t3/.grok/config.toml",
+    "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
+    "stateReadOnlyReason": null,
+    "canEdit": false,
+    "canRemove": false,
+    "readOnlyReason": "Compatibility folder: edit through its owning agent"
+  },
+  "skills": [
+    {
+      "file": "built-in-browser",
+      "id": "c415dc71840a096e47c7edf4629d935f",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "chrome-browser",
+      "id": "2aabf383df6b8714e73ca6271642f9ef",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "computer-use",
+      "id": "5b9df32d667e266349defea7cbca5dcc",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "deep-research",
+      "id": "d23428b4f5d4c396884c4d671eef0572",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "docs",
+      "id": "bb5280220f95ee3d218a5777c1a4d2b8",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "docx",
+      "id": "39e93cea8588d20fcfd1063b4407a11f",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "frontend-design",
+      "id": "87f822cf05615d1221ff695e879dfa7f",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "google-workspace",
+      "id": "d8ca5e0361c6c2ed952bbd554e7e6162",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "import-memory",
+      "id": "1ab3f9935b29f9019ca2d4f6b40cbfba",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "memax-memory",
+      "id": "f3b29858930d83514ca1660c6e1d52d0",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "morning",
+      "id": "79496ea8c34a4b3441466fbeb16eef4a",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "pdf",
+      "id": "c077e0e734aa92963709b0214c35f35a",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "pptx",
+      "id": "aa5c26cf60e64a559d26441c1e4897e2",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "skill-creator",
+      "id": "4a8d2bdf22d701edeb620eff04a006b6",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "xlsx",
+      "id": "861d1cf825b33cedc42cf76be92e3505",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "find-skills",
+      "id": "0ef261d770fcc841359733957a67f7b6",
+      "source": "Shared .agents",
+      "readOnlyReason": "Managed by the skills CLI; reinstall from its source"
+    },
+    {
+      "file": "commit-style",
+      "id": "48d8748b246b4c9ede018927d3e0fd2a",
+      "source": "Shared .agents",
+      "canEdit": true,
+      "canRemove": true,
+      "readOnlyReason": null
+    },
+    {
+      "file": "release-notes",
+      "id": "8d69cf1877684cf28699cda0fb982edc",
+      "source": "Cursor compatibility"
+    }
+  ]
 }

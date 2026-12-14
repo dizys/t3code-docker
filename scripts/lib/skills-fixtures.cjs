@@ -10,9 +10,21 @@ const filesFor = name => [
   { name: 'references/report-template.md', bytes: 2140, executable: false },
   { name: 'scripts/research.py', bytes: 912, executable: true },
 ];
+const skillInventories = () => {
+  const files = read('skill-files');
+  const providers = ['claude', 'codex', 'opencode', 'cursor', 'grok', 'muse', 'antigravity', 'pi'];
+  return Object.fromEntries(providers.map(id => {
+    const { defaults, skills, ...inventory } = read('skills-' + id);
+    inventory.skills = skills.map(({ file, ...row }) => {
+      if (!Object.hasOwn(files, file)) throw new Error('Missing skill fixture ' + file);
+      return { ...files[file], ...structuredClone(defaults), ...row };
+    });
+    return [id, inventory];
+  }));
+};
 const createSkillsFixtures = ({ partial = false } = {}) => {
   const reach = read('skills-reach');
-  const inventories = Object.fromEntries(['claude', 'codex', 'opencode', 'cursor', 'grok', 'muse', 'antigravity', 'pi'].map(id => [id, read('skills-' + id)]));
+  const inventories = skillInventories();
   const tracked = { 'frontend-design': ['vercel-labs/skills', 'available'], 'deep-research': ['acme/research-skills', 'available'], 'docx': ['anthropics/skills', 'current'], 'google-workspace': ['acme/workspace-skills', 'error'] };
   for (const inventory of Object.values(inventories)) for (const skill of inventory.skills) {
     if (tracked[skill.name] && skill.path.includes('/.claude/')) skill.origin = { source: tracked[skill.name][0], name: skill.name, fingerprint: 'a'.repeat(64) };
@@ -153,4 +165,4 @@ const createSkillsFixtures = ({ partial = false } = {}) => {
   };
   return { respond, inventories, reach, previews, hooks };
 };
-module.exports = { createSkillsFixtures, contentFor, filesFor };
+module.exports = { skillInventories, createSkillsFixtures, contentFor, filesFor };

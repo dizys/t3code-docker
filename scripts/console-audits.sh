@@ -9,7 +9,10 @@ all=("${skills[@]}" "${settings[@]}" "${files[@]}")
 
 case "${1:-}" in
   archive)
-    tar -cf - console-audits.sh lib/*.cjs fixtures/console "${all[@]/%/-ui-audit.js}"
+    cd ..
+    tar -cf - scripts/console-audits.sh scripts/lib/*.cjs scripts/fixtures/console \
+      scripts/*-ui-audit.js scripts/ui-audit.js scripts/setup-bridge-audit.js \
+      scripts/credentials-ui-audit.mjs tests/fixtures/{credentials,credential-keys}.mjs
     exit 0 ;;
   all)
     audits=("${all[@]}")

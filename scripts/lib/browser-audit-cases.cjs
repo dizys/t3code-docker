@@ -90,4 +90,4 @@ async function runCases(cases, work, {
   return results;
 }
 
-module.exports = { runCases, prCases };
+module.exports = { runCases };

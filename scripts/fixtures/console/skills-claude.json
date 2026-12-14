@@ -9,683 +9,6 @@
       "path": "/home/t3/.claude/skills"
     }
   ],
-  "skills": [
-    {
-      "id": "fef8ba8ef3a46d57ad7b4330b99c683b",
-      "path": "/home/t3/.claude/skills/built-in-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/built-in-browser/SKILL.md",
-      "name": "built-in-browser",
-      "description": "Read this skill before the first step that uses the built-in browser, the browser pane inside the Claude desktop app: sign-ins, tabs and site approvals.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2048,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-built-in-browser",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "ee6f59b6fc1d5970fd4b0b5b5d6812d6",
-      "path": "/home/t3/.claude/skills/chrome-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/chrome-browser/SKILL.md",
-      "name": "chrome-browser",
-      "description": "Read this skill before the first step that uses Claude in Chrome, the browser extension that acts in your real Chrome with your own sign-ins.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2135,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-chrome-browser",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "56d1e311344c9fa4d35dc543cc4e0a20",
-      "path": "/home/t3/.claude/skills/computer-use/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/computer-use/SKILL.md",
-      "name": "computer-use",
-      "description": "Read before any request to do something in an app on your own computer, or to look at your screen. Covers access, picking the right tool and safety rules.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2222,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-computer-use",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "1e95a27c3b86aeacf589ef0166329876",
-      "path": "/home/t3/.claude/skills/deep-research/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/deep-research/SKILL.md",
-      "name": "deep-research",
-      "description": "Use when a prompt needs research across many sources, a comparison of options or a review of studies, synthesised into a narrative report.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "name-only",
-      "native": false,
-      "bytes": 4628,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-deep-research",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "ccb785b66cd292915aa33b0c230000ed",
-      "path": "/home/t3/.claude/skills/docs/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docs/SKILL.md",
-      "name": "docs",
-      "description": "Editable docs people share and comment on: the default for any document, report, proposal or guide to keep, share or print.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2396,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-docs",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "5e4743f97f7f9326893907a506810d99",
-      "path": "/home/t3/.claude/skills/docx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docx/SKILL.md",
-      "name": "docx",
-      "description": "Use whenever you want to create, read, edit or manipulate Word documents (.docx) or Word templates (.dotx).",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2483,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-docx",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "c739a0b48d0d4fa1c9e9c2b89a42f82e",
-      "path": "/home/t3/.claude/skills/frontend-design/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/frontend-design/SKILL.md",
-      "name": "frontend-design",
-      "description": "Distinctive, intentional visual design when building new UI or reshaping an existing one: aesthetic direction, typography and choices that don’t read as templated.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2570,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-frontend-design",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "0c92db7e1fd737a477a3c50614109d23",
-      "path": "/home/t3/.claude/skills/google-workspace/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/google-workspace/SKILL.md",
-      "name": "google-workspace",
-      "description": "Read before the first Google Drive, Docs, Sheets or Slides connector call whenever the task creates or changes a Google file.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2657,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-google-workspace",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "b909261b7dbf75139dd7e286834188c8",
-      "path": "/home/t3/.claude/skills/import-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/import-memory/SKILL.md",
-      "name": "import-memory",
-      "description": "Import a memory export from another AI assistant into Claude’s memory, conversationally and additively, with the content treated as data.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "off",
-      "native": false,
-      "bytes": 2744,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-import-memory",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "d5066b29e0c2009062490c445b509ae2",
-      "path": "/home/t3/.claude/skills/memax-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/memax-memory/SKILL.md",
-      "name": "memax-memory",
-      "description": "Persistent memory layer using Memax: recall past context and store new learnings across sessions through the Memax tools.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2831,
-      "error": null,
-      "metadataError": "Name doesn’t match folder: use memax-memory in the frontmatter name.",
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-memax-memory",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "a73f8923ab2ffe3ce1386761e69ed344",
-      "path": "/home/t3/.claude/skills/morning/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/morning/SKILL.md",
-      "name": "morning",
-      "description": "Render your morning brief as a styled page, or set it up as a recurring weekday task. Use only when you ask for the brief.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "user-invocable-only",
-      "native": false,
-      "bytes": 2918,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-morning",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "9bf62c2c56bcee39e9341adf1849ae3e",
-      "path": "/home/t3/.claude/skills/pdf/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pdf/SKILL.md",
-      "name": "pdf",
-      "description": "Anything with PDF files: read or extract text and tables, merge or split, rotate, watermark, fill forms and OCR scanned pages.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3005,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-pdf",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "39106eec7a7978c3875edddc956139da",
-      "path": "/home/t3/.claude/skills/pptx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pptx/SKILL.md",
-      "name": "pptx",
-      "description": "Any time a .pptx or .potx file is involved, as input, output or both: decks, templates, speaker notes and layouts.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3092,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-pptx",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "2711c9d02a731c038f1d806d18fd443e",
-      "path": "/home/t3/.claude/skills/skill-creator/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/skill-creator/SKILL.md",
-      "name": "skill-creator",
-      "description": "Create new skills, improve existing ones and measure how reliably they trigger, with evals and benchmark variance.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3179,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-skill-creator",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "e4901a3db9427b84900a2d382a6efbe8",
-      "path": "/home/t3/.claude/skills/xlsx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/xlsx/SKILL.md",
-      "name": "xlsx",
-      "description": "Any task where a spreadsheet file is the main input or output: open, fix, build, chart or convert .xlsx, .csv and .tsv files.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3266,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "name-only",
-          "label": "Name only"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-claude",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.t3/agents/.claude/settings.json",
-      "effectiveStateText": null,
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-xlsx",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    }
-  ],
   "roots": [
     {
       "path": "/home/t3/.claude/skills",
@@ -697,5 +20,117 @@
   "coverage": "policy",
   "warnings": [],
   "nativeError": null,
-  "scannedAt": 1792575000000
+  "scannedAt": 1792575000000,
+  "defaults": {
+    "state": "on",
+    "native": false,
+    "canToggle": false,
+    "canSetState": true,
+    "stateOptions": [
+      {
+        "value": "on",
+        "label": "On"
+      },
+      {
+        "value": "name-only",
+        "label": "Name only"
+      },
+      {
+        "value": "user-invocable-only",
+        "label": "Manual only"
+      },
+      {
+        "value": "off",
+        "label": "Off"
+      }
+    ],
+    "stateRevision": "fixture-state-claude",
+    "stateAuthority": "user-policy",
+    "statePath": "/home/t3/.t3/agents/.claude/settings.json",
+    "effectiveStateText": null,
+    "stateReadOnlyReason": null,
+    "canEdit": true,
+    "canRemove": true,
+    "readOnlyReason": null
+  },
+  "skills": [
+    {
+      "file": "built-in-browser",
+      "id": "fef8ba8ef3a46d57ad7b4330b99c683b",
+      "source": "Provider"
+    },
+    {
+      "file": "chrome-browser",
+      "id": "ee6f59b6fc1d5970fd4b0b5b5d6812d6",
+      "source": "Provider"
+    },
+    {
+      "file": "computer-use",
+      "id": "56d1e311344c9fa4d35dc543cc4e0a20",
+      "source": "Provider"
+    },
+    {
+      "file": "deep-research",
+      "id": "1e95a27c3b86aeacf589ef0166329876",
+      "source": "Provider",
+      "state": "name-only"
+    },
+    {
+      "file": "docs",
+      "id": "ccb785b66cd292915aa33b0c230000ed",
+      "source": "Provider"
+    },
+    {
+      "file": "docx",
+      "id": "5e4743f97f7f9326893907a506810d99",
+      "source": "Provider"
+    },
+    {
+      "file": "frontend-design",
+      "id": "c739a0b48d0d4fa1c9e9c2b89a42f82e",
+      "source": "Provider"
+    },
+    {
+      "file": "google-workspace",
+      "id": "0c92db7e1fd737a477a3c50614109d23",
+      "source": "Provider"
+    },
+    {
+      "file": "import-memory",
+      "id": "b909261b7dbf75139dd7e286834188c8",
+      "source": "Provider",
+      "state": "off"
+    },
+    {
+      "file": "memax-memory",
+      "id": "d5066b29e0c2009062490c445b509ae2",
+      "source": "Provider"
+    },
+    {
+      "file": "morning",
+      "id": "a73f8923ab2ffe3ce1386761e69ed344",
+      "source": "Provider",
+      "state": "user-invocable-only"
+    },
+    {
+      "file": "pdf",
+      "id": "9bf62c2c56bcee39e9341adf1849ae3e",
+      "source": "Provider"
+    },
+    {
+      "file": "pptx",
+      "id": "39106eec7a7978c3875edddc956139da",
+      "source": "Provider"
+    },
+    {
+      "file": "skill-creator",
+      "id": "2711c9d02a731c038f1d806d18fd443e",
+      "source": "Provider"
+    },
+    {
+      "file": "xlsx",
+      "id": "e4901a3db9427b84900a2d382a6efbe8",
+      "source": "Provider"
+    }
+  ]
 }

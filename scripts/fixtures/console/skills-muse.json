@@ -9,746 +9,6 @@
       "path": "/home/t3/.config/muse/skills"
     }
   ],
-  "skills": [
-    {
-      "id": "83f2b02183750c5cc3734b2d15143577",
-      "path": "/home/t3/.claude/skills/built-in-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/built-in-browser/SKILL.md",
-      "name": "built-in-browser",
-      "description": "Read this skill before the first step that uses the built-in browser, the browser pane inside the Claude desktop app: sign-ins, tabs and site approvals.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2048,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-built-in-browser",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "34165ca47a18457353bfa844a167b281",
-      "path": "/home/t3/.claude/skills/chrome-browser/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/chrome-browser/SKILL.md",
-      "name": "chrome-browser",
-      "description": "Read this skill before the first step that uses Claude in Chrome, the browser extension that acts in your real Chrome with your own sign-ins.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2135,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-chrome-browser",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "b95e4a2e3c829c3014a80e2e69d25651",
-      "path": "/home/t3/.claude/skills/computer-use/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/computer-use/SKILL.md",
-      "name": "computer-use",
-      "description": "Read before any request to do something in an app on your own computer, or to look at your screen. Covers access, picking the right tool and safety rules.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2222,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-computer-use",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "bf094ffef3f981f38eb46e79fd5df548",
-      "path": "/home/t3/.claude/skills/deep-research/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/deep-research/SKILL.md",
-      "name": "deep-research",
-      "description": "Use when a prompt needs research across many sources, a comparison of options or a review of studies, synthesised into a narrative report.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 4628,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-deep-research",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "a2c2d3017a69a989112328745e0ef86a",
-      "path": "/home/t3/.claude/skills/docs/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docs/SKILL.md",
-      "name": "docs",
-      "description": "Editable docs people share and comment on: the default for any document, report, proposal or guide to keep, share or print.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2396,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-docs",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "782349af5e8bb9f043ae56452c26d006",
-      "path": "/home/t3/.claude/skills/docx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/docx/SKILL.md",
-      "name": "docx",
-      "description": "Use whenever you want to create, read, edit or manipulate Word documents (.docx) or Word templates (.dotx).",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2483,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-docx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "a63de89c1c17955e1b05dea6148cbb92",
-      "path": "/home/t3/.claude/skills/frontend-design/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/frontend-design/SKILL.md",
-      "name": "frontend-design",
-      "description": "Distinctive, intentional visual design when building new UI or reshaping an existing one: aesthetic direction, typography and choices that don’t read as templated.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2570,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-frontend-design",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "d2ad2000b6af6ca723b41ec864560298",
-      "path": "/home/t3/.claude/skills/google-workspace/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/google-workspace/SKILL.md",
-      "name": "google-workspace",
-      "description": "Read before the first Google Drive, Docs, Sheets or Slides connector call whenever the task creates or changes a Google file.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2657,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-google-workspace",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "4fa9878d9dd1b25c4c3d554fd7cdc42b",
-      "path": "/home/t3/.claude/skills/import-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/import-memory/SKILL.md",
-      "name": "import-memory",
-      "description": "Import a memory export from another AI assistant into Claude’s memory, conversationally and additively, with the content treated as data.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2744,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-import-memory",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "8613687969d2cca7f7d38d07929d4efb",
-      "path": "/home/t3/.claude/skills/memax-memory/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/memax-memory/SKILL.md",
-      "name": "memax-memory",
-      "description": "Persistent memory layer using Memax: recall past context and store new learnings across sessions through the Memax tools.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2831,
-      "error": null,
-      "metadataError": "Name doesn’t match folder: use memax-memory in the frontmatter name.",
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-memax-memory",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "6c25d71e3fb4bc349faa3036eacaf4e7",
-      "path": "/home/t3/.claude/skills/morning/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/morning/SKILL.md",
-      "name": "morning",
-      "description": "Render your morning brief as a styled page, or set it up as a recurring weekday task. Use only when you ask for the brief.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 2918,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-morning",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "8e3d3c64c9cfe03dbcca5ef81cfae542",
-      "path": "/home/t3/.claude/skills/pdf/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pdf/SKILL.md",
-      "name": "pdf",
-      "description": "Anything with PDF files: read or extract text and tables, merge or split, rotate, watermark, fill forms and OCR scanned pages.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3005,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-pdf",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "49e677da2689a590dc0a25898c105c96",
-      "path": "/home/t3/.claude/skills/pptx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/pptx/SKILL.md",
-      "name": "pptx",
-      "description": "Any time a .pptx or .potx file is involved, as input, output or both: decks, templates, speaker notes and layouts.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3092,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-pptx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "068f338429c21f8dfcd64fb66238d596",
-      "path": "/home/t3/.claude/skills/skill-creator/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/skill-creator/SKILL.md",
-      "name": "skill-creator",
-      "description": "Create new skills, improve existing ones and measure how reliably they trigger, with evals and benchmark variance.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3179,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-skill-creator",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "b2e5cbba0aa624806696d2240c256c32",
-      "path": "/home/t3/.claude/skills/xlsx/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.claude/skills/xlsx/SKILL.md",
-      "name": "xlsx",
-      "description": "Any task where a spreadsheet file is the main input or output: open, fix, build, chart or convert .xlsx, .csv and .tsv files.",
-      "source": "Claude compatibility",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3266,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-xlsx",
-      "readOnlyReason": "Compatibility folder: edit through its owning agent",
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "0b116359a773b8d79b119a7a488cfdbc",
-      "path": "/home/t3/.agents/skills/find-skills/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.agents/skills/find-skills/SKILL.md",
-      "name": "find-skills",
-      "description": "Helps discover and install agent skills when you ask how to do something, look for a skill, or want to extend what an agent can do.",
-      "source": "Shared .agents",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3353,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": false,
-      "canRemove": false,
-      "revision": "fixture-file-find-skills",
-      "readOnlyReason": "Managed by the skills CLI; reinstall from its source",
-      "packageManaged": true,
-      "packageSource": "vercel-labs/skills"
-    },
-    {
-      "id": "72e62a252d700a7d1301d40e20f66c5b",
-      "path": "/home/t3/.agents/skills/commit-style/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.agents/skills/commit-style/SKILL.md",
-      "name": "commit-style",
-      "description": "House rules for commit messages: an imperative subject under 72 characters, a wrapped body that says why, and no trailers.",
-      "source": "Shared .agents",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3440,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-muse",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-commit-style",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    },
-    {
-      "id": "899a6d946f8fc0ce2a54f5bbe75c80e4",
-      "path": "/home/t3/.config/muse/skills/writing-review/SKILL.md",
-      "resolvedPath": "/home/t3/.t3/agents/.config/muse/skills/writing-review/SKILL.md",
-      "name": "writing-review",
-      "description": "A reusable workflow in this agent’s native folder.",
-      "source": "Provider",
-      "scope": "user",
-      "state": "on",
-      "native": false,
-      "bytes": 3527,
-      "error": null,
-      "metadataError": null,
-      "canToggle": false,
-      "canSetState": true,
-      "stateOptions": [
-        {
-          "value": "on",
-          "label": "On"
-        },
-        {
-          "value": "user-invocable-only",
-          "label": "Manual only"
-        },
-        {
-          "value": "off",
-          "label": "Off"
-        }
-      ],
-      "stateRevision": "fixture-state-cursor",
-      "stateAuthority": "user-policy",
-      "statePath": "/home/t3/.config/muse/settings.json",
-      "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
-      "stateReadOnlyReason": null,
-      "canEdit": true,
-      "canRemove": true,
-      "revision": "fixture-file-release-notes",
-      "readOnlyReason": null,
-      "packageManaged": false,
-      "packageSource": null
-    }
-  ],
   "roots": [
     {
       "path": "/home/t3/.claude/skills",
@@ -778,5 +38,133 @@
   "coverage": "settings",
   "warnings": [],
   "nativeError": null,
-  "scannedAt": 1792575000000
+  "scannedAt": 1792575000000,
+  "defaults": {
+    "state": "on",
+    "native": false,
+    "canToggle": false,
+    "canSetState": true,
+    "stateOptions": [
+      {
+        "value": "on",
+        "label": "On"
+      },
+      {
+        "value": "user-invocable-only",
+        "label": "Manual only"
+      },
+      {
+        "value": "off",
+        "label": "Off"
+      }
+    ],
+    "stateRevision": "fixture-state-muse",
+    "stateAuthority": "user-policy",
+    "statePath": "/home/t3/.config/muse/settings.json",
+    "effectiveStateText": "Saved user setting. Native project, package and session settings can further restrict availability.",
+    "stateReadOnlyReason": null,
+    "canEdit": false,
+    "canRemove": false,
+    "readOnlyReason": "Compatibility folder: edit through its owning agent"
+  },
+  "skills": [
+    {
+      "file": "built-in-browser",
+      "id": "83f2b02183750c5cc3734b2d15143577",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "chrome-browser",
+      "id": "34165ca47a18457353bfa844a167b281",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "computer-use",
+      "id": "b95e4a2e3c829c3014a80e2e69d25651",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "deep-research",
+      "id": "bf094ffef3f981f38eb46e79fd5df548",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "docs",
+      "id": "a2c2d3017a69a989112328745e0ef86a",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "docx",
+      "id": "782349af5e8bb9f043ae56452c26d006",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "frontend-design",
+      "id": "a63de89c1c17955e1b05dea6148cbb92",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "google-workspace",
+      "id": "d2ad2000b6af6ca723b41ec864560298",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "import-memory",
+      "id": "4fa9878d9dd1b25c4c3d554fd7cdc42b",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "memax-memory",
+      "id": "8613687969d2cca7f7d38d07929d4efb",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "morning",
+      "id": "6c25d71e3fb4bc349faa3036eacaf4e7",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "pdf",
+      "id": "8e3d3c64c9cfe03dbcca5ef81cfae542",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "pptx",
+      "id": "49e677da2689a590dc0a25898c105c96",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "skill-creator",
+      "id": "068f338429c21f8dfcd64fb66238d596",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "xlsx",
+      "id": "b2e5cbba0aa624806696d2240c256c32",
+      "source": "Claude compatibility"
+    },
+    {
+      "file": "find-skills",
+      "id": "0b116359a773b8d79b119a7a488cfdbc",
+      "source": "Shared .agents",
+      "readOnlyReason": "Managed by the skills CLI; reinstall from its source"
+    },
+    {
+      "file": "commit-style",
+      "id": "72e62a252d700a7d1301d40e20f66c5b",
+      "source": "Shared .agents",
+      "canEdit": true,
+      "canRemove": true,
+      "readOnlyReason": null
+    },
+    {
+      "file": "writing-review",
+      "id": "899a6d946f8fc0ce2a54f5bbe75c80e4",
+      "source": "Provider",
+      "stateRevision": "fixture-state-cursor",
+      "canEdit": true,
+      "canRemove": true,
+      "readOnlyReason": null
+    }
+  ]
 }

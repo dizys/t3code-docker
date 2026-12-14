@@ -138,6 +138,12 @@ test('parallel PR checks wait for every suite and surface a failing child', asyn
   const suites = ['smoke-test', 'test-services-e2e', 'test-services-tailscale-e2e', 'test-toolchain-e2e'];
   for (const name of suites) {
     await fs.writeFile(path.join(cwd, 'scripts', name + '.sh'), `#!/bin/bash
+if [[ "${name}" == test-services-e2e ]]; then
+  sleep 0.05
+  touch services-finished
+elif [[ "${name}" == test-services-tailscale-e2e && ! -f services-finished ]]; then
+  exit 2
+fi
 echo "${name} $* \${SMOKE_SUITE:-}" >> jobs
 [[ "$FAIL" != "${name}" ]]
 `, { mode: 0o755 });
@@ -147,6 +153,8 @@ echo "${name} $* \${SMOKE_SUITE:-}" >> jobs
   assert.throws(() => run('core', suites[1]), { status: 1 });
   const jobs = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');
   assert.deepEqual(jobs.trim().split('\n').map(line => line.split(' ')[0]).sort(), suites);
+  await fs.unlink(path.join(cwd, 'jobs'));
+  assert.throws(() => run('core', suites[2]), { status: 1 });
   await fs.unlink(path.join(cwd, 'jobs'));
   run('browser');
   const browser = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');

@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Disposable real tailnet. No production container, tailnet or credential is used.
-set -euo pipefail
+set -Eeuo pipefail
 IMAGE="${1:?Usage: scripts/test-services-tailscale-e2e.sh IMAGE}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 NAME="t3-tail-e2e-$$"
 SCRATCH="$(mktemp -d)"
 CONTROL_IMAGE="headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970"
 cleanup() {
-  local result=$?
+  local result=$? role
   if [ "$result" -ne 0 ]; then
-    printf '%s\n' 'Disposable client inbound filter at failure:' >&2
-    docker exec -u 0 "${NAME}-client" /usr/sbin/nft -j list table inet t3code_tailscale >&2 || true
+    for role in control peer client; do
+      docker inspect -f '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' \
+        "${NAME}-$role" >&2 2>/dev/null || continue
+      if [ "$role" = client ]; then
+        docker exec -u 0 "${NAME}-client" /usr/sbin/nft -j list table inet t3code_tailscale >&2 || true
+      fi
+    done
   fi
   docker rm -f "${NAME}-client" "${NAME}-peer" "${NAME}-control" >/dev/null 2>&1 || true
   docker volume rm "${NAME}-client-home" "${NAME}-client-system" "${NAME}-peer-home" "${NAME}-peer-system" "${NAME}-control" >/dev/null 2>&1 || true
@@ -19,6 +24,7 @@ cleanup() {
   return "$result"
 }
 trap cleanup EXIT
+trap 'printf "Tailnet command failed at line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
 if [ ! -c /dev/net/tun ]; then sudo modprobe tun; fi
 docker network create "$NAME" >/dev/null
 cat > "$SCRATCH/headscale.yaml" <<'YAML'

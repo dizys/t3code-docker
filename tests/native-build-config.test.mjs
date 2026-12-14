@@ -3,7 +3,7 @@ import test from "node:test";
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { executableBuildPlan, publicBuildEnvironment, assertPublicBuildEnvironment, installBuiltClient, serviceLauncherProtocol } from "../scripts/build-t3-runtime.mjs";
+import { adapterPaths, executableBuildPlan, publicBuildEnvironment, assertPublicBuildEnvironment, installBuiltClient, serviceLauncherProtocol } from "../scripts/build-t3-runtime.mjs";
 
 test("native builds bind launcher IPC to the exact source contract and reject unreviewed protocols", () => {
   for (const protocol of [3, 4]) assert.equal(serviceLauncherProtocol(`export const SERVICE_LAUNCHER_PROTOCOL = ${protocol} as const;\n`), protocol);
@@ -102,4 +102,24 @@ test('integration smoke checks capability negotiation on the correct side of the
   assert.match(patched, /gatewayT3\.read\(\)\)\.customModelCapabilityOverrides, true/);
   assert.match(patched, /customModels: richCustomModels/);
   assert.match(patched, /config\.customModels, richCustomModels/);
+});
+
+test('gateway patches target the adapter in the checkout and reject ambiguous upstream layouts', async t => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), 'native-adapters-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dir = 'apps/server/src/orchestration-v2/Adapters';
+  await fs.mkdir(path.join(root, dir), { recursive: true });
+  const codex = dir + '/CodexAdapterV2.ts', claude = dir + '/ClaudeAdapterV2.ts';
+  await fs.writeFile(path.join(root, codex), '');
+  await assert.rejects(adapterPaths(root), /exactly one ClaudeAdapter/);
+  await fs.writeFile(path.join(root, claude), '');
+  assert.equal((await adapterPaths(root)).get(codex), codex);
+  for (const file of [codex, claude]) {
+    await fs.rename(path.join(root, file), path.join(root, file.replace('V2.ts', '.ts')));
+  }
+  const paths = await adapterPaths(root);
+  assert.equal(paths.get(codex), dir + '/CodexAdapter.ts');
+  assert.equal(paths.get(claude), dir + '/ClaudeAdapter.ts');
+  await fs.writeFile(path.join(root, codex), '');
+  await assert.rejects(adapterPaths(root), /exactly one CodexAdapter/);
 });

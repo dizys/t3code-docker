@@ -76,6 +76,19 @@ export function publicBuildEnvironment(example) {
   return result;
 }
 
+// Upstream dropped the V2 suffix in #55591. Keep the patch keys stable across both layouts.
+export async function adapterPaths(checkout) {
+  const directory = "apps/server/src/orchestration-v2/Adapters";
+  const entries = await fs.readdir(path.join(checkout, directory));
+  const paths = new Map();
+  for (const name of ["ClaudeAdapter", "CodexAdapter"]) {
+    const matches = [`${name}V2.ts`, `${name}.ts`].filter(file => entries.includes(file));
+    if (matches.length !== 1) throw new Error(`Expected exactly one ${name} source file. Review the upstream layout.`);
+    paths.set(`${directory}/${name}V2.ts`, `${directory}/${matches[0]}`);
+  }
+  return paths;
+}
+
 export async function buildRuntime(version, arch, destination, { run = execute, fetcher = fetch, source = null } = {}) {
   if (!exactVersion(version) || !["x64", "arm64"].includes(arch) || !path.isAbsolute(destination)) throw new Error("Choose an exact T3 release, a supported architecture and an absolute output directory.");
   if (Number(process.versions.node.split(".")[0]) < 26) throw new Error("Building the patched T3 runtime requires Node 26 or newer.");
@@ -114,13 +127,15 @@ export async function buildRuntime(version, arch, destination, { run = execute, 
       catch (error) { if (error.code === "ENOENT") continue; throw error; }
       throw new Error(`The source patch would overwrite ${file}. Review the upstream source before publishing this runtime.`);
     }
-    const original = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await fs.readFile(path.join(checkout, file), "utf8")])));
+    const adapters = await adapterPaths(checkout);
+    const sourcePath = file => path.join(checkout, adapters.get(file) ?? file);
+    const original = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await fs.readFile(sourcePath(file), "utf8")])));
     await Promise.all(optionalFiles.map(async (file) => {
       try { original[file] = await fs.readFile(path.join(checkout, file), "utf8"); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
     }));
     const patched = applySourcePatches(original);
-    for (const [file, text] of Object.entries(patched)) await fs.writeFile(path.join(checkout, file), text);
+    for (const [file, text] of Object.entries(patched)) await fs.writeFile(sourcePath(file), text);
     console.error("[t3-runtime] installing locked build dependencies");
     await command("corepack", ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]);
     for (const file of ["apps/server/package.json", "apps/web/package.json", "apps/desktop/package.json", "packages/contracts/package.json"]) {

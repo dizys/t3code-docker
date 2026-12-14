@@ -93,3 +93,21 @@ test('failure logs expose the original assertion beneath the scenario summaries'
   }, { workers: 1, log: message => messages.push(message) }));
   assert.ok(messages.some(message => message.includes('Original locator failure with its call log')));
 });
+
+test('image smoke skips routine captures but still records the failing page before teardown', async t => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-captures-'));
+  t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const events = [];
+  const page = { screenshot: async options => events.push(path.basename(options.path)) };
+  const browser = { newContext: async () => ({ pages: () => [page], close: async () => events.push('close') }) };
+  const capture = async (_, scope) => {
+    await scope.context(browser);
+    await scope.screenshot(page, { path: 'routine.png' });
+  };
+  await runCases([1], capture, { ...quiet, screenshots: 'all' });
+  await assert.rejects(runCases([1], async (value, scope) => {
+    await capture(value, scope);
+    throw new Error('broken page');
+  }, { ...quiet, screenshots: 'failures', output }), /1\/1 scenarios failed/);
+  assert.deepEqual(events, ['routine.png', 'close', 'failure-case-1-page-1.png', 'close']);
+});

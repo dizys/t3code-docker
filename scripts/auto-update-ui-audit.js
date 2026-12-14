@@ -196,7 +196,7 @@ const geometry = () => {
       await startupWarning.waitFor();
       assert.equal((await startupWarning.textContent()).includes('sha512-'), false, 'the warning keeps raw diagnostics in Details');
       await check('finished startup failure');
-      await host.screenshot({ path: path.join(output, `${tag}-startup-failed.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-startup-failed.png`) });
       await startupWarning.getByRole('button', { name: 'Setup failure details', exact: true }).click();
       const startupDialog = page.getByRole('dialog', { name: 'Setup failures', exact: true });
       await startupDialog.waitFor();
@@ -220,7 +220,7 @@ const geometry = () => {
       await errorDialog.waitFor();
       assert.ok((await errorDialog.locator('pre').textContent()).includes('sha512-' + 'a'.repeat(96)), 'the full diagnostic remains inspectable');
       await check('row error details');
-      await host.screenshot({ path: path.join(output, `${tag}-row-error.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-row-error.png`) });
       await errorDialog.getByRole('button', { name: 'Copy details' }).click();
       assert.equal(await page.evaluate(() => window.auditCopiedText), await errorDialog.locator('pre').textContent());
       await host.keyboard.press('Escape');
@@ -239,7 +239,7 @@ const geometry = () => {
       assert.ok((await versions.locator('[data-version="2.0.27"]').textContent()).includes('T3 Code 0.1.2+'), 'the picker reports the runtime minimum');
       assert.ok(!/requires? (?:T3 Code )?Nightly/i.test(await versions.textContent()), 'Stable users are not told to switch channels');
       await check('OpenCode v2 picker');
-      await host.screenshot({ path: path.join(output, `${tag}-opencode-v2-picker.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-opencode-v2-picker.png`) });
       await versions.locator('[data-version="2.0.27"]').click();
       await versions.getByRole('button', { name: 'Install OpenCode 2.0.27', exact: true }).click();
       const migration = page.getByRole('alertdialog', { name: 'Install OpenCode 2?', exact: true });
@@ -248,7 +248,7 @@ const geometry = () => {
       assert.ok(consent.includes('T3 Code 0.1.2 or newer') && consent.includes('shared database'), 'the switch explains runtime support and data conversion');
       assert.ok(!consent.includes('Nightly'), 'the migration consent does not require Nightly');
       await check('OpenCode v2 migration');
-      await host.screenshot({ path: path.join(output, `${tag}-opencode-v2-migration.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-opencode-v2-migration.png`) });
       await migration.getByRole('button', { name: 'Cancel', exact: true }).click();
       await migration.waitFor({ state: 'hidden' });
       assert.equal(opencodeInstalls, 0, 'cancelling migration never installs or changes the selected major');
@@ -273,7 +273,7 @@ const geometry = () => {
       assert.ok(!(await failedRow.textContent()).includes('2.2.5'), 'a different-major cached target never becomes the regular version arrow');
       assert.equal(await page.locator('[data-cmd="harness.updateAll"]').count(), 0, 'major upgrades never enter Update all');
       await check('OpenCode v2 row action');
-      await host.screenshot({ path: path.join(output, `${tag}-opencode-v2-row.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-opencode-v2-row.png`) });
       await page.evaluate(() => { location.hash = 'updates'; });
       await page.getByRole('heading', { name: 'Major upgrades', exact: true }).waitFor();
       // An ordinary tool update can coexist with the major upgrade. Only the
@@ -293,7 +293,7 @@ const geometry = () => {
       await page.getByText('No regular updates available', { exact: true }).waitFor();
       assert.equal(await page.locator('[data-cmd="updates.all"]').count(), 0, 'reviewed major upgrades are not batch update candidates');
       await check('separate major upgrades');
-      await host.screenshot({ path: path.join(output, `${tag}-opencode-v2-updates.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-opencode-v2-updates.png`) });
       await page.evaluate(() => { location.hash = 'agents'; });
       await failedRow.getByRole('button', { name: 'Upgrade to v2…', exact: true }).click();
       await versions.getByRole('option').first().waitFor();
@@ -332,7 +332,7 @@ const geometry = () => {
       const t3 = page.locator('[data-key="auto-toggle-t3"]');
       await t3.waitFor();
       await check('updates page');
-      await host.screenshot({ path: path.join(output, `${tag}-updates.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-updates.png`) });
       for (const toggle of [providers, toolchains, t3]) assert.equal(await toggle.getAttribute('aria-checked'), 'false');
       assert.equal(await page.locator('[data-cmd="auto.schedule"]').count(), 0, 'a category that is off has no schedule to change');
 
@@ -355,7 +355,7 @@ const geometry = () => {
       assert.match(warningText, /setup console/);
       assert.match(warningText, /Active agent turns and terminals stop/);
       assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Cancel');
-      await host.screenshot({ path: path.join(output, `${tag}-warning.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-warning.png`) });
       await host.keyboard.press('Escape');
       await warning.waitFor({ state: 'hidden' });
       assert.equal(await t3.getAttribute('aria-checked'), 'false');
@@ -379,7 +379,7 @@ const geometry = () => {
       await page.locator('[data-key="auto-schedule-t3"]').click();
       const schedule = page.getByRole('dialog', { name: 'T3 Code: when to update' });
       await schedule.waitFor(); await check('schedule');
-      await host.screenshot({ path: path.join(output, `${tag}-schedule.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-schedule.png`) });
       await page.locator('#auto-check').fill('0');
       await page.locator('[data-schedule-save]').click();
       assert.equal(await page.locator('#auto-check').getAttribute('aria-invalid'), 'true');
@@ -423,7 +423,7 @@ const geometry = () => {
       } finally { releaseStatus(); }
       assert.equal(await firstTop(), idleTop, 'checking does not move the page');
       assert.deepEqual(await controlSize(), idleSize, 'checking preserves the control’s size');
-      await host.screenshot({ path: path.join(output, `${tag}-checking.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-checking.png`) });
 
       // Sources that could not be checked: a count on the page, the rest one press away.
       updates = { refreshing: false, manual: false, errors: { 'harness:claude': 'offline <script>unsafe</script>', 'toolchain:go': 'offline' } };
@@ -432,7 +432,7 @@ const geometry = () => {
       await failed.waitFor();
       assert.deepEqual(await controlSize(), idleSize, 'a failure preserves the control’s size');
       await check('check failures');
-      await host.screenshot({ path: path.join(output, `${tag}-check-failures.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-check-failures.png`) });
       assert.equal(await page.getByText('Some update checks failed', { exact: true }).count(), 1, 'manual completion is announced once');
       await failed.getByRole('button', { name: 'Details', exact: true }).click();
       const checks = page.getByRole('dialog', { name: 'Update checks', exact: true });
@@ -497,10 +497,10 @@ const geometry = () => {
         await refreshStatus();
         assert.equal(await card.getByText(error + ' The last known releases are shown.', { exact: true }).count(), 1, 'polling keeps the reason available');
         await check(`release ${name} failure`);
-        await host.screenshot({ path: path.join(output, `${tag}-release-${name}.png`) });
+        await scope.screenshot(host, { path: path.join(output, `${tag}-release-${name}.png`) });
       }
       await check('selected channel failure');
-      await host.screenshot({ path: path.join(output, `${tag}-check-failed.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-check-failed.png`) });
       await card.getByRole('button', { name: 'Nightly', exact: true }).click();
       const switchDialog = page.getByRole('alertdialog', { name: 'Switch to Nightly?' });
       await switchDialog.waitFor();
@@ -558,15 +558,15 @@ const geometry = () => {
       await card.getByText('Container integration update available', { exact: true }).waitFor();
       assert.equal(await card.locator('.tc-version-arrow').count(), 0, 'same-version integration has no duplicate version arrow');
       await check('same-version integration ready');
-      await host.screenshot({ path: path.join(output, `${tag}-integration-ready.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-integration-ready.png`) });
       await card.getByRole('button', { name: 'Update and restart', exact: true }).click();
       const integrationDialog = page.getByRole('alertdialog', { name: 'Install T3 integration update?' });
       await integrationDialog.waitFor();
       assert.match(await integrationDialog.innerText(), /Your version stays.*on Nightly/s);
       assert.equal(await page.locator('#toaster').evaluate(el => getComputedStyle(el).display), 'none', 'earlier notifications cannot paint over the confirmation');
       await check('same-version integration confirmation');
-      await host.screenshot({ path: path.join(output, `${tag}-integration-update.png`) });
-      await integrationDialog.screenshot({ path: path.join(output, `${tag}-integration-confirmation.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-integration-update.png`) });
+      await scope.screenshot(integrationDialog, { path: path.join(output, `${tag}-integration-confirmation.png`) });
       await integrationDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
       await integrationDialog.waitFor({ state: 'hidden' });
       assert.equal(runtimeRequests, 0, 'cancelling never submits an update');
@@ -619,7 +619,7 @@ const geometry = () => {
       assert.equal(await rust.locator('.tc-version-to, .tc-version-arrow').count(), 0, 'a cached channel is never an update arrow');
       assert.match(await rust.textContent(), /1\.99\.1/);
       await check('Rust failed retry');
-      await host.screenshot({ path: path.join(output, `${tag}-rust-failed.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-rust-failed.png`) });
 
       rustReply = 'hold';
       const startedRust = new Promise(resolve => { rustStarted = resolve; });
@@ -668,7 +668,7 @@ const geometry = () => {
       assert.equal(await installedRust.getByRole('button', { name: 'Retry', exact: true }).count(), 0);
       assert.equal(await installedRust.locator('.tc-status').count(), 1);
       await check('Rust recovered');
-      await host.screenshot({ path: path.join(output, `${tag}-rust-recovered.png`) });
+      await scope.screenshot(host, { path: path.join(output, `${tag}-rust-recovered.png`) });
 
       assert.deepEqual(errors, []);
       console.log(`PASS ${tag}: startup failures, switches, release checks, Rust failure deduplication and delayed retry recovery`);

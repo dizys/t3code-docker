@@ -36,6 +36,7 @@ if (args[0] === 'cp') {
   } else if (command === 'node') {
     const audit = inside(rest[0]), seen = new Set();
     const workers = path.basename(audit) === 'skills-update-ui-audit.js' ? 1 : 2;
+    if (!environment.includes('T3_UI_AUDIT_SCREENSHOTS=failures')) throw new Error('Image smoke should only capture failures');
     if (!environment.includes('T3_UI_AUDIT_WORKERS=' + workers)) throw new Error('Unexpected scenario worker count for ' + path.basename(audit));
     const inspect = file => {
       if (seen.has(file)) return;

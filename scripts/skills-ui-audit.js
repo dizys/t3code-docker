@@ -125,7 +125,7 @@ const checkSelect = async (page, select, theme) => {
       }
       await target.waitForSelector('#app');
       const navigate = async hash => { await target.evaluate(value => { location.hash = value; window.scrollTo(0, 0); }, hash); };
-      const shot = async step => { console.log('Captured', theme, width, step); return page.screenshot({ path: path.join(output, `${theme}-${width}${embedded ? '-embedded' : ''}-${step}.png`) }); };
+      const shot = async step => { console.log('Checked', theme, width, step); return scope.screenshot(page, { path: path.join(output, `${theme}-${width}${embedded ? '-embedded' : ''}-${step}.png`) }); };
       const close = async () => { await page.keyboard.press('Escape'); await target.locator('.tc-layer:not([data-closing]) [role=dialog]').waitFor({ state: 'hidden' }); };
       const openSource = async () => { await visible(target, '[data-cmd="skills.import"]').click(); await target.locator('#skill-source').fill('vercel-labs/skills'); await target.locator('#skill-source').press('Enter'); await target.locator('[data-import-all]').waitFor(); };
       const next = () => target.locator('[data-import-next]');

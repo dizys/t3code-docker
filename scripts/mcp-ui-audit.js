@@ -60,7 +60,11 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
       await page.keyboard.press('/');
       assert.equal(await target.evaluate(() => document.activeElement.id), 'mcp-search');
       await page.keyboard.press('Tab');
-      const screenshot = async name => { await page.screenshot({ path: path.join(out, `${variant}-${theme}-${name}.png`) }); };
+      const screenshot = async name => {
+        const options = { path: path.join(out, `${variant}-${theme}-${name}.png`) };
+        if (name.endsWith('-failure')) return page.screenshot(options);
+        return scope.screenshot(page, options);
+      };
       const noOverflow = async () => assert.equal(await target.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, 'Document must not overflow');
       const openServer = async name => { await target.locator(phone ? `.tc-sk-phone-list [data-cmd="mcp.view"][data-id="${name}"]` : `.tc-mx [data-cmd="mcp.view"][data-id="${name}"]`).click(); await target.locator('.tc-mcp-inspector .tc-mcp-connection').waitFor(); };
       const closeInspector = () => target.getByRole('button', { name: 'Close server inspector', exact: true }).click();

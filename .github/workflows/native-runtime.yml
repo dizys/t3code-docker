@@ -98,13 +98,18 @@ jobs:
           NATIVE_ARCH: ${{ matrix.nodeArch }}
         run: |
           set -euo pipefail
-          cd native-output
-          sha256sum -c SHA256SUMS
-          mkdir runtime
-          tar -xzf "t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C runtime
-          cd ..
-          node scripts/t3-projects-smoke.mjs native-output/runtime/t3
-          node scripts/t3-integration-smoke.mjs native-output/runtime/t3
+          archive="native-output/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz"
+          (cd native-output && sha256sum -c SHA256SUMS)
+          mkdir native-output/runtime
+          tar -xzf "$archive" --strip-components=1 -C native-output/runtime
+          node scripts/t3-projects-smoke.mjs native-output/runtime/t3 &
+          projects=$!
+          node scripts/t3-integration-smoke.mjs native-output/runtime/t3 "$archive" &
+          integration=$!
+          status=0
+          wait "$projects" || status=1
+          wait "$integration" || status=1
+          exit "$status"
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.version }}-${{ matrix.arch }}
@@ -112,6 +117,7 @@ jobs:
             native-output/*.tar.gz
             native-output/SHA256SUMS
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   publish:

@@ -47,7 +47,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       const target = embedded ? await framed(page, url.href) : page;
       if (!embedded) await page.goto(url.href);
       await unlock(target, key);
-      const shot = name => page.screenshot({ path: path.join(out, `${variant}-${theme}-${name}.png`) });
+      const shot = name => scope.screenshot(page, { path: path.join(out, `${variant}-${theme}-${name}.png`) });
       let last = 'start';
       const step = name => { last = name; };
       const noOverflow = async name => {

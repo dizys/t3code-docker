@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process';
 
-// Only documentation and its screenshot generator can skip image checks. Keep
-// an allowlist: new build inputs, tests and workflow files get the full matrix.
 export function documentationOnly(paths) {
   return paths.length > 0 && paths.every(file =>
     ['README.md', 'CONTRIBUTING.md', 'LICENSE', 'scripts/readme-media.js'].includes(file)
@@ -29,7 +27,13 @@ export function checkScope(eventName, event, { cwd = process.cwd(), git = execFi
   } catch {
     return full('Change range unavailable; run all checks');
   }
-  return documentationOnly(paths)
-    ? { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` }
-    : full('Image, test or CI inputs changed, or the change range is empty');
+  if (documentationOnly(paths)) {
+    return { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` };
+  }
+  // Image smoke consumes tests/fixtures and tests/lib, but never the Node test entrypoints.
+  if (eventName === 'pull_request' && paths.length && paths.every(file =>
+    /^tests\/[\w.-]+\.test\.mjs$/.test(file) || documentationOnly([file]))) {
+    return { full: false, reason: 'Source tests and documentation only; skip image builds' };
+  }
+  return full('Image or CI inputs changed, or the change range is empty');
 }

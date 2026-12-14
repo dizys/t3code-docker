@@ -29,6 +29,22 @@ test('only known documentation paths can avoid the image matrix', () => {
   assert.equal(documentationOnly([...Array.from({ length: 1000 }, (_, i) => `docs/${i}.md`), 'Dockerfile']), false);
 });
 
+test('only PRs limited to Node test entrypoints and docs can skip the image matrix', async t => {
+  const r = await repository(t);
+  await r.put('tests/files.test.mjs');
+  await r.put('docs/start.md', 'New guide\n');
+  const head = r.commit();
+  assert.equal(checkScope('pull_request', pr(r.base, head), { cwd: r.cwd }).full, false);
+  assert.equal(checkScope('push', push(r.base, head), { cwd: r.cwd }).full, true);
+  for (const file of ['tests/lib/zip-fixture.mjs', 'tests/fixtures/native-registry.mjs',
+    'tests/fixtures/data.test.mjs', 'tests/run-t3.test.sh', 'scripts/smoke-test.sh', 'Dockerfile']) {
+    await r.put(file, 'image input\n');
+    const next = r.commit();
+    assert.equal(checkScope('pull_request', pr(r.base, next), { cwd: r.cwd }).full, true, file);
+    r.git('reset', '--hard', head);
+  }
+});
+
 test('a docs push skips image checks, but any code commit in the push keeps them', async t => {
   const r = await repository(t);
   await r.put('README.md', 'New guide\n');

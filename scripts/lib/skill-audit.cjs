@@ -39,7 +39,7 @@ const run = async (name, work) => {
       await target.waitForSelector('#app');
       await target.evaluate(() => document.fonts.ready);
       let last = 'initial setup';
-      const shot = async state => { last = state; await page.screenshot({ path: path.join(output, `${theme}-${width}${embedded ? '-embedded' : ''}-${state}.png`) }); };
+      const shot = async state => { last = state; await scope.screenshot(page, { path: path.join(output, `${theme}-${width}${embedded ? '-embedded' : ''}-${state}.png`) }); };
       await target.evaluate(() => { location.hash = 'instructions/skills'; });
       await target.waitForFunction(() => document.querySelectorAll('.tc-mx-row').length >= 20);
       try {

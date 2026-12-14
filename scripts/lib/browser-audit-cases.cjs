@@ -4,7 +4,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { inspect } = require('node:util');
 
-async function runCases(cases, work, { name = 'Browser audit', output, workers = process.env.T3_UI_AUDIT_WORKERS ?? '1', log = console.log } = {}) {
+async function runCases(cases, work, {
+  name = 'Browser audit', output, screenshots = process.env.T3_UI_AUDIT_SCREENSHOTS,
+  workers = process.env.T3_UI_AUDIT_WORKERS ?? '1', log = console.log,
+} = {}) {
   workers = Number(workers);
   if (![1, 2].includes(workers)) throw new Error('T3_UI_AUDIT_WORKERS must be 1 or 2');
   if (!cases.length) throw new Error(name + ': no scenarios selected');
@@ -16,6 +19,9 @@ async function runCases(cases, work, { name = 'Browser audit', output, workers =
       const label = `${name} ${index + 1}/${cases.length} ${JSON.stringify(value)}`;
       const cleanups = [], contexts = [], errors = [];
       const scope = {
+        screenshot: (target, options) => {
+          if (screenshots !== 'failures') return target.screenshot(options);
+        },
         cleanup: fn => cleanups.push(fn),
         context: async (browser, options) => {
           const context = await browser.newContext(options);

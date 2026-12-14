@@ -90,6 +90,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+summary() {
+  if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
+    printf '\nBrowser scenario timings\n'
+    awk '/^(PASS|FAIL) .* [0-9]+\/[0-9]+ .* \([0-9.]+s\)$/ { print }' "$UI_AUDIT_LOG"
+  fi
+  printf '\n%d passed, %d failed\n\n' "$pass" "$fail"
+  if [ "$fail" -gt 0 ] && [ -s "$UI_AUDIT_LOG" ]; then
+    printf 'Smoke test diagnostics:\n'
+    sed 's/^/  /' "$UI_AUDIT_LOG"
+    printf '\n'
+  fi
+  [ "$fail" -eq 0 ]
+}
+
 printf '\nSmoke-testing %s (variant %s)\n\n' "$IMAGE" "$VARIANT"
 
 # Run as a container recreated from a v0.4 image does: a hosting panel or
@@ -106,7 +120,13 @@ LEGACY_ENV=(-e GOROOT=/usr/local/go -e GOPATH=/home/t3/go
 LEGACY_PATH=/usr/local/bun/bin:/usr/local/deno/bin:/usr/local/cargo/bin:/usr/local/go/bin:/home/t3/go/bin:/opt/cursor/.local/bin:/opt/npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Forward an optional CI token by name, without writing it into logs or images.
-docker run -d --name "$NAME" \
+boot_options=()
+case "${SMOKE_SUITE:-all}" in
+  all) ;;
+  pr) boot_options=(-e T3_PREINSTALL=none --health-interval=3s) ;;
+  *) echo "Unknown smoke suite" >&2; exit 2 ;;
+esac
+docker run -d --name "$NAME" "${boot_options[@]}" \
   -p "127.0.0.1:${PORT}:3773" \
   -e "T3_PUBLIC_URL=${PUBLIC_URL}" \
   -e "T3_SETUP_KEY=${SETUP_KEY}" \
@@ -524,6 +544,11 @@ docker exec "$NAME" sh -c \
   "curl -sS -c /tmp/jar -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login" >/dev/null 2>&1
 check "grants a session for the right key" \
   "docker exec $NAME sh -c 'curl -fsS -b /tmp/jar http://127.0.0.1:3774/status | grep -q publicUrl'"
+if [ "${SMOKE_SUITE:-all}" = pr ]; then
+  summary
+  exit 0
+fi
+
 files_browse_works() {
   docker exec -i -u t3 -e FILES_SMOKE_KEY="$SETUP_KEY" "$NAME" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -952,14 +977,9 @@ console_audits() {
     -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs -e T3_GATEWAYS_MODULE=/opt/t3-setup/gateways.mjs \
     "$NAME" bash "$root/console-audits.sh" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
 }
-case "${SMOKE_SUITE:-all}" in
-  all)
-    if [ "$HAS_BROWSER" -eq 1 ]; then
-      check "Skills, Settings and Files browser scenarios" console_audits
-    fi ;;
-  pr) ;; # The PR runs these fixture-backed audits on the host.
-  *) echo "Unknown smoke suite" >&2; exit 2 ;;
-esac
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  check "Skills, Settings and Files browser scenarios" console_audits
+fi
 
 hello_says_only_what_it_may() {
   local stranger member
@@ -2249,14 +2269,4 @@ check "and a helper run as root under it steps down and works" \
   "output_has 'docker exec ${NAME}-boot t3-harness list' '^claude'"
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 
-if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
-  printf '\nBrowser scenario timings\n'
-  awk '/^(PASS|FAIL) .* [0-9]+\/[0-9]+ .* \([0-9.]+s\)$/ { print }' "$UI_AUDIT_LOG"
-fi
-printf '\n%d passed, %d failed\n\n' "$pass" "$fail"
-if [ "$fail" -gt 0 ] && [ -s "$UI_AUDIT_LOG" ]; then
-  printf 'Smoke test diagnostics:\n'
-  sed 's/^/  /' "$UI_AUDIT_LOG"
-  printf '\n'
-fi
-[ "$fail" -eq 0 ]
+summary

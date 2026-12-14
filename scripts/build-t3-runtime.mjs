@@ -89,6 +89,23 @@ export async function adapterPaths(checkout) {
   return paths;
 }
 
+export async function patchCheckout(checkout) {
+  for (const file of createdFiles) {
+    try { await fs.lstat(path.join(checkout, file)); }
+    catch (error) { if (error.code === "ENOENT") continue; throw error; }
+    throw new Error(`The source patch would overwrite ${file}. Review the upstream source before publishing this runtime.`);
+  }
+  const adapters = await adapterPaths(checkout);
+  const sourcePath = file => path.join(checkout, adapters.get(file) ?? file);
+  const original = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await fs.readFile(sourcePath(file), "utf8")])));
+  await Promise.all(optionalFiles.map(async (file) => {
+    try { original[file] = await fs.readFile(path.join(checkout, file), "utf8"); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+  }));
+  const patched = applySourcePatches(original);
+  for (const [file, text] of Object.entries(patched)) await fs.writeFile(sourcePath(file), text);
+}
+
 export async function buildRuntime(version, arch, destination, { run = execute, fetcher = fetch, source = null } = {}) {
   if (!exactVersion(version) || !["x64", "arm64"].includes(arch) || !path.isAbsolute(destination)) throw new Error("Choose an exact T3 release, a supported architecture and an absolute output directory.");
   if (Number(process.versions.node.split(".")[0]) < 26) throw new Error("Building the patched T3 runtime requires Node 26 or newer.");
@@ -122,20 +139,7 @@ export async function buildRuntime(version, arch, destination, { run = execute, 
     const publicEnvironment = publicBuildEnvironment(await fs.readFile(path.join(checkout, ".env.example"), "utf8"));
     const launcherProtocol = serviceLauncherProtocol(await fs.readFile(path.join(checkout, "apps/server/src/cloud/serviceProtocol.ts"), "utf8"));
     const buildEnvironment = { ...Object.fromEntries(Object.entries(options.env).filter(([name]) => !/^(?:T3CODE_|VITE_|EXPO_PUBLIC_)/.test(name))), ...publicEnvironment };
-    for (const file of createdFiles) {
-      try { await fs.lstat(path.join(checkout, file)); }
-      catch (error) { if (error.code === "ENOENT") continue; throw error; }
-      throw new Error(`The source patch would overwrite ${file}. Review the upstream source before publishing this runtime.`);
-    }
-    const adapters = await adapterPaths(checkout);
-    const sourcePath = file => path.join(checkout, adapters.get(file) ?? file);
-    const original = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await fs.readFile(sourcePath(file), "utf8")])));
-    await Promise.all(optionalFiles.map(async (file) => {
-      try { original[file] = await fs.readFile(path.join(checkout, file), "utf8"); }
-      catch (error) { if (error.code !== "ENOENT") throw error; }
-    }));
-    const patched = applySourcePatches(original);
-    for (const [file, text] of Object.entries(patched)) await fs.writeFile(sourcePath(file), text);
+    await patchCheckout(checkout);
     console.error("[t3-runtime] installing locked build dependencies");
     await command("corepack", ["pnpm", "install", "--frozen-lockfile", "--ignore-scripts"]);
     for (const file of ["apps/server/package.json", "apps/web/package.json", "apps/desktop/package.json", "packages/contracts/package.json"]) {

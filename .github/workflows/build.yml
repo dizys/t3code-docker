@@ -27,6 +27,9 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       fixtures: ${{ steps.scope.outputs.fixtures }}
+      reuse: ${{ steps.runtime.outputs.reuse }}
+      version: ${{ steps.runtime.outputs.version }}
+      lifecycle: ${{ steps.scope.outputs.lifecycle }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +42,28 @@ jobs:
       - name: Classify the complete change range
         id: scope
         run: node scripts/ci-scope.mjs
+      - name: Look up the pinned runtime and patch revision
+        id: runtime
+        if: github.event_name == 'pull_request' && steps.scope.outputs.full == 'true'
+        run: node scripts/pr-runtime.mjs plan
+
+  patches:
+    needs: scope
+    if: needs.scope.outputs.reuse == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Apply source patches to pinned and nightly upstream tags
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PINNED: ${{ needs.scope.outputs.version }}
+        run: node scripts/check-runtime-patches.mjs "$PINNED"
 
   lint:
     runs-on: ubuntu-latest
@@ -136,7 +161,7 @@ jobs:
     needs: [scope, lint, console]
     # Keep the workflow and lint check present on every PR. A skipped whole
     # workflow can leave required checks pending indefinitely.
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.reuse != 'true'
     permissions:
       contents: read
       packages: write
@@ -171,6 +196,78 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  pr-native:
+    needs: scope
+    if: needs.scope.outputs.reuse == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node scripts/pr-runtime.mjs stage
+      - name: Check projects and same-version migration
+        run: |
+          binary="$PWD/native-context/out/runtime/t3"
+          node scripts/t3-projects-smoke.mjs "$binary" &
+          projects=$!
+          node scripts/t3-integration-smoke.mjs "$binary" "$PWD/native-bundled/download.tgz"
+          wait "$projects"
+
+  pr-images:
+    name: PR ${{ matrix.target }} (${{ matrix.platform }})
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.reuse == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        target: [core, browser]
+        platform: [amd64, arm64]
+        include:
+          - platform: amd64
+            runner: ubuntu-latest
+          - platform: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Stage the verified pinned runtime
+        run: node scripts/pr-runtime.mjs stage
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-contexts: t3-native-build=./native-context
+          target: ${{ matrix.target }}
+          platforms: linux/${{ matrix.platform }}
+          load: true
+          tags: t3code:${{ matrix.target }}
+          build-args: |
+            IMAGE_VERSION=${{ github.sha }}
+            IMAGE_VARIANT=${{ matrix.target }}
+          cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
+      - name: PR smoke, services and affected harness checks
+        env:
+          VARIANT: ${{ matrix.target }}
+          GITHUB_TOKEN: ${{ github.token }}
+          LIFECYCLE: ${{ matrix.platform == 'amd64' && needs.scope.outputs.lifecycle == 'true' }}
+        run: scripts/test-pr-image.sh "$VARIANT"
+
   # Every target builds and smoke-tests on its own native runner, so a change
   # that only works on amd64 is caught before it ships. The slower E2E runs on
   # amd64 for every build, so a release is never its first run; the size
@@ -187,14 +284,7 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      matrix:
-        target: [core, browser]
-        platform: [amd64, arm64]
-        include:
-          - platform: amd64
-            runner: ubuntu-latest
-          - platform: arm64
-            runner: ubuntu-24.04-arm
+      matrix: *platforms
     steps:
       - uses: actions/checkout@v4
 
@@ -292,7 +382,6 @@ jobs:
 
       - name: Smoke test
         env:
-          SMOKE_SUITE: ${{ github.event_name == 'pull_request' && 'pr' || 'all' }}
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ needs.native-runtime.outputs.nightly }}
           GITHUB_TOKEN: ${{ github.token }}

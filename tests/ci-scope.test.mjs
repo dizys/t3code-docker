@@ -105,7 +105,7 @@ test('the CLI defaults to full verification when its event cannot be read', asyn
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const output = path.join(cwd, 'output');
   execFileSync(process.execPath, [new URL('../scripts/ci-scope.mjs', import.meta.url).pathname], { env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: path.join(cwd, 'missing'), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
-  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\nfixtures=true\n');
+  assert.equal(await fs.readFile(output, 'utf8'), 'full=true\nfixtures=true\nlifecycle=true\n');
 });
 
 test('only feature scripts covered by browser fixtures can bypass PR images', () => {
@@ -121,4 +121,35 @@ test('only feature scripts covered by browser fixtures can bypass PR images', ()
     assert.equal(scope().full, true, input);
     paths.pop();
   }
+});
+
+test('image PRs run lifecycle installs for toolchain inputs', async t => {
+  const r = await repository(t);
+  await r.put('docker/setup/app.js');
+  assert.equal(checkScope('pull_request', pr(r.base, r.commit()), { cwd: r.cwd }).lifecycle, false);
+  await r.put('docker/harness/install.sh');
+  assert.equal(checkScope('pull_request', pr(r.base, r.commit()), { cwd: r.cwd }).lifecycle, true);
+});
+
+test('parallel PR checks wait for every suite and surface a failing child', async t => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'pr-image-'));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  await fs.mkdir(path.join(cwd, 'scripts'));
+  const suites = ['smoke-test', 'test-services-e2e', 'test-services-tailscale-e2e', 'test-toolchain-e2e'];
+  for (const name of suites) {
+    await fs.writeFile(path.join(cwd, 'scripts', name + '.sh'), `#!/bin/bash
+echo "${name} $* \${SMOKE_SUITE:-}" >> jobs
+[[ "$FAIL" != "${name}" ]]
+`, { mode: 0o755 });
+  }
+  const run = (variant, fail = '') => execFileSync('bash', [path.resolve('scripts/test-pr-image.sh'), variant],
+    { cwd, env: { PATH: process.env.PATH, FAIL: fail, LIFECYCLE: String(Boolean(fail)) } });
+  assert.throws(() => run('core', suites[1]), { status: 1 });
+  const jobs = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');
+  assert.deepEqual(jobs.trim().split('\n').map(line => line.split(' ')[0]).sort(), suites);
+  await fs.unlink(path.join(cwd, 'jobs'));
+  run('browser');
+  const browser = await fs.readFile(path.join(cwd, 'jobs'), 'utf8');
+  assert.match(browser, /smoke-test --variant browser t3code:browser pr/);
+  assert.doesNotMatch(browser, /tailscale|toolchain/);
 });

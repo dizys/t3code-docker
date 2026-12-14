@@ -9,5 +9,5 @@ try {
   scope = { full: true, reason: 'Event unavailable; run all checks' };
 }
 console.log(scope.reason);
-if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${scope.full}\nfixtures=${scope.full || !!scope.fixtures}\n`);
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${scope.full}\nfixtures=${scope.full || !!scope.fixtures}\nlifecycle=${scope.lifecycle ?? true}\n`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${scope.reason}.\n`);

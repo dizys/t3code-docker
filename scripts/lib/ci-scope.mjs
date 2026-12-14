@@ -43,6 +43,9 @@ export function checkScope(eventName, event, { cwd = process.cwd(), git = execFi
     if (inputs.every(file => fixtureClients.has(file))) {
       return { full: false, fixtures: true, reason: 'Console feature scripts only; run source and browser checks' };
     }
+    const lifecycle = paths.some(file =>
+      /^(Dockerfile$|docker\/(harness\/|provider-integration\/|bin\/|lib\/|mise\/|entrypoint\.sh|run-t3\.sh)|scripts\/test-toolchain-e2e\.sh)/.test(file));
+    return { full: true, lifecycle, reason: 'Verify native images and console fixtures' };
   }
   return full('Image or CI inputs changed, or the change range is empty');
 }

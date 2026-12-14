@@ -45,7 +45,8 @@ node scripts/t3-runtime-smoke.mjs docker/runtime docker/t3-client/setup-bridge.j
 
 | Change or event | Validation |
 | --- | --- |
-| Other image, application source, smoke fixtures or workflow change | Lint, source tests, native runtime builds, core/browser smoke tests on amd64/arm64, agent lifecycle on amd64 |
+| Image PR with a published runtime matching the pin and patch revision | Source and console checks, pinned and nightly patch application, native migration and project checks, four image builds with focused smoke and services, amd64 lifecycle for Dockerfile and toolchain changes |
+| Other image changes on main or PRs without a matching runtime | Lint, source tests, native runtime builds, core/browser smoke tests on amd64/arm64, agent lifecycle on amd64 |
 | PR limited to allowlisted Files, Skills, MCP or Gateways client scripts, optional Node tests and docs | Source, console and all three fixture jobs, no image builds |
 | Documentation only | Lint, all source tests, Compose validation and console browser checks |
 | PR limited to top-level `tests/*.test.mjs` and optional docs | Same checks as documentation only |
@@ -54,7 +55,7 @@ node scripts/t3-runtime-smoke.mjs docker/runtime docker/t3-client/setup-bridge.j
 The documentation allowlist in `scripts/lib/ci-scope.mjs` covers root
 documentation, `docs/` and the README screenshot generator. The client and test exceptions apply only to pull requests. Image smoke reads helpers and fixtures
 from `tests/lib/` and `tests/fixtures/`, so both still trigger the full matrix.
-Unknown events, missing history and unrecognized paths run the full matrix.
+Unknown events, missing history and unrecognized paths keep image verification.
 New PR pushes cancel that PR's superseded run without cancelling main or
 release runs. Smoke checks print elapsed times.
 
@@ -77,6 +78,11 @@ The PR profile pairs themes with representative layouts (39 scenarios).
 Full image smoke runs all 122 scenarios on each browser image, including
 on main, tags, schedules and manual builds. PR image jobs still exercise
 the installed runtime, browser integration, Vault and managed services.
+Reproduce the focused profile with `scripts/test-pr-image.sh browser` or
+`scripts/test-pr-image.sh core` after building the matching local tag.
+Set `LIFECYCLE=true` for agent installation and recreation. The focused
+profile stops after setup authentication. Full runs also compile nightly
+when needed and cover default preinstallation, updates and recovery.
 
 Image smoke sets `T3_UI_AUDIT_SCREENSHOTS=failures` for the scenario runner.
 Direct audit commands still save routine screenshots by default. Files exercises

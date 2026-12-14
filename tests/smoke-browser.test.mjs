@@ -11,7 +11,7 @@ import test from 'node:test';
 test('the image smoke test stages Skills and Files audits with their complete dependency graphs', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-smoke-browser-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const source = await fs.readFile(new URL('../scripts/smoke-test.sh', import.meta.url), 'utf8');
+  const source = await fs.readFile(new URL('../scripts/lib/browser-audits.sh', import.meta.url), 'utf8');
   const body = name => {
     const value=source.match(new RegExp('^'+name+'\\(\\) \\{[\\s\\S]*?^\\}','m'))?.[0];
     assert.ok(value, 'the shipping smoke function exists');return value;
@@ -90,4 +90,49 @@ if (args[0] === 'cp') {
     assert.notEqual((await run('', 'files_browser_works', audit)).status, 0, `${audit} failing must fail the smoke check`);
     assert.deepEqual((await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse).sort(), expectedFiles, 'all four audits still finish after a failure');
   }
+});
+
+test('PR browser suites partition the complete audit list exactly once', () => {
+  const audits = suite => {
+    const result = spawnSync('bash', ['-c', `
+      set -euo pipefail
+      source scripts/lib/browser-audits.sh
+      check() { declare -F "$2" >/dev/null && echo "$2"; }
+      browser_audits "$1"
+    `, 'test', suite], { cwd: new URL('..', import.meta.url), encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n');
+  };
+  const expected = [
+    'skills_editor_works', 'auto_update_settings_work', 'mcp_editor_works',
+    'gateways_page_works', 'credentials_browser_works', 'files_browser_works',
+  ];
+  assert.deepEqual(audits('all'), expected);
+  assert.deepEqual(['skills', 'settings', 'files'].flatMap(audits), expected);
+});
+
+test('the image smoke entrypoint propagates isolated audit failures and cleans up', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-smoke-suite-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const log = path.join(root, 'calls');
+  await fs.writeFile(path.join(root, 'docker'), `#!/bin/bash
+echo "$*" >> "$CALLS"
+if [[ "$*" == *'/tmp/skills-hooks-ui-audit.js '* ]]; then
+  echo "fixture failure" >&2
+  exit 1
+fi
+`, { mode: 0o700 });
+  const run = (variant, suite) => spawnSync('bash', ['scripts/smoke-test.sh', '--variant', variant], {
+    cwd: new URL('..', import.meta.url), encoding: 'utf8',
+    env: { PATH: `${root}:${process.env.PATH}`, CALLS: log, SMOKE_SUITE: suite },
+  });
+  assert.equal(run('core', 'skills').status, 2);
+  assert.equal(run('browser', 'typo').status, 2);
+  const result = run('browser', 'skills');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /fixture failure/);
+  const calls = await fs.readFile(log, 'utf8');
+  assert.doesNotMatch(calls, /files-ui-audit|mcp-ui-audit/);
+  assert.match(calls.trim().split('\n').at(-1), /^rm -f /);
+  assert.equal(run('browser', 'files').status, 0);
 });

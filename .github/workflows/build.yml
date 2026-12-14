@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
-    # Two minutes of work. A test file that never exits would otherwise hold up every job for six hours.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +66,17 @@ jobs:
         run: |
           docker compose config >/dev/null
           docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Services and Access browser regression
         env:
           CHROME_PATH: /usr/bin/google-chrome
@@ -86,7 +96,7 @@ jobs:
           if-no-files-found: ignore
 
   native-runtime:
-    needs: lint
+    needs: [lint, console]
     # Keep the workflow and lint check present on every PR. A skipped whole
     # workflow can leave required checks pending indefinitely.
     if: needs.lint.outputs.full == 'true'
@@ -131,7 +141,7 @@ jobs:
   # digest and `merge` stitches the tested digests into the release tags, so
   # nothing is rebuilt between test and publish.
   build:
-    name: ${{ matrix.target }} (${{ matrix.platform }})
+    name: ${{ matrix.target }}${{ matrix.suite && format(' {0}', matrix.suite) || '' }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     needs: [lint, native-runtime]
     timeout-minutes: 180
@@ -141,7 +151,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Only PRs split the browser checks. Published digests always run the complete suite.
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["", "skills", "settings", "files"]' || '[""]') }}
         target: [core, browser]
+        exclude:
+          - { target: core, suite: skills }
+          - { target: core, suite: settings }
+          - { target: core, suite: files }
         platform: [amd64, arm64]
         include:
           - platform: amd64
@@ -175,6 +191,7 @@ jobs:
           name: native-${{ needs.native-runtime.outputs.bundled }}-${{ matrix.platform }}
           path: native-bundled
       - uses: actions/download-artifact@v4
+        if: matrix.suite == ''
         with:
           name: native-${{ needs.native-runtime.outputs.nightly }}-${{ matrix.platform }}
           path: native-nightly
@@ -184,11 +201,10 @@ jobs:
           NATIVE_ARCH: ${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}
         run: |
           set -euo pipefail
-          cd native-bundled
-          sha256sum -c SHA256SUMS
-          cd ../native-nightly
-          sha256sum -c SHA256SUMS
-          cd ..
+          (cd native-bundled && sha256sum -c SHA256SUMS)
+          if [ "${{ matrix.suite }}" = "" ]; then
+            (cd native-nightly && sha256sum -c SHA256SUMS)
+          fi
           mkdir -p native-context/out/runtime
           tar -xzf "native-bundled/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C native-context/out/runtime
 
@@ -223,7 +239,7 @@ jobs:
             IMAGE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('{0}@{1}', github.ref_name, github.sha) }}
             IMAGE_VARIANT=${{ matrix.target }}
           cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
-          cache-to: type=gha,mode=min,scope=${{ matrix.target }}-${{ matrix.platform }}
+          cache-to: ${{ !matrix.suite && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
 
       # buildx pushes an index when it attaches provenance, so the digest above
       # refers to that index. Its platform member is the artifact the checks and
@@ -246,6 +262,7 @@ jobs:
 
       - name: Smoke test
         env:
+          SMOKE_SUITE: ${{ matrix.suite || (github.event_name == 'pull_request' && matrix.target == 'browser' && 'runtime') || 'all' }}
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ needs.native-runtime.outputs.nightly }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -260,6 +277,7 @@ jobs:
           fi
 
       - name: Managed services E2E (native architecture)
+        if: matrix.suite == ''
         env:
           VARIANT: ${{ matrix.target }}
           PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
@@ -287,7 +305,7 @@ jobs:
       # mise's latest of each, so it runs on every build rather than first
       # meeting a new upstream release on the day of a tag.
       - name: Harness lifecycle E2E (native amd64)
-        if: matrix.platform == 'amd64'
+        if: matrix.platform == 'amd64' && matrix.suite == ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
           VARIANT: ${{ matrix.target }}

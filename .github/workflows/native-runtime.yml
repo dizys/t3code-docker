@@ -86,6 +86,9 @@ jobs:
         run: node scripts/pr-runtime.mjs archive "${{ matrix.version }}"
       - uses: docker/setup-buildx-action@v3
         if: steps.archive.outputs.reuse != 'true'
+        with:
+          # Hosted PR machines are discarded after the job, including the builder volume.
+          cleanup: ${{ github.event_name != 'pull_request' || runner.environment != 'github-hosted' }}
       - uses: docker/build-push-action@v6
         if: steps.archive.outputs.reuse != 'true'
         with:

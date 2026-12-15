@@ -230,9 +230,21 @@ jobs:
           RUN bash /tmp/t3-console-audits/scripts/console-audits.sh serve "$SUITE"
           EOF
           echo 'target=layouts' >> "$GITHUB_OUTPUT"
-      # The amd64 runner has a containerd image store. Build directly into it.
-      - uses: docker/setup-buildx-action@v3
-        if: matrix.platform == 'arm64'
+      - &arm-store
+        name: Build directly into the hosted arm64 image store
+        if: github.event_name == 'pull_request' && matrix.platform == 'arm64' && runner.environment == 'github-hosted'
+        run: |
+          if [[ $(docker info --format '{{.Driver}}') == overlay2 ]]; then
+            config=/etc/docker/daemon.json
+            if sudo test -f "$config"; then sudo cat "$config"; else echo '{}'; fi |
+              jq '.features["containerd-snapshotter"] = true' > "$RUNNER_TEMP/daemon.json"
+            sudo dockerd --validate --config-file "$RUNNER_TEMP/daemon.json"
+            sudo install -m 600 "$RUNNER_TEMP/daemon.json" "$config"
+            sudo systemctl restart docker
+          fi
+      - &builder
+        uses: docker/setup-buildx-action@v3
+        if: github.event_name != 'pull_request' || (matrix.platform == 'arm64' && runner.environment != 'github-hosted')
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -325,8 +337,8 @@ jobs:
         id: image
         run: echo "slug=$(printf '%s' '${{ env.IMAGE }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
-        if: github.event_name != 'pull_request' || matrix.platform == 'arm64'
+      - *arm-store
+      - *builder
 
       - uses: actions/download-artifact@v4
         with:

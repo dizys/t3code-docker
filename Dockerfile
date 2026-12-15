@@ -24,7 +24,7 @@ FROM ${T3_BUILD_NODE_IMAGE} AS t3-build-node
 # ---------------------------------------------------------------------------
 # base - OS packages, trust anchors, the unprivileged user
 # ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS base
+FROM ${NODE_IMAGE} AS apt-config
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -53,6 +53,7 @@ RUN set -eux; \
           /etc/apt/sources.list.d/debian.sources; \
     fi
 
+FROM apt-config AS base
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \
     apt-get install -y --no-install-recommends \
@@ -197,7 +198,11 @@ RUN set -eux; \
       /home/t3/.cache/mise; \
     chown -R t3:t3 /home/t3/.config /home/t3/.local /home/t3/.cache
 
-FROM base AS t3-native-build
+FROM apt-config AS t3-native-build
+RUN apt-get -o Acquire::Retries=8 update && \
+    apt-get install -y --no-install-recommends ca-certificates git git-lfs curl python3 binutils && \
+    update-ca-certificates && git lfs install --system && rm -rf /var/lib/apt/lists/*
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node
 COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs

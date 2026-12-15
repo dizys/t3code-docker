@@ -790,6 +790,29 @@ optional_agents_install() {
 optional_agents_install >>"$UI_AUDIT_LOG" 2>&1 &
 optional_pid=$!
 
+audit_root=/tmp/t3-console-audits
+setup_bridge_works() {
+  local credential
+  credential="$(docker exec "$NAME" node -e '
+    const { execFileSync } = require("node:child_process");
+    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
+  ')" || return 1
+  { printf '\nsetup-bridge-audit:\n'
+    docker exec \
+      -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e CHROME_PATH=/usr/bin/chromium \
+      -e T3_PAIR_CREDENTIAL="$credential" \
+      -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
+      "$NAME" node "$audit_root/scripts/setup-bridge-audit.js" 2>&1
+  } >>"$UI_AUDIT_LOG"
+}
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
+  setup_bridge_works &
+  bridge_pid=$!
+fi
+
 native_projects() {
   docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
 }
@@ -932,7 +955,6 @@ PY
 }
 check "a paired browser can rename its label and restore it without losing access" paired_device_labels
 
-audit_root=/tmp/t3-console-audits
 context_instructions_work() {
   docker cp scripts/context-api-audit.mjs "$NAME:/tmp/context-api-audit.mjs" >/dev/null 2>&1 || return 1
   docker exec "$NAME" node /tmp/context-api-audit.mjs "http://127.0.0.1:3774/" "$SETUP_KEY"
@@ -955,7 +977,6 @@ assert {'claude', 'codex', 'opencode'} <= providers, providers
 check "shared MCP servers list without secrets" mcp_servers_list_without_secrets
 
 if [ "$HAS_BROWSER" -eq 1 ]; then
-  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
   if [ "${T3_SPLIT_AUDITS:-false}" != true ]; then
     check "Skills, Settings, Files, Context and Vault browser scenarios" \
       '"$SCRIPT_DIR/console-audits.sh" run "$NAME" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
@@ -1089,27 +1110,6 @@ agents_runnable() {
 }
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
-
-setup_bridge_works() {
-  local credential
-  credential="$(docker exec "$NAME" node -e '
-    const { execFileSync } = require("node:child_process");
-    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
-  ')" || return 1
-  { printf '\nsetup-bridge-audit:\n'
-    docker exec \
-      -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e CHROME_PATH=/usr/bin/chromium \
-      -e T3_PAIR_CREDENTIAL="$credential" \
-      -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
-      "$NAME" node "$audit_root/scripts/setup-bridge-audit.js" 2>&1
-  } >>"$UI_AUDIT_LOG"
-}
-if [ "$HAS_BROWSER" -eq 1 ]; then
-  setup_bridge_works &
-  bridge_pid=$!
-fi
 
 # Give the live Ports page a real listener before measuring it.
 docker exec -d -u t3 "$NAME" sh -c \

@@ -550,10 +550,10 @@ const geometry = () => {
       runtime.checkWarning = null; runtime.checkWarningKind = null;
       runtime.releases.stable.version = runtime.version;
 
-      const savedRuntime = structuredClone(runtime), savedServerVersion = fixture.server.version;
+      const savedRuntime = structuredClone(runtime), savedServer = fixture.server;
       Object.assign(runtime, { channel: 'nightly', version: '0.1.3-nightly.20261026.3710', expectedPatchRevision: 'a'.repeat(64),
         releases: { stable: { version: '0.1.2', patchRevision: 'a'.repeat(64) }, nightly: { version: '0.1.3-nightly.20261026.3710', patchRevision: 'a'.repeat(64) } } });
-      fixture.server.version = runtime.version;
+      fixture.server = { ...savedServer, ok: true, version: runtime.version };
       await refreshStatus();
       await card.getByText('Container integration update available', { exact: true }).waitFor();
       assert.equal(await card.locator('.tc-version-arrow').count(), 0, 'same-version integration has no duplicate version arrow');
@@ -597,7 +597,7 @@ const geometry = () => {
       await card.getByText('Up to date', { exact: true }).waitFor();
       await page.getByText('T3 Code updated', { exact: true }).waitFor();
       Object.assign(runtime, savedRuntime);
-      fixture.server.version = savedServerVersion;
+      fixture.server = savedServer;
 
       // An older cache and failed click can describe the same Rust failure.
       // Keep one error, never offer a channel as a version, and keep feedback

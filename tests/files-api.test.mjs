@@ -1,13 +1,10 @@
+import { startSetup } from "./lib/setup-server.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import os from 'node:os';
 import { promises as fs } from 'node:fs';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
 import { FILES_POST_ROUTES, FILES_ROUTES } from '../docker/setup/files.mjs';
-import { once } from 'node:events';
-import { fileURLToPath } from 'node:url';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 async function filesHTTP(t){
@@ -19,12 +16,9 @@ async function filesHTTP(t){
  await fs.writeFile(module,`export * from ${JSON.stringify(new URL('../docker/harness/index.mjs',import.meta.url).href)};
  export const processSnapshot=async()=>({complete:true,processes:[]});
  export const createStorageManager=()=>({ready:Promise.resolve(),snapshot:()=>({categories:[]}),sizes:()=>({at:'2026-10-25T00:00:00Z',partial:false,bytesOf:()=>4096,childrenOf:()=>[],entries:()=>new Map().entries()}),refresh:async()=>({}),status:async()=>({categories:[],disk:{totalBytes:1000,availableBytes:500}}),stop(){}});`);
- const reservation=createServer().listen(0,'127.0.0.1');await once(reservation,'listening');const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
- const child=spawn(process.execPath,[fileURLToPath(new URL('../docker/setup/server.mjs',import.meta.url))],{env:{...process.env,HOME:home,T3CODE_HOME:path.join(home,'.t3'),CLAUDE_CONFIG_DIR:path.join(home,'.claude'),T3_WORKSPACE:workspace,MISE_DATA_DIR:path.join(home,'.local/share/mise'),MISE_STATE_DIR:path.join(home,'.local/state/mise'),MISE_CONFIG_DIR:path.join(home,'.config/mise'),T3_HARNESS_MODULE:module,T3_SETUP_PORT:String(port),T3_SETUP_KEY:'files-fixture-key',T3_SETUP_KEY_SOURCE:'env',T3_INFRA_LAUNCHER:'/bin/false',T3CODE_PORT:'1'},stdio:['ignore','pipe','pipe']});
- let logs='';child.stdout.on('data',chunk=>{logs+=chunk;});child.stderr.on('data',chunk=>{logs+=chunk;});
- t.after(async()=>{if(child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;}await fs.rm(root,{recursive:true,force:true});});
- const base=`http://127.0.0.1:${port}`;
- for(let i=0;i<150;i++){if(child.exitCode!==null)throw new Error(logs);try{if((await fetch(base+'/hello')).ok)break;}catch{}await pause(20);}
+ const { base } = await startSetup(t, root, {
+   home, key: 'files-fixture-key', env: { T3_WORKSPACE: workspace, T3_HARNESS_MODULE: module },
+ });
  const request=(route,{body,headers={},method}={})=>fetch(base+route,{method:method||(body===undefined?'GET':'POST'),headers:{'x-t3-setup-key':'files-fixture-key',...(body!==undefined?{'content-type':'application/json'}:{}),...headers},body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body)});
  return {root,home,workspace,outside,base,request};
 }

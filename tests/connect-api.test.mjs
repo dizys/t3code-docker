@@ -1,10 +1,11 @@
+import { execFile } from "node:child_process";
+import { startSetup } from "./lib/setup-server.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:http';
-import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
@@ -52,30 +53,18 @@ if (args[0] === 'connect' && args[1] === 'status') {
 } else if (args[0] === 'auth') console.log('[]');
 else process.exit(1);
 `, { mode: 0o700 });
-  const portProbe = createServer().listen(0, '127.0.0.1'); await once(portProbe, 'listening');
-  const port = portProbe.address().port; await new Promise(resolve => portProbe.close(resolve));
-  const home = path.join(root, 'home'); await fs.mkdir(home);
-  const env = { ...process.env, HOME: home, T3CODE_HOME: path.join(home, '.t3'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), T3_WORKSPACE: root,
-    T3_SETUP_KEY: 'fixture', T3_SETUP_KEY_SOURCE: 'env', T3_SETUP_PORT: String(port), T3CODE_PORT: String(native.address().port),
-    T3_INFRA_LAUNCHER: launcher, T3_HARNESS_MODULE: fileURLToPath(new URL('../docker/harness/index.mjs', import.meta.url)),
-    T3_STEP_DOWN_LIB: fileURLToPath(new URL('../docker/lib', import.meta.url)),
-    MISE_DATA_DIR: path.join(root, 'mise-data'), MISE_STATE_DIR: path.join(root, 'mise-state'), MISE_CONFIG_DIR: path.join(root, 'mise-config') };
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../docker/setup/server.mjs', import.meta.url))], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
-  let logs = ''; child.stdout.on('data', x => { logs += x; }); child.stderr.on('data', x => { logs += x; });
   t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
-    native.closeAllConnections(); await new Promise(resolve => native.close(resolve));
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    native.closeAllConnections();
+    await new Promise(resolve => native.close(resolve));
   });
-  const request = (route, body, headers = { 'x-t3-setup-key': 'fixture' }) => fetch(`http://127.0.0.1:${port}${route}`, {
+  const { base, env } = await startSetup(t, root, { env: {
+    T3CODE_PORT: String(native.address().port), T3_INFRA_LAUNCHER: launcher,
+    T3_STEP_DOWN_LIB: fileURLToPath(new URL('../docker/lib', import.meta.url)),
+  } });
+  const request = (route, body, headers = { 'x-t3-setup-key': 'fixture' }) => fetch(`${base}${route}`, {
     method: body === undefined ? 'GET' : 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
   });
-  for (let i = 0; i < 200; i++) {
-    if (child.exitCode !== null) throw new Error(logs);
-    try { await request('/hello'); break; } catch { await pause(20); }
-  }
+
   const first = await (await request('/status')).json();
   assert.equal(first.connect.preferences.publishAgentActivity, false);
   assert.equal((await request('/connect/preferences', { publishAgentActivity: true }, {})).status, 401);

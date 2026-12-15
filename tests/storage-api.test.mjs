@@ -5,11 +5,7 @@ import test from "node:test";
 import path from "node:path";
 import os from "node:os";
 import { promises as fs } from "node:fs";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-
+import { startSetup } from "./lib/setup-server.mjs";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test("storage API authenticates, validates, acknowledges durable jobs, and preserves user data", { timeout: 15000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-storage-api-"));
@@ -18,8 +14,6 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
   for (const file of [...protectedFiles, path.join(go, "aa/archive")]) {
     await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, "keep or cache");
   }
-  const reservation = createServer(); reservation.listen(0, "127.0.0.1"); await once(reservation, "listening");
-  const port = reservation.address().port; await new Promise((resolve) => reservation.close(resolve));
   const module = path.join(root, "harness.mjs");
   await fs.writeFile(module, `
     export * from ${JSON.stringify(new URL("../docker/harness/index.mjs", import.meta.url).href)};
@@ -37,27 +31,10 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
       },
     });
   `);
-  let child, logs = "";
-  const start = async () => {
-    child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], { env: {
-      ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), T3_WORKSPACE: workspace,
-      MISE_DATA_DIR: path.join(home, ".local/share/mise"), MISE_STATE_DIR: path.join(home, ".local/state/mise"),
-      MISE_CONFIG_DIR: path.join(home, ".config/mise"), T3_HARNESS_MODULE: module, T3_SETUP_PORT: String(port),
-      T3_SETUP_KEY: "fixture-key", T3_SETUP_KEY_SOURCE: "env", T3_INFRA_LAUNCHER: "/bin/false", T3CODE_PORT: "1",
-      T3_STORAGE_SCAN_INTERVAL_MINUTES: "0",
-    }, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout.on("data", (chunk) => { logs += chunk; }); child.stderr.on("data", (chunk) => { logs += chunk; });
-    for (let i = 0; i < 100; i++) {
-      if (child.exitCode !== null) throw new Error(logs);
-      try { if ((await fetch(`http://127.0.0.1:${port}/hello`)).ok) return; } catch { /* starting */ }
-      await pause(20);
-    }
-    throw new Error(`Server did not start: ${logs}`);
-  };
-  const stop = async () => { if (child && child.exitCode === null) { const ended = once(child, "exit"); child.kill(); await ended; } };
-  t.after(async () => { await stop(); await fs.rm(root, { recursive: true, force: true }); });
-  await start();
-  const request = (route, body, headers = {}) => fetch(`http://127.0.0.1:${port}${route}`, { method: body === undefined ? "GET" : "POST",
+  const { base, restart } = await startSetup(t, root, { key: "fixture-key", env: {
+    T3_WORKSPACE: workspace, T3_HARNESS_MODULE: module, T3_STORAGE_SCAN_INTERVAL_MINUTES: "0",
+  } });
+  const request = (route, body, headers = {}) => fetch(`${base}${route}`, { method: body === undefined ? "GET" : "POST",
     headers: { "x-t3-setup-key": "fixture-key", "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const initial = await (await request("/storage")).json();
   assert.equal(initial.backgroundScansEnabled, false);
@@ -66,7 +43,7 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
   assert.ok(initial.disk.totalBytes > 0, "the filesystem meter still reports live capacity");
   assert.equal((await request("/files/places")).status, 200);
   assert.deepEqual((await (await request("/files/jobs")).json()).jobs, [], "browsing Files does not start a folder scan");
-  assert.equal((await fetch(`http://127.0.0.1:${port}/storage`)).status, 401);
+  assert.equal((await fetch(`${base}/storage`)).status, 401);
   assert.equal((await request("/storage/clean", { ids: ["go"] }, { "sec-fetch-site": "cross-site" })).status, 403);
   for (const [route, body] of [["/storage/clean", { ids: ["go"], path: workspace }], ["/storage/clean", { ids: ["../../source"] }], ["/storage/clean", []], ["/storage/policy", { automatic: "true" }], ["/storage/policy", { ignored: true }], ["/storage/versions/prune", {}]]) assert.equal((await request(route, body)).status, 400);
   assert.equal((await request("/storage/versions/prune", { token: "a".repeat(64) })).status, 409);
@@ -132,7 +109,7 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
   assert.equal((await request('/storage/policy', { policy: revised, revision: preferences.policyRevision })).status, 200);
   const stale = await request('/storage/policy', { policy: preferences.policy, revision: preferences.policyRevision });
   assert.equal(stale.status, 409); assert.equal((await stale.json()).code, 'stale-policy');
-  await stop(); await start();
+  await restart();
   status = await (await request("/storage")).json();
   assert.equal(status.policy.automatic, true); assert.equal(status.policy.retainManagedVersions, false);
   assert.equal(status.policy.goBudgetBytes, 750000000); assert.equal(status.operation.id, job.operation.id);

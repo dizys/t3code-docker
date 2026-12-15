@@ -55,7 +55,7 @@ ok()   { printf '  \033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); }
 no()   { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail+1)); }
 check() {
   local check_started=$SECONDS
-  if eval "$2" >/dev/null 2>&1; then
+  if [ "$#" -eq 2 ] && eval "$2" >/dev/null 2>&1; then
     ok "$1 ($((SECONDS - check_started))s)"
   else
     no "$1 ($((SECONDS - check_started))s)"
@@ -969,8 +969,8 @@ lifecycle_post() {
 }
 operation_result() {
   local state=""
-  for _ in $(seq 1 150); do
-    state="$(status_json | jq -r ".operations[\"harness:$1\"].state // \"\"")"
+  for _ in $(seq 1 "${2:-150}"); do
+    state="$(status_json | jq -r ".operations[\"$1\"].state // \"\"")"
     case "$state" in running|queued|"") sleep 2 ;; *) break ;; esac
   done
   [ "$state" = ok ]
@@ -1016,7 +1016,7 @@ optional_agents_install() {
     status_json | jq -e ".harnesses[] | select(.id == \"$id\") | .installed == false" >/dev/null || return 1
     code="$(lifecycle_post install "$id")"
     case "$code" in 200|202) ;; *) return 1 ;; esac
-    operation_result "$id" || return 1
+    operation_result "harness:$id" || return 1
   done
 }
 check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" optional_agents_install
@@ -1392,6 +1392,15 @@ signin_id() {
   auth_post "{\"agent\":\"$1\"}" /auth/signin | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'
 }
 
+wait_session() {
+  local id=$1 filter=$2 deadline=$((SECONDS + $3))
+  while :; do
+    if session_state "$id" | jq -es "length == 1 and (.[0] | ($filter))" >/dev/null; then return 0; fi
+    (( SECONDS < deadline )) || return 1
+    sleep 1
+  done
+}
+
 # Claude renders its URL as an OSC-8 hyperlink wrapped over several lines;
 # scraping the visible text yields a truncated URL, which would send you to a
 # sign-in page that cannot complete. What "complete" means changed in
@@ -1448,14 +1457,9 @@ claude_code_reaches_the_prompt() {
   local id state
   id="$(signin_id claude)"
   [ -n "$id" ] || return 1
-  sleep 14
+  wait_session "$id" '.state == "awaiting-code"' 30 || return 1
   auth_post "{\"id\":\"$id\",\"code\":\"bogusCode123#bogusState456\"}" /auth/code >/dev/null
-  state=submitted
-  for _ in $(seq 1 20); do
-    state="$(session_state "$id" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-    [ "$state" != "submitted" ] && break
-    sleep 2
-  done
+  wait_session "$id" '.state == "failed"' 40 || return 1
   # And the verdict has to stick. The child is killed once its output says the
   # code was rejected, and `script` reports that kill as a clean exit, which
   # flipped the session to "done" a moment later. Re-read after it settles.
@@ -1470,18 +1474,13 @@ check "a pasted code reaches the Claude prompt" claude_code_reaches_the_prompt
 # Codex is the one whose state can be flipped from outside mid-flow, so use it
 # - signed out first, since only a transition counts.
 signin_finishes_on_transition() {
-  local id state
+  local id
   docker exec -u t3 "$NAME" sh -c 'rm -f ~/.codex/auth.json'
   id="$(signin_id codex)"
   [ -n "$id" ] || return 1
-  sleep 12
+  wait_session "$id" '.state == "awaiting-browser"' 30 || return 1
   auth_post '{"agent":"codex","key":"sk-smoke-transition"}' /auth/apikey | grep -q '"ok":true' || return 1
-  for _ in $(seq 1 10); do
-    state="$(session_state "$id" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-    [ "$state" = "done" ] && return 0
-    sleep 3
-  done
-  return 1
+  wait_session "$id" '.state == "done"' 30
 }
 check "a sign-in finishes when the agent becomes signed in" signin_finishes_on_transition
 
@@ -1493,40 +1492,25 @@ codex_device_not_localhost() {
   docker exec -u t3 "$NAME" sh -c 'rm -f ~/.codex/auth.json'
   id="$(signin_id codex)"
   [ -n "$id" ] || return 1
-  sleep 13
-  session="$(session_state "$id")"
-  printf '%s' "$session" | grep -q 'auth.openai.com/codex/device' &&
-  ! printf '%s' "$session" | grep -q localhost
+  wait_session "$id" '(.url // "") | contains("auth.openai.com/codex/device")' 30 || return 1
+  session="$(session_state "$id")" || return 1
+  [[ "$session" == *auth.openai.com/codex/device* && "$session" != *localhost* ]]
 }
 check "Codex signs in by device code, not a localhost callback" codex_device_not_localhost
 
-grok_device_code() {
+device_code() {
   local id valid=0
-  id="$(signin_id grok)"
+  id="$(signin_id "$1")"
   [ -n "$id" ] || return 1
-  sleep 12
-  if session_state "$id" | grep -q 'accounts.x.ai'; then valid=1; fi
-  # The device flow stays alive until browser approval. Cancel our own flow
-  # even if URL capture failed, so the later uninstall is safe to proceed.
+  if wait_session "$id" "$2" 30; then valid=1; fi
   auth_post "{\"id\":\"$id\"}" /auth/cancel | jq -e '.ok == true' >/dev/null || return 1
   [ "$valid" = 1 ]
 }
-check "Grok sign-in captures a device URL, then cancels" grok_device_code
-
+grok_device_code() { device_code grok '(.url // "") | contains("accounts.x.ai")'; }
 muse_device_code() {
-  local id valid=0
-  id="$(signin_id muse)"
-  [ -n "$id" ] || return 1
-  for _ in $(seq 1 10); do
-    if session_state "$id" | jq -e '.needsCode == false and (.url | startswith("https://auth.meta.com/")) and (.code | test("^[A-Z0-9]{4}-[A-Z0-9]{4}$"))' >/dev/null; then
-      valid=1
-      break
-    fi
-    sleep 1
-  done
-  auth_post "{\"id\":\"$id\"}" /auth/cancel >/dev/null
-  [ "$valid" = 1 ]
+  device_code muse '.needsCode == false and ((.url // "") | startswith("https://auth.meta.com/")) and ((.code // "") | test("^[A-Z0-9]{4}-[A-Z0-9]{4}$"))'
 }
+check "Grok sign-in captures a device URL, then cancels" grok_device_code
 check "Muse sign-in captures a Meta device URL and code, then cancels" muse_device_code
 
 # OpenCode takes a key per provider and there are over two hundred of them, so
@@ -1553,7 +1537,7 @@ grok_binary_path() {
 uninstall_retracts_t3_wiring() {
   local code
   code="$(lifecycle_post uninstall grok)"
-  { [ "$code" = 200 ] || { [ "$code" = 202 ] && operation_result grok; }; } || return 1
+  { [ "$code" = 200 ] || { [ "$code" = 202 ] && operation_result harness:grok; }; } || return 1
   [ -z "$(grok_binary_path)" ] &&
   ! docker exec -u t3 "$NAME" test -e /home/t3/.local/share/t3-harness/launchers/grok/grok &&
   status_json | jq -e '.harnesses[] | select(.id == "grok") | .installed == false' >/dev/null
@@ -1564,7 +1548,7 @@ install_answers_then_finishes() {
   local code
   code="$(lifecycle_post install grok)"
   [ "$code" = 202 ] || return 1
-  operation_result grok &&
+  operation_result harness:grok &&
   status_json | jq -e '.harnesses[] | select(.id == "grok") | .runnable' >/dev/null &&
   [ "$(grok_binary_path)" = /home/t3/.local/share/t3-harness/launchers/grok/grok ] &&
   docker exec -u t3 "$NAME" grep -q '^exec .*/home/t3/.local/share/mise/installs/grok/' /home/t3/.local/share/t3-harness/launchers/grok/grok
@@ -1579,14 +1563,6 @@ package_post() {
   docker exec "$NAME" sh -c "curl -sS -o /tmp/package.json -w '%{http_code}' -b /tmp/jar \
     -H 'content-type: application/json' -d '{\"id\":\"$2\"}' http://127.0.0.1:3774/packages/$1"
 }
-package_settled() {
-  local state=""
-  for _ in $(seq 1 90); do
-    state="$(status_json | jq -r ".operations[\"package:$1\"].state // \"\"")"
-    case "$state" in running|queued|"") sleep 2 ;; *) break ;; esac
-  done
-  [ "$state" = ok ]
-}
 registry_is_served() {
   local registry
   registry="$(docker exec "$NAME" curl -sS -b /tmp/jar http://127.0.0.1:3774/packages/registry)" || return 1
@@ -1595,7 +1571,7 @@ registry_is_served() {
 check "the console serves mise's registry" registry_is_served
 added_tool_installs() {
   [ "$(package_post install shfmt)" = 202 ] || return 1
-  package_settled shfmt || return 1
+  operation_result package:shfmt 90 || return 1
   status_json | jq -e '.packages[] | select(.id == "shfmt" and .installed and (.version | test("^[0-9]+[.]")))' >/dev/null || return 1
   docker exec -u t3 "$NAME" grep -Eq '^shfmt = "[0-9]+[.][0-9.]+"' /home/t3/.config/mise/config.toml || return 1
   docker exec -u t3 "$NAME" bash -lc 'cd /tmp && shfmt --version' >/dev/null 2>&1
@@ -1617,15 +1593,11 @@ glab_refused_as_added_tool() {
 }
 check "glab is refused as an added tool" glab_refused_as_added_tool
 glab_installs() {
-  local code state=""
+  local code
   code="$(docker exec "$NAME" sh -c "curl -sS -o /dev/null -w '%{http_code}' -b /tmp/jar \
     -H 'content-type: application/json' -d '{\"id\":\"glab\"}' http://127.0.0.1:3774/toolchains/install")"
   [ "$code" = 202 ] || return 1
-  for _ in $(seq 1 90); do
-    state="$(status_json | jq -r '.operations["toolchain:glab"].state // ""')"
-    case "$state" in running|queued|"") sleep 2 ;; *) break ;; esac
-  done
-  [ "$state" = ok ] || return 1
+  operation_result toolchain:glab 90 || return 1
   docker exec -u t3 "$NAME" bash -lc 'cd /tmp && glab --version' >/dev/null 2>&1
 }
 check "glab installs from the page and runs in a login shell" glab_installs
@@ -1636,7 +1608,7 @@ added_tool_refused_under_an_agents_name() {
 check "an agent's name is refused as an added tool" added_tool_refused_under_an_agents_name
 added_tool_uninstalls() {
   case "$(package_post uninstall shfmt)" in 200|202) ;; *) return 1 ;; esac
-  package_settled shfmt || return 1
+  operation_result package:shfmt 90 || return 1
   ! status_json | jq -e '.packages[] | select(.id == "shfmt")' >/dev/null || return 1
   ! docker exec -u t3 "$NAME" grep -q '^shfmt' /home/t3/.config/mise/config.toml
 }

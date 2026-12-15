@@ -1,49 +1,19 @@
 // Check the actual authenticated HTTP boundary in a disposable agent home.
+import { startSetup } from "./lib/setup-server.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
 import os from "node:os";
 import * as fs from "node:fs/promises";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
 
 test("global instruction API discovers existing files and changes them only on explicit provider saves", { timeout: 15000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-context-api-"));
   const home = path.join(root, "home"), codex = path.join(home, ".codex"), config = path.join(home, ".config");
   await fs.mkdir(codex, { recursive: true });
   await fs.writeFile(path.join(codex, "AGENTS.md"), "# User-owned Codex instructions");
-  const reservation = createServer().listen(0, "127.0.0.1");
-  await once(reservation, "listening");
-  const port = reservation.address().port;
-  await new Promise((resolve) => reservation.close(resolve));
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], { env: {
-    ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"), T3_WORKSPACE: path.join(root, "workspace"),
-    CODEX_HOME: codex, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), XDG_CONFIG_HOME: config, OPENCODE_CONFIG_DIR: path.join(config, "opencode"),
-    MISE_DATA_DIR: path.join(home, ".local/share/mise"), MISE_STATE_DIR: path.join(home, ".local/state/mise"),
-    MISE_CONFIG_DIR: path.join(config, "mise"), T3_SETUP_PORT: String(port), T3_SETUP_KEY: "fixture-key",
-    T3_SETUP_KEY_SOURCE: "env", T3_INFRA_LAUNCHER: "/bin/false", T3CODE_PORT: "1",
-  }, stdio: ["ignore", "pipe", "pipe"] });
-  const closed = once(child, "close");
-  let logs = "";
-  child.stdout.on("data", (chunk) => { logs += chunk; });
-  child.stderr.on("data", (chunk) => { logs += chunk; });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
-    // Native status probes can finish filesystem work during shutdown. Drain
-    // their stdio and allow bounded cleanup retries, as other API fixtures do.
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
-  const base = `http://127.0.0.1:${port}`;
-  let ready = false;
-  for (let i = 0; i < 150; i++) {
-    if (child.exitCode !== null) throw new Error(logs);
-    try { if ((await fetch(base + "/hello")).ok) { ready = true; break; } } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(ready, logs);
+  const { base } = await startSetup(t, root, { key: "fixture-key", env: {
+    T3_WORKSPACE: path.join(root, "workspace"), OPENCODE_CONFIG_DIR: path.join(config, "opencode"),
+  } });
   const api = (body, headers = {}) => fetch(base + "/context/agents-md", { method: body === undefined ? "GET" : "POST",
     headers: { "x-t3-setup-key": "fixture-key", "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body) });

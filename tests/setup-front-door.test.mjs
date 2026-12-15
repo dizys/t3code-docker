@@ -2,15 +2,12 @@
 // lockout, forwarded-header trust, /pair validation).
 //
 //   node --test tests/setup-front-door.test.mjs
+import { startSetup } from "./lib/setup-server.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { fileURLToPath } from "node:url";
 
 import { createKeyThrottle } from "../docker/setup/key-throttle.mjs";
 import { clientAddress, peerIsLoopback, trustsProxyHeaders } from "../docker/setup/client-address.mjs";
@@ -142,47 +139,12 @@ test("an explicitly configured direct Setup proxy preserves scheme, prefix and v
 
 // ------------------------------------------------------- live server --
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const launch = async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-front-door-"));
-  const socket = createServer().listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const port = socket.address().port;
-  await new Promise((resolve) => socket.close(resolve));
-  const home = path.join(root, "home");
-  await fs.mkdir(home);
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], {
-    env: {
-      ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"),
-      CLAUDE_CONFIG_DIR: path.join(home, ".claude"), T3_WORKSPACE: root,
-      MISE_DATA_DIR: path.join(root, "mise-data"), MISE_STATE_DIR: path.join(root, "mise-state"),
-      MISE_CONFIG_DIR: path.join(root, "mise-config"),
-      T3_HARNESS_MODULE: fileURLToPath(new URL("../docker/harness/index.mjs", import.meta.url)),
-      T3_SETUP_KEY: "front-door-fixture-key", T3_SETUP_KEY_SOURCE: "env",
-      T3_SETUP_PORT: String(port), T3CODE_PORT: "1", T3_INFRA_LAUNCHER: "/bin/false",
-      // Exercise validation and startup acceptance without ever publishing
-      // a real host port, even when cloudflared is installed on the machine.
-      T3CODE_CLOUDFLARED_PATH: "/bin/false", T3_TRUST_PROXY_HEADERS: "0",
-      T3_RUN_DIR: path.join(root, "run"),
-      T3_RUNTIME_MODULE: fileURLToPath(new URL("../docker/runtime/manager.mjs", import.meta.url)),
-    },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let logs = "";
-  const closed = once(child, "close");
-  child.stdout.on("data", (x) => { logs += x; });
-  child.stderr.on("data", (x) => { logs += x; });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 200; i++) {
-    if (child.exitCode !== null) throw new Error(logs);
-    try { await fetch(`${base}/hello`); break; } catch { await pause(20); }
-  }
+  const { base } = await startSetup(t, root, { key: "front-door-fixture-key", env: {
+    T3CODE_CLOUDFLARED_PATH: "/bin/false", T3_TRUST_PROXY_HEADERS: "0", T3_RUN_DIR: path.join(root, "run"),
+  } });
   return base;
 };
 

@@ -5,16 +5,10 @@ import test from "node:test";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { fileURLToPath } from "node:url";
-
+import { startSetup } from "./lib/setup-server.mjs";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test("version routes refresh reopened pickers and detach reads after a manual check", { timeout: 15000 }, async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-update-versions-"));
-  const home = path.join(root, "home");
-  await fs.mkdir(home);
   const harness = path.join(root, "harness.mjs");
   await fs.writeFile(harness, `
     export * from ${JSON.stringify(new URL("../docker/harness/index.mjs", import.meta.url).href)};
@@ -37,33 +31,7 @@ test("version routes refresh reopened pickers and detach reads after a manual ch
       packages: { versions }, paths: { stateDir: root },
     });
   `);
-  const reservation = createServer().listen(0, "127.0.0.1");
-  await once(reservation, "listening");
-  const port = reservation.address().port;
-  await new Promise((resolve) => reservation.close(resolve));
-  let logs = "";
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], {
-    env: { ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), T3_WORKSPACE: root,
-      T3_SETUP_PORT: String(port), T3CODE_PORT: "1", T3_SETUP_KEY: "fixture", T3_SETUP_KEY_SOURCE: "env",
-      T3_HARNESS_MODULE: harness, T3_INFRA_LAUNCHER: "/bin/false" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const closed = once(child, "close");
-  child.stdout.on("data", (chunk) => { logs += chunk; });
-  child.stderr.on("data", (chunk) => { logs += chunk; });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await closed;
-    // Drain child stdio before teardown; bounded retries handle pending
-    // filesystem work completing as the setup process shuts down.
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    if (child.exitCode !== null) throw new Error(logs);
-    try { if ((await fetch(base + "/health")).ok) break; } catch { /* starting */ }
-    await pause(20);
-  }
+  const { base, logs } = await startSetup(t, root, { env: { T3_HARNESS_MODULE: harness } });
   const request = (route, body) => fetch(base + route, {
     method: body === undefined ? "GET" : "POST",
     headers: { "x-t3-setup-key": "fixture", "content-type": "application/json" },
@@ -71,7 +39,7 @@ test("version routes refresh reopened pickers and detach reads after a manual ch
   });
   const read = async (id, target = "harnesses") => {
     const response = await request(`/${target}/versions?id=${id}`);
-    assert.equal(response.status, 200, logs);
+    assert.equal(response.status, 200, logs());
     return response.json();
   };
   assert.equal((await fetch(base + "/harnesses/versions?id=claude")).status, 401);

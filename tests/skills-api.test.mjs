@@ -1,13 +1,10 @@
 // The setup HTTP boundary, including reverse-proxy prefixes and arbitrary-path rejection.
+import { startSetup } from "./lib/setup-server.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
 import os from "node:os";
 import * as fs from "node:fs/promises";
-import { spawn } from "node:child_process";
-import { createServer } from "node:net";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
 
 test("skill endpoints require authentication and only read discovered installations", { timeout: 30000 }, async (t) => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skills-api-"));
@@ -61,27 +58,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
 });`); await fs.chmod(claudeExecutable, 0o700);
   const harnessModule = path.join(home, "harness.mjs");
   await fs.writeFile(harnessModule, `export const createHarnessManager = () => ({status:async()=>({harnesses:[{id:'codex',runnable:true,installed:true,executable:${JSON.stringify(executable)}},{id:'claude',runnable:true,installed:true,executable:${JSON.stringify(claudeExecutable)}}],degraded:[]})});`);
-  const reservation = createServer().listen(0, "127.0.0.1"); await once(reservation, "listening");
-  const port = reservation.address().port; await new Promise((resolve) => reservation.close(resolve));
-  const child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], { env: {
-    ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"), T3_WORKSPACE: path.join(home, "workspace"),
-    CODEX_HOME: path.join(home, ".codex"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), XDG_CONFIG_HOME: path.join(home, ".config"),
-    MISE_DATA_DIR: path.join(home, ".local/share/mise"), MISE_STATE_DIR: path.join(home, ".local/state/mise"), MISE_CONFIG_DIR: path.join(home, ".config/mise"),
-    T3_HARNESS_MODULE: harnessModule, T3_SETUP_PORT: String(port), T3_SETUP_KEY: "skills-fixture-key", T3_SETUP_KEY_SOURCE: "env", T3_INFRA_LAUNCHER: "/bin/false", T3CODE_PORT: "1",
-  }, stdio: ["ignore", "pipe", "pipe"] });
-  let logs = ""; child.stdout.on("data", (data) => { logs += data; }); child.stderr.on("data", (data) => { logs += data; });
-  t.after(async () => {
-    if (child.exitCode === null) { const exit = once(child, "exit"); child.kill(); await exit; }
-    await fs.rm(home, { recursive: true, force: true });
+  const { base } = await startSetup(t, home, {
+    home, key: "skills-fixture-key", prefix: "/__setup",
+    env: { T3_HARNESS_MODULE: harnessModule, T3_WORKSPACE: path.join(home, "workspace") },
   });
-  const origin = `http://127.0.0.1:${port}`, base = origin + "/__setup";
-  let ready = false;
-  for (let i = 0; i < 200; i++) {
-    if (child.exitCode !== null) throw new Error(logs);
-    try { if ((await fetch(base + "/hello")).ok) { ready = true; break; } } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(ready, logs);
+  const { origin } = new URL(base);
   const get = (route) => fetch(base + route, { headers: { "x-t3-setup-key": "skills-fixture-key" } });
   const post = (route, body, headers = {}) => fetch(base + route, { method: "POST", headers: { "x-t3-setup-key": "skills-fixture-key", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   assert.equal((await fetch(base + "/context/skills?provider=claude")).status, 401);

@@ -1,4 +1,5 @@
 // Only for the disposable real-image tailnet in test-services-tailscale-e2e.sh.
+import { connected as waitConnected, peerTCP, until } from './tailnet-readiness.mjs';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
@@ -14,9 +15,7 @@ import { serviceRequest } from '/opt/t3-services/client.mjs';
 import { containerBoot } from '/opt/t3-services/paths.mjs';
 
 const phase = process.argv[2], exec = promisify(execFile), receipt = '/home/t3/.t3/tailscale-fixture-receipt.json', boot = containerBoot();
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const call = (domain, action, input = {}) => serviceRequest(domain, action, input);
-const until = async (label, fn, timeout = 90000) => { const end = Date.now() + timeout; while (Date.now() < end) { try { const value = await fn(); if (value) return value; } catch {} await pause(200); } throw new Error('Timed out: ' + label); };
 const snapshot = () => call('system', 'snapshot');
 const tail = async () => (await snapshot()).services.find(item => item.id === 'tailscale');
 const apply = async (domain, input) => {
@@ -27,16 +26,7 @@ const apply = async (domain, input) => {
 };
 const edit = async action => { const current = await tail(); return apply('system', { action, id: 'tailscale', expectedRevision: current.revision }); };
 const cli = async args => exec((await tail()).artifact.path + '/tailscale', ['--socket=/run/t3code-services/tailscale.sock', ...args], { timeout: 60000, maxBuffer: 65536 });
-// Snapshots contain the last completed observation. DNS cleanup can finish
-// while a snapshot still describes the run that just crashed.
-const connected = (afterRun = null) => until('full networking and MagicDNS', async () => {
-  const value = await tail(), observed = value?.observation;
-  return observed?.networking?.state === 'ready' && observed.networking.dns === 'ready'
-    && observed.process?.up === true && ['ready', 'running'].includes(observed.state)
-    && typeof observed.run?.runId === 'string' && observed.run.runId !== afterRun
-    && observed.run.boot === boot && observed.run.revision === value.revision
-    && (!afterRun || observed.exit?.runId === afterRun) && value;
-});
+const connected = afterRun => waitConnected(tail, boot, afterRun);
 const publicIdentity = async () => { const value = JSON.parse((await cli(['status', '--json'])).stdout); assert.equal(typeof value.Self.PublicKey, 'string'); assert.ok(value.Self.PublicKey.startsWith('nodekey:')); return { key: value.Self.PublicKey, dnsName: value.Self.DNSName, ips: value.TailscaleIPs }; };
 const baselineDNS = () => {
   const db = new DatabaseSync('/var/lib/t3code/services/state.sqlite', { readOnly: true });
@@ -71,8 +61,7 @@ const exercise = async () => {
     assert.equal((await lookup(name.split('.')[0], { family: 4 })).address, address);
     return true;
   });
-  await until('tailnet peer TCP connectivity', async () => await tcp(name, 9088) === 'tcp-roundtrip');
-  assert.equal(await tcp(address, 9088), 'tcp-roundtrip');
+  await peerTCP(tcp, name, address);
   assert.equal(await udp(name), 'udp-roundtrip'); assert.equal(await udp(address), 'udp-roundtrip');
   assert.equal(await httpGet('http://' + name + ':8088'), 'tailnet-http');
   assert.equal(await httpGet('https://' + name + ':8089', { ca: await fs.readFile('/tmp/tailscale-fixture-peer.crt') }), 'tailnet-https');
@@ -108,9 +97,9 @@ if (phase === 'install-peer' || phase === 'install-client') {
   await new Promise(() => {});
 } else if (phase === 'wait-peer') {
   await until('peer applications', async () => { await fs.access('/tmp/tailscale-fixture-peer.json'); return true; });
-} else if (phase === 'capture') {
-  const resource = await connected(), identity = await publicIdentity(), previous = await fs.readFile(receipt, 'utf8').then(JSON.parse).catch(() => null);
-  if (previous) assert.equal(identity.key, previous.identity.key, 'restart and recreation retain the same Tailscale device identity');
+} else if (phase === 'capture' || phase === 'recover') {
+  const resource = await connected(), identity = await publicIdentity(), previous = phase === 'recover' ? JSON.parse(await fs.readFile(receipt, 'utf8')) : null;
+  if (phase === 'recover') assert.equal(identity.key, previous.identity.key, 'restart and recreation retain the same Tailscale device identity');
   const originalDNS = baselineDNS(); assert.ok(originalDNS); assert.doesNotMatch(originalDNS, /Managed by t3code/);
   await fs.writeFile(receipt, JSON.stringify({ identity, originalDNS, runId: resource.observation.run.runId, custom: previous?.custom, connection: previous?.connection }), { mode: 0o600 });
   await fs.writeFile('/tmp/tailscale-fixture-client.json', JSON.stringify(identity), { mode: 0o644 });

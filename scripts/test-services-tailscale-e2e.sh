@@ -82,44 +82,50 @@ start() {
     -e T3_TAILSCALE_NETWORKING=1 -e T3_PREINSTALL=none -e T3_SETUP_KEY=tailscale-fixture-only \
     -v "${NAME}-${role}-home:/home/t3" -v "${NAME}-${role}-system:/var/lib/t3code/services" "$IMAGE" >/dev/null
   docker cp "$SCRIPT_DIR/services-tailscale-smoke.mjs" "${NAME}-${role}:/tmp/services-tailscale-smoke.mjs"
+  docker cp "$SCRIPT_DIR/tailnet-readiness.mjs" "${NAME}-${role}:/tmp/tailnet-readiness.mjs"
+  if [ "$role" = client ]; then
+    docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
+    docker cp "$SCRATCH/peer.crt" "${NAME}-client:/tmp/tailscale-fixture-peer.crt"
+  fi
+}
+enroll() {
+  local role="$1"
+  start "$role"
   docker cp "$SCRATCH/authkey" "${NAME}-${role}:/run/tailscale-fixture-authkey"
 }
+client() { docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs "$@"; }
 run() { local role="$1"; shift; docker exec -u 0 "${NAME}-${role}" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs "$@"; }
-start peer
+enroll peer
 run peer install-peer
 docker exec -d -u 0 "${NAME}-peer" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs peer
 run peer wait-peer
 docker cp "${NAME}-peer:/tmp/tailscale-fixture-peer.json" "$SCRATCH/peer.json"
 docker cp "${NAME}-peer:/tmp/tailscale-fixture-peer.crt" "$SCRATCH/peer.crt"
-start client
-docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
-docker cp "$SCRATCH/peer.crt" "${NAME}-client:/tmp/tailscale-fixture-peer.crt"
+enroll client
 run client install-client
 run client connect
 run client capture
 docker cp "${NAME}-client:/tmp/tailscale-fixture-client.json" "$SCRATCH/client.json"
 docker cp "$SCRATCH/client.json" "${NAME}-peer:/tmp/tailscale-fixture-client.json"
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
+client exercise
 run client publish
 run peer incoming
 run client stop
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs ordinary
+client ordinary
 docker restart "${NAME}-client" >/dev/null
-run client capture
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
+run client recover
+client exercise
 run peer incoming
 run client crash
-run client capture
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
+run client recover
+client exercise
 docker rm -f "${NAME}-client" >/dev/null
 start client
-docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
-docker cp "$SCRATCH/peer.crt" "${NAME}-client:/tmp/tailscale-fixture-peer.crt"
-run client capture
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
+run client recover
+client exercise
 run peer incoming
 run client disable
 docker restart "${NAME}-client" >/dev/null
 run client disabled
-docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs ordinary
+client ordinary
 printf '%s\n' 'Tailscale full-networking acceptance passed: real peers, TCP/UDP/HTTP/HTTPS, MagicDNS, Docker/public DNS, explicit inbound Serve, crash/restart/recreation, persistent identity, disable cleanup.'

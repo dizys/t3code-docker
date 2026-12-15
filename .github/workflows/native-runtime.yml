@@ -96,7 +96,9 @@ jobs:
           build-args: |
             T3_VERSION=${{ matrix.version }}
             T3_BUILD_NODE_IMAGE=${{ matrix.buildNodeImage }}
-          cache-from: type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
+          cache-from: |
+            type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
+            type=gha,scope=core-${{ matrix.arch }}
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=native-{0}-{1}', matrix.version, matrix.arch) || '' }}
       - name: Verify native projects, crash recovery and successful upgrade
         # PR nightlies run the same probes alongside image staging in build.yml.

@@ -21,7 +21,10 @@ ARG T3_BUILD_NODE_IMAGE=node:26.13.1-trixie-slim
 
 FROM ${T3_BUILD_NODE_IMAGE} AS t3-build-node
 
-FROM ${NODE_IMAGE} AS trust
+# ---------------------------------------------------------------------------
+# base - OS packages, trust anchors, the unprivileged user
+# ---------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS base
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -50,7 +53,6 @@ RUN set -eux; \
           /etc/apt/sources.list.d/debian.sources; \
     fi
 
-FROM trust AS base
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \
     apt-get install -y --no-install-recommends \
@@ -195,12 +197,7 @@ RUN set -eux; \
       /home/t3/.cache/mise; \
     chown -R t3:t3 /home/t3/.config /home/t3/.local /home/t3/.cache
 
-# Native compilation needs the proxy trust settings but no services, agents or mise.
-FROM trust AS t3-native-build
-RUN apt-get -o Acquire::Retries=8 update && \
-    apt-get install -y --no-install-recommends ca-certificates git curl xz-utils libatomic1 && \
-    update-ca-certificates && rm -rf /var/lib/apt/lists/*
-ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+FROM base AS t3-native-build
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node
 COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs
@@ -248,12 +245,7 @@ ENV T3_INFRA_PREFIX=/opt/t3 \
 # The native builder applies our source patch to the exact upstream release.
 # Compiler dependencies stay in that stage; only its runtime enters the image.
 COPY docker/runtime/ /opt/t3-runtime/
-COPY --from=t3-native-build /out/runtime/ /opt/t3/
-RUN set -eux; \
-    # Root-owned and not group/other writable: the t3 user runs the server and
-    # must never be able to modify it.
-    chown -R root:root "$T3_INFRA_PREFIX"; \
-    chmod -R go-w "$T3_INFRA_PREFIX"
+COPY --from=t3-native-build --chown=0:0 --chmod=go-w /out/runtime/ /opt/t3/
 
 # No baked harnesses and no Cursor installer. The harness installer (manager +
 # provider integration + t3-harness CLI) arrives with the COPYs below and

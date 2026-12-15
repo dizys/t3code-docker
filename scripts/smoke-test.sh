@@ -284,6 +284,13 @@ T3_BINARY="$(docker exec "$NAME" printenv T3_INFRA_BINARY 2>/dev/null || true)"
 [ -n "$T3_BINARY" ] || T3_BINARY="${T3_PREFIX}/t3"
 check "the immutable T3 platform binary is where the image says it is" \
   "docker exec $NAME test -x $T3_BINARY"
+runtime_is_immutable() {
+  local unsafe
+  unsafe="$(docker exec "$NAME" find "$T3_PREFIX" \
+    \( ! -uid 0 -o ! -gid 0 -o \( ! -type l -perm /022 \) \) -print -quit)" || return 1
+  [ -z "$unsafe" ]
+}
+check "the runtime is root-owned and only root can write it" runtime_is_immutable
 check "the T3 client shell is available for the setup bridge" \
   "docker exec $NAME test -f $T3_PREFIX/client/index.html"
 check "T3 is not installed in the mutable npm prefix" \

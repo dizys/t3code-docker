@@ -252,7 +252,7 @@ jobs:
           target: ${{ steps.layouts.outputs.target || env.VARIANT }}
           no-cache-filters: ${{ steps.layouts.outputs.target }}
           platforms: linux/${{ matrix.platform }}
-          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || 'type=docker' }}
+          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || 'type=docker,compression=uncompressed' }}
           tags: ${{ env.TEST_IMAGE }}
           build-args: |
             SUITE=${{ matrix.suite }}
@@ -384,8 +384,7 @@ jobs:
           platforms: linux/${{ matrix.platform }}
           # Tag pushes go to the registry by digest so the checks below pull the
           # exact artifact that would be released; everything else stays local.
-          load: ${{ github.ref_type != 'tag' }}
-          outputs: ${{ github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || '' }}
+          outputs: ${{ github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || github.event_name == 'pull_request' && 'type=docker,compression=uncompressed' || 'type=docker' }}
           tags: ${{ github.ref_type != 'tag' && format('t3code:{0}', matrix.target) || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           # The setup page shows this, so a pull can be confirmed at a glance.

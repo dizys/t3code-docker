@@ -717,6 +717,79 @@ if [ "${T3_NIGHTLY_STAGED:-false}" != true ]; then
     'docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1'
 fi
 
+# The image ships no agent CLI and no language runtime. The first start puts
+# them back: everything T3_PREINSTALL names (by default Claude Code, Codex,
+# OpenCode and the toolchains) installs in the background onto the volume. This
+# container runs the default, so what follows is what someone pulling `latest`
+# gets.
+printf '\nFirst-start setup (T3_PREINSTALL default)\n'
+status_json() { docker exec "$NAME" curl -sS --max-time 25 -b /tmp/jar http://127.0.0.1:3774/status; }
+# The page's lifecycle buttons, driven the way the page drives them. An install
+# answers as soon as it holds the lock (202) and finishes in the background, so
+# a slow download cannot outlive the request behind a tunnel; the page learns
+# the result from /status.
+lifecycle_post() {
+  docker exec "$NAME" sh -c "curl -sS -o /tmp/lifecycle.json -w '%{http_code}' -b /tmp/jar \
+    -H 'content-type: application/json' -d '{\"id\":\"$2\"}' http://127.0.0.1:3774/harnesses/$1"
+}
+operation_result() {
+  local state=""
+  for _ in $(seq 1 "${2:-150}"); do
+    state="$(status_json | jq -r ".operations[\"$1\"].state // \"\"")"
+    case "$state" in running|queued|"") sleep 2 ;; *) break ;; esac
+  done
+  [ "$state" = ok ]
+}
+
+setup_state=""
+for _ in $(seq 1 150); do
+  setup_state="$(status_json 2>/dev/null | jq -r '.setup.state // "none"' 2>/dev/null || true)"
+  [ "$setup_state" = finished ] && break
+  sleep 4
+done
+if [ "$setup_state" = finished ]; then
+  ok "first-start setup finished"
+else
+  no "first-start setup finished (state: ${setup_state:-unreadable})"
+  docker logs "$NAME" 2>&1 | grep preinstall | tail -20
+fi
+
+setup_installed_defaults() {
+  status_json | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["setup"]["items"]
+want = {"agent:" + i for i in ("claude", "codex", "opencode")} \
+     | {"toolchain:" + i for i in ("go", "rust", "bun", "deno", "uv")}
+planned = {i["kind"] + ":" + i["id"] for i in items}
+done = {i["kind"] + ":" + i["id"] for i in items if i["state"] == "done"}
+if want - done: print("not installed:", sorted(want - done))
+if planned - want: print("installed unasked:", sorted(planned - want))
+sys.exit(0 if want <= done and planned <= want else 1)'
+}
+if setup_installed_defaults; then
+  ok "the first start installs Claude Code, Codex, OpenCode and the toolchains, nothing else"
+else
+  no "the first start installs Claude Code, Codex, OpenCode and the toolchains, nothing else"
+  status_json | jq '{setup: {state: .setup.state, items: [.setup.items[] | {kind, id, state, error}]},
+    harnesses: [.harnesses[] | {id, installed, runnable, version, failure}]}' || true
+fi
+
+# Optional agents wait for someone to ask. Ask the way the Agents page does.
+optional_agents_install() {
+  local id code
+  local agents=(grok cursor muse pi)
+  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi] | all(.installed == false)' >/dev/null || return 1
+  for id in "${agents[@]}"; do
+    code="$(lifecycle_post install "$id")"
+    case "$code" in 200|202) ;; *) return 1 ;; esac
+  done
+  for id in "${agents[@]}"; do
+    operation_result "harness:$id" || return 1
+  done
+}
+optional_agents_install >>"$UI_AUDIT_LOG" 2>&1 &
+optional_pid=$!
+
 native_projects() {
   docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
 }
@@ -923,63 +996,6 @@ sys.exit(0 if img.get('version') and img.get('variant') == '$want' else 1)"
 }
 check "the image build is stamped and reported ($VARIANT)" version_is_stamped
 
-# The image ships no agent CLI and no language runtime. The first start puts
-# them back: everything T3_PREINSTALL names (by default Claude Code, Codex,
-# OpenCode and the toolchains) installs in the background onto the volume. This
-# container runs the default, so what follows is what someone pulling `latest`
-# gets.
-printf '\nFirst-start setup (T3_PREINSTALL default)\n'
-status_json() { docker exec "$NAME" curl -sS --max-time 25 -b /tmp/jar http://127.0.0.1:3774/status; }
-# The page's lifecycle buttons, driven the way the page drives them. An install
-# answers as soon as it holds the lock (202) and finishes in the background, so
-# a slow download cannot outlive the request behind a tunnel; the page learns
-# the result from /status.
-lifecycle_post() {
-  docker exec "$NAME" sh -c "curl -sS -o /tmp/lifecycle.json -w '%{http_code}' -b /tmp/jar \
-    -H 'content-type: application/json' -d '{\"id\":\"$2\"}' http://127.0.0.1:3774/harnesses/$1"
-}
-operation_result() {
-  local state=""
-  for _ in $(seq 1 "${2:-150}"); do
-    state="$(status_json | jq -r ".operations[\"$1\"].state // \"\"")"
-    case "$state" in running|queued|"") sleep 2 ;; *) break ;; esac
-  done
-  [ "$state" = ok ]
-}
-
-setup_state=""
-for _ in $(seq 1 150); do
-  setup_state="$(status_json 2>/dev/null | jq -r '.setup.state // "none"' 2>/dev/null || true)"
-  [ "$setup_state" = finished ] && break
-  sleep 4
-done
-if [ "$setup_state" = finished ]; then
-  ok "first-start setup finished"
-else
-  no "first-start setup finished (state: ${setup_state:-unreadable})"
-  docker logs "$NAME" 2>&1 | grep preinstall | tail -20
-fi
-
-setup_installed_defaults() {
-  status_json | python3 -c '
-import json, sys
-items = json.load(sys.stdin)["setup"]["items"]
-want = {"agent:" + i for i in ("claude", "codex", "opencode")} \
-     | {"toolchain:" + i for i in ("go", "rust", "bun", "deno", "uv")}
-planned = {i["kind"] + ":" + i["id"] for i in items}
-done = {i["kind"] + ":" + i["id"] for i in items if i["state"] == "done"}
-if want - done: print("not installed:", sorted(want - done))
-if planned - want: print("installed unasked:", sorted(planned - want))
-sys.exit(0 if want <= done and planned <= want else 1)'
-}
-if setup_installed_defaults; then
-  ok "the first start installs Claude Code, Codex, OpenCode and the toolchains, nothing else"
-else
-  no "the first start installs Claude Code, Codex, OpenCode and the toolchains, nothing else"
-  status_json | jq '{setup: {state: .setup.state, items: [.setup.items[] | {kind, id, state, error}]},
-    harnesses: [.harnesses[] | {id, installed, runnable, version, failure}]}' || true
-fi
-
 # This container exercises a separate first-start plan while the main one installs optional agents.
 env_token_reads_as_signed_in() {
   local name="${NAME}-env" snapshot deadline=$((SECONDS + 260))
@@ -1062,24 +1078,10 @@ stage_native_probes() {
 }
 
 check "native probes use the managed OpenCode configuration directory" stage_native_probes
-# OpenCode's repeated metadata reads can start before the optional installs and browser audits.
 native_agents opencode >>"$UI_AUDIT_LOG" 2>&1 &
 opencode_pid=$!
 
-# Optional agents wait for someone to ask. Ask the way the Agents page does.
-optional_agents_install() {
-  local id code
-  local agents=(grok cursor muse pi)
-  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi] | all(.installed == false)' >/dev/null || return 1
-  for id in "${agents[@]}"; do
-    code="$(lifecycle_post install "$id")"
-    case "$code" in 200|202) ;; *) return 1 ;; esac
-  done
-  for id in "${agents[@]}"; do
-    operation_result "harness:$id" || return 1
-  done
-}
-check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" optional_agents_install
+check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" "wait $optional_pid"
 
 agents_runnable() {
   status_json | jq -e '.harnesses | INDEX(.id) |

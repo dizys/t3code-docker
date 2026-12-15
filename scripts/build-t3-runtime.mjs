@@ -122,15 +122,19 @@ export async function buildRuntime(version, arch, destination, { run = execute, 
         return manifest;
       } catch (error) { if (!/HTTP 404/.test(error.message)) throw error; }
     }
-    console.error(`[t3-runtime] verifying upstream ${version} (${arch})`);
-    const release = await releaseForVersion(version, { arch, fetcher });
-    const unpacked = await unpackRelease(stage, release, { fetcher, run });
     const checkout = source ? path.resolve(source) : path.join(stage, "source");
-    if (!source) {
-      console.error("[t3-runtime] checking out the exact upstream source tag");
+    const checkoutTag = async () => {
+      if (source) return;
       await run("git", ["clone", "--filter=blob:none", "--depth", "1", "--sparse", "--branch", `v${version}`, "https://github.com/pingdotgg/t3code.git", checkout], options);
       await run("git", ["sparse-checkout", "set", "apps/server", "apps/web", "apps/desktop", "apps/mobile/modules", "apps/mobile/deps", "packages", "scripts", "patches", "oxlint-plugin-t3code", "infra", "assets", "third-party-licenses", "native/libghostty-vt"], { ...options, cwd: checkout });
-    }
+    };
+    console.error(`[t3-runtime] verifying upstream archive and source tag for ${version} (${arch})`);
+    const release = await releaseForVersion(version, { arch, fetcher });
+    // Both tasks write into stage. Wait for both before cleanup, even on failure.
+    const [archive, tagCheckout] = await Promise.allSettled([unpackRelease(stage, release, { fetcher, run }), checkoutTag()]);
+    if (archive.status === "rejected") throw archive.reason;
+    if (tagCheckout.status === "rejected") throw tagCheckout.reason;
+    const unpacked = archive.value;
     const command = (program, args, extra = {}) => run(program, args, { ...options, cwd: checkout, ...extra });
     const commit = (await command("git", ["rev-parse", "HEAD"])).stdout.trim();
     const tag = (await command("git", ["rev-parse", `v${version}^{commit}`])).stdout.trim();

@@ -68,8 +68,6 @@ retry() { local n=$1; shift; local i; for i in $(seq 1 "$n"); do
   if eval "$*" >/dev/null 2>&1; then return 0; fi; sleep 2; done; return 1; }
 
 STATE_MOUNT=""
-PAGE_HTML=""
-SETUP_COPY=""
 # Keep verbose check output for the failure summary, including live pin
 # lookups and the layout audits which otherwise have their output discarded.
 UI_AUDIT_LOG="${UI_AUDIT_LOG:-}"
@@ -81,8 +79,6 @@ cleanup() {
   docker rm -f "$NAME" "${NAME}-mount" "${NAME}-boot" "${NAME}-anon" "${NAME}-env" \
     "${NAME}-one" "${NAME}-badport" >/dev/null 2>&1 || true
   rm -f "${ONE_JAR:-}" 2>/dev/null || true
-  rm -f "$PAGE_HTML" 2>/dev/null || true
-  [ -n "$SETUP_COPY" ] && rm -rf "$SETUP_COPY" 2>/dev/null || true
   [ "${UI_AUDIT_LOG_CREATED:-0}" = 1 ] && rm -f "$UI_AUDIT_LOG" 2>/dev/null || true
   if [ -n "$STATE_MOUNT" ]; then
     sudo rm -rf "$STATE_MOUNT" 2>/dev/null || rm -rf "$STATE_MOUNT" 2>/dev/null || true
@@ -1073,10 +1069,13 @@ opencode_pid=$!
 # Optional agents wait for someone to ask. Ask the way the Agents page does.
 optional_agents_install() {
   local id code
-  for id in grok cursor muse pi; do
-    status_json | jq -e ".harnesses[] | select(.id == \"$id\") | .installed == false" >/dev/null || return 1
+  local agents=(grok cursor muse pi)
+  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi] | all(.installed == false)' >/dev/null || return 1
+  for id in "${agents[@]}"; do
     code="$(lifecycle_post install "$id")"
     case "$code" in 200|202) ;; *) return 1 ;; esac
+  done
+  for id in "${agents[@]}"; do
     operation_result "harness:$id" || return 1
   done
 }
@@ -1108,6 +1107,26 @@ setup_bridge_works() {
 if [ "$HAS_BROWSER" -eq 1 ]; then
   setup_bridge_works &
   bridge_pid=$!
+fi
+
+# Give the live Ports page a real listener before measuring it.
+docker exec -d -u t3 "$NAME" sh -c \
+  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
+
+ports_api() {
+  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
+    "http://127.0.0.1:3774/ports"
+}
+port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
+port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
+check "a listening port is discovered" "retry 3 port_3000_listed"
+check "and named for what it runs" port_3000_named
+
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
+      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
+  layout_pid=$!
 fi
 
 # T3 learns about each agent through its settings file, as soon as the agent
@@ -1232,26 +1251,6 @@ NODE
   [ -n "$declared" ] && [ "$declared" = "$catalogue" ] && version_at_least "$installed" "$declared"
 }
 check "the OpenCode floor matches T3's, and the install meets it" opencode_floor_matches_t3
-
-# Give the live Ports page a real listener before measuring it.
-docker exec -d -u t3 "$NAME" sh -c \
-  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
-
-ports_api() {
-  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
-    "http://127.0.0.1:3774/ports"
-}
-port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
-port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
-check "a listening port is discovered" "retry 3 port_3000_listed"
-check "and named for what it runs" port_3000_named
-
-if [ "$HAS_BROWSER" -eq 1 ]; then
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
-      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
-  layout_pid=$!
-fi
 
 # Agent authentication, driven the way the page drives it, against the agents
 # the first start installed.
@@ -1624,27 +1623,19 @@ check "and uninstalls, leaving nothing in the config or the list" added_tool_uni
 # the result, so parsing it proves nothing; assert instead that what the
 # browser receives is byte-for-byte the file on disk.
 client_script_is_verbatim() {
-  local expected_scripts
-  PAGE_HTML="$(mktemp)"; SETUP_COPY="$(mktemp -d)"
   docker exec "$NAME" sh -c \
-    "curl -sS -c /tmp/j3 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login && \
-     curl -sS -b /tmp/j3 http://127.0.0.1:3774/" > "$PAGE_HTML" || return 1
-  docker cp "$NAME:/opt/t3-setup/." "$SETUP_COPY" >/dev/null 2>&1 || return 1
-  expected_scripts="$(docker exec "$NAME" /usr/local/bin/node --input-type=module -e '
-    import { CONSOLE_SCRIPTS } from "/opt/t3-setup/page.mjs";
-    process.stdout.write(JSON.stringify(CONSOLE_SCRIPTS));
-  ')" || return 1
-  # Every inlined script names its file; each must arrive byte for byte.
-  python3 - "$PAGE_HTML" "$SETUP_COPY" "$expected_scripts" <<'PYEOF'
-import json, os, re, sys
-page = open(sys.argv[1], encoding="utf-8").read()
-blocks = re.findall(r'<script nonce="[^"]*" data-src="([^"]+)">(.*?)</script>', page, re.S)
-if [src for src, _ in blocks] != json.loads(sys.argv[3]):
-    sys.exit(1)
-for src, code in blocks:
-    if code != open(os.path.join(sys.argv[2], src), encoding="utf-8").read():
-        sys.exit(1)
-PYEOF
+    "curl -fsS -c /tmp/j3 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login && \
+     curl -fsS -b /tmp/j3 http://127.0.0.1:3774/" |
+    docker exec -i -w /opt/t3-setup "$NAME" node --input-type=module -e '
+      import assert from "node:assert/strict";
+      import { globSync, readFileSync } from "node:fs";
+      import { Script } from "node:vm";
+      import { CONSOLE_SCRIPTS } from "./page.mjs";
+      const blocks = [...readFileSync(0, "utf8").matchAll(/<script nonce="[^"]*" data-src="([^"]+)">([\s\S]*?)<\/script>/g)];
+      assert.deepEqual(blocks.map(match => match[1]), CONSOLE_SCRIPTS);
+      for (const [, file, code] of blocks) assert.equal(code, readFileSync(file, "utf8"), file);
+      for (const filename of globSync(["app.js", "client/*.js", "design/ui.js"])) new Script(readFileSync(filename, "utf8"), { filename });
+    '
 }
 # Antigravity is T3 Code's to install: it pins Google's runtime and owns the
 # sign-in, and the console drives both through T3's own API. Without pulling
@@ -1726,8 +1717,6 @@ check "cloudflared's own metrics port is not offered as a user port" \
   "docker exec $NAME t3-expose | grep -cq 'not published'"
 
 check "the browser gets the client script verbatim" client_script_is_verbatim
-check "and those scripts parse" \
-  "docker exec $NAME sh -c 'for f in /opt/t3-setup/app.js /opt/t3-setup/client/*.js /opt/t3-setup/design/ui.js; do node --check \"\$f\" || exit 1; done'"
 
 # A proxy routing a path prefix here forwards it intact. Serving the page only
 # at / turned that into a bare "unauthorized", which reads as a wrong password.

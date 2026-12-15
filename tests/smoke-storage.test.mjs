@@ -25,12 +25,16 @@ async function fixture(t) {
   }
   await fs.writeFile(page, renderConsole({ assets, nonce: "fixture", mount: "" }));
   await fs.writeFile(path.join(root, "docker"), `#!/bin/bash
-if [ "$1" = cp ]; then cp -a "$SMOKE_ASSETS/." "$3"; exit; fi
 if [ "$1" != exec ]; then exit 9; fi
+if [ "$2" = -i ]; then
+  cd "$SMOKE_ASSETS" || exit 1
+  printf 'export const CONSOLE_SCRIPTS = %s;' "$SMOKE_MANIFEST" > page.mjs
+  shift 5
+  exec "$@"
+fi
 case "$3" in
  t3-storage) printf '%s' "$SMOKE_RESULT"; exit "$SMOKE_EXIT" ;;
  sh) cat "$SMOKE_PAGE" ;;
- /usr/local/bin/node) printf '%s' "$SMOKE_MANIFEST" ;;
  *) exit 9 ;;
 esac
 `, { mode: 0o700 });
@@ -52,6 +56,10 @@ test("storage smoke check is defined before use and validates successful filesys
 test("verbatim smoke check follows the shipped manifest and rejects missing or modified scripts", async (t) => {
   const f = await fixture(t);
   assert.equal(f.run("client_script_is_verbatim").status, 0);
+  const unlock = path.join(f.assetsRoot, "client/unlock.js");
+  await fs.writeFile(unlock, "const =");
+  assert.notEqual(f.run("client_script_is_verbatim").status, 0);
+  await fs.unlink(unlock);
   const original = await fs.readFile(f.page, "utf8");
   await fs.writeFile(f.page, original.replace('const T3StorageUI = (() => {', 'const T3StorageUI = (() => { /* changed */'));
   assert.notEqual(f.run("client_script_is_verbatim").status, 0);

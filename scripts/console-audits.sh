@@ -30,16 +30,18 @@ case "${1:-}" in
       "$2" bash "$root/scripts/console-audits.sh" "$3" "$4" ;;
 esac
 
-skills=(skills skills-update)
-settings=(auto-update mcp gateways console-editor)
+skills=(skills)
+settings=(auto-update gateways)
+editors=(mcp console-editor skills-update)
 files=(files files-change files-space skills-hooks)
 forms=(credentials context layers row form-drafts)
 case "${1:-}" in
   forms) audits=("${forms[@]}") ;;
   skills) audits=("${skills[@]}") ;;
+  editors) audits=("${editors[@]}") ;;
   settings) audits=("${settings[@]}") ;;
   files) audits=("${files[@]}") ;;
-  all) audits=("${skills[@]}" "${settings[@]}" "${files[@]}" "${forms[@]}") ;;
+  all) audits=("${skills[@]}" "${settings[@]}" "${editors[@]}" "${files[@]}" "${forms[@]}") ;;
   *) exit 2 ;;
 esac
 

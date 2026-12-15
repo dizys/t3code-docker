@@ -1,3 +1,4 @@
+import { MemoryFs } from "./lib/memory-fs.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,47 +25,6 @@ const STATE = "/home/t3/.t3/provider-integration.json";
 const LAUNCHER_DIR = "/home/t3/.local/share/t3-harness/launchers";
 const launcher = (id) => launcherPathFor(LAUNCHER_DIR, id);
 
-function memoryFs(initial = {}) {
-  const files = new Map(Object.entries(initial));
-  const modes = new Map();
-  const dirs = new Set();
-  return {
-    files,
-    modes,
-    dirs,
-    async readFile(file) {
-      if (!files.has(file)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      return files.get(file);
-    },
-    async writeFile(file, data, options) {
-      files.set(file, String(data));
-      if (options?.mode) modes.set(file, options.mode);
-    },
-    async mkdir(dir) {
-      dirs.add(dir);
-    },
-    async rename(from, to) {
-      if (!files.has(from)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      files.set(to, files.get(from));
-      files.delete(from);
-      if (modes.has(from)) modes.set(to, modes.get(from));
-      modes.delete(from);
-    },
-    async rm(file) {
-      files.delete(file);
-    },
-    async stat(file) {
-      if (!files.has(file) && !dirs.has(file)) {
-        throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      }
-      return { isFile: () => files.has(file) };
-    },
-    async exists(file) {
-      return files.has(file) || dirs.has(file);
-    },
-  };
-}
-
 function fact(id, { runnable = false, executable = null } = {}) {
   return { id, runnable, executable, installed: runnable };
 }
@@ -77,7 +37,8 @@ function fakeHarness(facts) {
   };
 }
 
-const json = (fs, file) => JSON.parse(fs.files.get(file));
+const integrationFor = (fs, harness) => createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
+const json = (fs, file) => JSON.parse(fs.files.get(file).content);
 
 test("provider mapping covers the managed harnesses and their T3 driver kinds", () => {
   assert.deepEqual(
@@ -98,50 +59,29 @@ test("paths follow T3CODE_HOME and fall back to the home dotfile", () => {
   assert.equal(statePathFor(BASE), STATE);
 });
 
-test("Muse installation configures its launcher, preserves disabled state and retracts on uninstall", async () => {
-  const fs = memoryFs({ [SETTINGS]: JSON.stringify({
-    providers: { muse: { enabled: false } },
-    providerInstances: { muse: { driver: "muse", enabled: false, config: {} } },
-  }) });
-  let runnable = true;
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: {
-    async status() { return { harnesses: [fact("muse", { runnable, executable: runnable ? "/mise/muse/1.4.7-R6101.1/muse" : null })], degraded: [] }; },
-  } });
-  assert.equal((await integration.sync()).ok, true);
-  const settings = json(fs, SETTINGS);
-  assert.equal(settings.providers.muse.binaryPath, launcher("muse"));
-  assert.equal(settings.providers.muse.enabled, false);
-  assert.equal(settings.providerInstances.muse.config.binaryPath, launcher("muse"));
-  assert.equal(settings.providerInstances.muse.enabled, false);
-  assert.match(fs.files.get(launcher("muse")), /exec '\/mise\/muse\/1\.4\.7-R6101\.1\/muse'/);
-  runnable = false;
-  await integration.sync();
-  assert.equal(json(fs, SETTINGS).providers.muse.binaryPath, undefined);
-  assert.equal(fs.files.has(launcher("muse")), false);
-});
-
-test("Pi installation configures its launcher, preserves disabled state and retracts on uninstall", async () => {
-  const fs = memoryFs({ [SETTINGS]: JSON.stringify({
-    providers: { pi: { enabled: false } },
-    providerInstances: { pi: { driver: "pi", enabled: false, config: {} } },
-  }) });
-  let runnable = true;
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: {
-    async status() { return { harnesses: [fact("pi", { runnable, executable: runnable ? "/mise/pi/1.4.0/pi" : null })], degraded: [] }; },
-  } });
-  assert.equal((await integration.sync()).ok, true);
-  const settings = json(fs, SETTINGS);
-  assert.equal(settings.providers.pi.binaryPath, launcher("pi"));
-  assert.equal(settings.providers.pi.enabled, false);
-  assert.equal(settings.providerInstances.pi.config.binaryPath, launcher("pi"));
-  assert.equal(settings.providerInstances.pi.enabled, false);
-  assert.match(fs.files.get(launcher("pi")), /exec '\/mise\/pi\/1\.4\.0\/pi'/);
-  assert.match(fs.files.get(launcher("pi")), /PATH='\/usr\/local\/lib\/t3-node-runtime':/);
-  runnable = false;
-  await integration.sync();
-  assert.equal(json(fs, SETTINGS).providers.pi.binaryPath, undefined);
-  assert.equal(fs.files.has(launcher("pi")), false);
-});
+for (const [id, executable] of [["muse", "/mise/muse/1.4.7-R6101.1/muse"], ["pi", "/mise/pi/1.4.0/pi"]]) {
+  test(`${id} installation configures its launcher, preserves disabled state and retracts on uninstall`, async () => {
+    const fs = new MemoryFs({ [SETTINGS]: JSON.stringify({
+      providers: { [id]: { enabled: false } },
+      providerInstances: { [id]: { driver: id, enabled: false, config: {} } },
+    }) });
+    const facts = [fact(id, { runnable: true, executable })];
+    const integration = integrationFor(fs, fakeHarness(facts));
+    assert.equal((await integration.sync()).ok, true);
+    const settings = json(fs, SETTINGS);
+    assert.equal(settings.providers[id].binaryPath, launcher(id));
+    assert.equal(settings.providers[id].enabled, false);
+    assert.equal(settings.providerInstances[id].config.binaryPath, launcher(id));
+    assert.equal(settings.providerInstances[id].enabled, false);
+    const script = await fs.readFile(launcher(id));
+    assert.ok(script.includes(`exec '${executable}'`));
+    if (id === "pi") assert.ok(script.includes("PATH='/usr/local/lib/t3-node-runtime':"));
+    facts[0] = fact(id);
+    assert.equal((await integration.sync()).ok, true);
+    assert.equal(json(fs, SETTINGS).providers[id].binaryPath, undefined);
+    assert.equal(fs.files.has(launcher(id)), false);
+  });
+}
 
 test("applyManaged preserves unrelated keys in both representations", () => {
   const settings = {
@@ -226,13 +166,8 @@ test("clearManaged retracts only the exact recorded value", () => {
 });
 
 test("sync with nothing runnable neither creates settings nor state", async () => {
-  const fs = memoryFs();
-  const integration = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness(PROVIDERS.map((provider) => fact(provider.id))),
-  });
+  const fs = new MemoryFs();
+  const integration = integrationFor(fs, fakeHarness(PROVIDERS.map((provider) => fact(provider.id))));
 
   const report = await integration.sync();
   assert.equal(report.ok, true);
@@ -243,7 +178,7 @@ test("sync with nothing runnable neither creates settings nor state", async () =
 });
 
 test("sync applies a runnable executable and records what it wrote", async () => {
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({
       defaultTheme: "dark",
       providers: { codex: { homePath: "/home/t3/.codex" } },
@@ -271,8 +206,8 @@ test("sync applies a runnable executable and records what it wrote", async () =>
   const settings = json(fs, SETTINGS);
   assert.equal(settings.providers.claudeAgent.binaryPath, launcher("claude"));
   assert.ok(launcher("claude").endsWith("/.local/bin/claude"), "where T3 recognises Claude's own installer");
-  assert.match(fs.files.get(launcher("claude")), /^exec '\/mise\/claude\/2\.1\.270\/claude' "\$@"$/m);
-  assert.equal(fs.modes.get(launcher("claude")), 0o755);
+  assert.match(await fs.readFile(launcher("claude")), /^exec '\/mise\/claude\/2\.1\.270\/claude' "\$@"$/m);
+  assert.equal((await fs.stat(launcher("claude"))).mode, 0o755);
   assert.equal(settings.providers.codex.homePath, "/home/t3/.codex");
   assert.equal(settings.defaultTheme, "dark");
 
@@ -286,7 +221,7 @@ test("sync applies a runnable executable and records what it wrote", async () =>
 });
 
 test("sync retracts a managed path on uninstall and leaves user values alone", async () => {
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [launcher("claude")]: "#!/bin/sh\nexec /mise/claude/old/claude \"$@\"\n",
     [SETTINGS]: JSON.stringify({
       providers: {
@@ -299,12 +234,7 @@ test("sync retracts a managed path on uninstall and leaves user values alone", a
       managed: { claude: { driver: "claudeAgent", executable: "/mise/claude/old/claude" } },
     }),
   });
-  const integration = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness(PROVIDERS.map((provider) => fact(provider.id))),
-  });
+  const integration = integrationFor(fs, fakeHarness(PROVIDERS.map((provider) => fact(provider.id))));
 
   const report = await integration.sync();
   assert.equal(report.cleared.length, 1);
@@ -321,22 +251,17 @@ test("sync retracts a managed path on uninstall and leaves user values alone", a
 });
 
 test("sync adopts an existing explicit default instance without disturbing it", async () => {
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({
       providerInstances: {
         codex: { driver: "codex", enabled: false, config: { homePath: "/custom" } },
       },
     }),
   });
-  const integration = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness([
-      fact("codex", { runnable: true, executable: "/mise/codex/bin/codex" }),
-      ...PROVIDERS.filter((p) => p.id !== "codex").map((p) => fact(p.id)),
-    ]),
-  });
+  const integration = integrationFor(fs, fakeHarness([
+    fact("codex", { runnable: true, executable: "/mise/codex/bin/codex" }),
+    ...PROVIDERS.filter((p) => p.id !== "codex").map((p) => fact(p.id)),
+  ]));
 
   await integration.sync();
   const instance = json(fs, SETTINGS).providerInstances.codex;
@@ -346,27 +271,22 @@ test("sync adopts an existing explicit default instance without disturbing it", 
 });
 
 test("sync refuses to overwrite an unreadable settings file", async () => {
-  const fs = memoryFs({ [SETTINGS]: "{not json" });
-  const integration = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness([
-      fact("claude", { runnable: true, executable: "/mise/claude/claude" }),
-    ]),
-  });
+  const fs = new MemoryFs({ [SETTINGS]: "{not json" });
+  const integration = integrationFor(fs, fakeHarness([
+    fact("claude", { runnable: true, executable: "/mise/claude/claude" }),
+  ]));
 
   const report = await integration.sync();
   assert.equal(report.ok, false);
   assert.equal(report.code, "settings-unreadable");
-  assert.equal(fs.files.get(SETTINGS), "{not json");
+  assert.equal(await fs.readFile(SETTINGS), "{not json");
 });
 
 test("a degraded mise changes nothing, even with managed paths recorded", async () => {
   const claudePath = "/home/t3/.local/share/mise/installs/claude/2.1.273/claude";
   const settings = { providers: { claudeAgent: { binaryPath: claudePath, enabled: true } } };
   const state = { schema: 1, managed: { claude: { driver: "claudeAgent", executable: claudePath, at: 1 } } };
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify(settings),
     [STATE]: JSON.stringify(state),
   });
@@ -379,19 +299,19 @@ test("a degraded mise changes nothing, even with managed paths recorded", async 
       };
     },
   };
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
+  const integration = integrationFor(fs, harness);
 
   const report = await integration.sync();
   assert.equal(report.ok, false);
   assert.equal(report.code, "degraded");
   assert.match(report.error, /timed out/);
-  assert.deepEqual(JSON.parse(fs.files.get(SETTINGS)), settings, "settings untouched");
-  assert.deepEqual(JSON.parse(fs.files.get(STATE)), state, "managed record untouched");
+  assert.deepEqual(json(fs, SETTINGS), settings, "settings untouched");
+  assert.deepEqual(json(fs, STATE), state, "managed record untouched");
 });
 
 test("sync keeps a binaryPath someone set, and replaces only T3's default name", async () => {
   const wrapper = "/home/t3/bin/my-codex-wrapper";
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [wrapper]: "#!/bin/sh\nexec codex \"$@\"\n",
     [SETTINGS]: JSON.stringify({
       providers: {
@@ -406,30 +326,30 @@ test("sync keeps a binaryPath someone set, and replaces only T3's default name",
     fact("codex", { runnable: true, executable: codexPath }),
     fact("claude", { runnable: true, executable: claudePath }),
   ]);
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
+  const integration = integrationFor(fs, harness);
 
   const report = await integration.sync();
   assert.equal(report.ok, true);
   assert.deepEqual(report.kept.map((entry) => entry.id), ["codex"]);
-  const written = JSON.parse(fs.files.get(SETTINGS));
+  const written = json(fs, SETTINGS);
   assert.equal(written.providers.codex.binaryPath, wrapper, "the wrapper survives");
   assert.equal(written.providers.claudeAgent.binaryPath, launcher("claude"), "the default name is replaced");
-  const recorded = JSON.parse(fs.files.get(STATE));
+  const recorded = json(fs, STATE);
   assert.equal(recorded.managed.codex, undefined, "a kept value is not claimed");
   assert.equal(recorded.managed.claude.executable, launcher("claude"));
 
   // Running again, and then after an uninstall, never touches the wrapper.
   await integration.sync();
   const nothingRunnable = fakeHarness(PROVIDERS.map((provider) => fact(provider.id)));
-  const uninstalled = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: nothingRunnable });
+  const uninstalled = integrationFor(fs, nothingRunnable);
   await uninstalled.sync();
-  assert.equal(JSON.parse(fs.files.get(SETTINGS)).providers.codex.binaryPath, wrapper);
+  assert.equal(json(fs, SETTINGS).providers.codex.binaryPath, wrapper);
 });
 
 test("a binaryPath to an executable that no longer exists is replaced", async () => {
   // What an upgrade from the old baked image can leave behind: an absolute
   // path into a prefix the new image does not have.
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({
       providers: { claudeAgent: { binaryPath: "/opt/npm-global/bin/claude", enabled: true } },
       providerInstances: { cursor: { driver: "cursor", config: { binaryPath: "/opt/cursor/.local/bin/cursor-agent" } } },
@@ -441,16 +361,16 @@ test("a binaryPath to an executable that no longer exists is replaced", async ()
     fact("claude", { runnable: true, executable: claudePath }),
     fact("cursor", { runnable: true, executable: cursorPath }),
   ]);
-  const report = await createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness }).sync();
+  const report = await integrationFor(fs, harness).sync();
   assert.deepEqual(report.kept, []);
-  const written = JSON.parse(fs.files.get(SETTINGS));
+  const written = json(fs, SETTINGS);
   assert.equal(written.providers.claudeAgent.binaryPath, launcher("claude"));
   assert.equal(written.providers.claudeAgent.enabled, true);
   assert.equal(written.providerInstances.cursor.config.binaryPath, launcher("cursor"));
 });
 
 test("sync leaves Codex alone when T3's own managed setup owns it", async () => {
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({
       providerInstances: { codex: { driver: "codex", config: { setupMode: "managed", binaryPath: "/home/t3/.t3/provider/codex/bin/codex" } } },
     }),
@@ -458,17 +378,17 @@ test("sync leaves Codex alone when T3's own managed setup owns it", async () => 
   const harness = fakeHarness([
     fact("codex", { runnable: true, executable: "/home/t3/.local/share/mise/installs/codex/0.159.1/bin/codex" }),
   ]);
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
-  const before = fs.files.get(SETTINGS);
+  const integration = integrationFor(fs, harness);
+  const before = await fs.readFile(SETTINGS);
   const report = await integration.sync();
   assert.equal(report.ok, true);
   assert.ok(report.unchanged.includes("codex"));
-  assert.equal(fs.files.get(SETTINGS), before);
+  assert.equal(await fs.readFile(SETTINGS), before);
 });
 
 test("sync skips a harness whose operation is still running", async () => {
   const claudePath = "/home/t3/.local/share/mise/installs/claude/2.1.273/claude";
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({ providers: { claudeAgent: { binaryPath: claudePath } } }),
     [STATE]: JSON.stringify({ schema: 1, managed: { claude: { driver: "claudeAgent", executable: claudePath, at: 1 } } }),
   });
@@ -477,29 +397,24 @@ test("sync skips a harness whose operation is still running", async () => {
       return { harnesses: [{ ...fact("claude"), installed: true, inProgress: true }], degraded: [] };
     },
   };
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
+  const integration = integrationFor(fs, harness);
   const report = await integration.sync();
   assert.ok(report.unchanged.includes("claude"));
-  assert.equal(JSON.parse(fs.files.get(SETTINGS)).providers.claudeAgent.binaryPath, claudePath);
+  assert.equal(json(fs, SETTINGS).providers.claudeAgent.binaryPath, claudePath);
 });
 
 test("an update replaces the recorded path", async () => {
-  const fs = memoryFs({
+  const fs = new MemoryFs({
     [SETTINGS]: JSON.stringify({ providers: { claudeAgent: { binaryPath: "/old/claude" } } }),
     [STATE]: JSON.stringify({
       schema: 1,
       managed: { claude: { driver: "claudeAgent", executable: "/old/claude" } },
     }),
   });
-  const integration = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness([
-      fact("claude", { runnable: true, executable: "/new/claude" }),
-      ...PROVIDERS.filter((p) => p.id !== "claude").map((p) => fact(p.id)),
-    ]),
-  });
+  const integration = integrationFor(fs, fakeHarness([
+    fact("claude", { runnable: true, executable: "/new/claude" }),
+    ...PROVIDERS.filter((p) => p.id !== "claude").map((p) => fact(p.id)),
+  ]));
 
   // From an image before launchers, which pointed T3 at the executable itself.
   await integration.sync();
@@ -508,24 +423,19 @@ test("an update replaces the recorded path", async () => {
   assert.equal(json(fs, STATE).managed.claude.target, "/new/claude");
 
   // And the next update: T3's path stays, and the launcher runs the new release.
-  const updated = createProviderIntegration({
-    fs,
-    home: HOME,
-    baseDir: BASE,
-    harness: fakeHarness([fact("claude", { runnable: true, executable: "/newer/claude" })]),
-  });
+  const updated = integrationFor(fs, fakeHarness([fact("claude", { runnable: true, executable: "/newer/claude" })]));
   const report = await updated.sync();
   assert.equal(report.settingsChanged, false, "T3's settings are left as they are");
   assert.equal(json(fs, SETTINGS).providers.claudeAgent.binaryPath, launcher("claude"));
-  assert.match(fs.files.get(launcher("claude")), /^exec '\/newer\/claude' "\$@"$/m);
+  assert.match(await fs.readFile(launcher("claude")), /^exec '\/newer\/claude' "\$@"$/m);
   assert.equal(json(fs, STATE).managed.claude.target, "/newer/claude");
 });
 
 test("the managed executable itself, as an older image wrote it, is ours to replace", async () => {
   const exe = "/home/t3/.local/share/mise/installs/claude/2.1.285/claude";
-  const fs = memoryFs({ [exe]: "", [SETTINGS]: JSON.stringify({ providers: { claudeAgent: { binaryPath: exe } } }) });
+  const fs = new MemoryFs({ [exe]: "", [SETTINGS]: JSON.stringify({ providers: { claudeAgent: { binaryPath: exe } } }) });
   const harness = fakeHarness([fact("claude", { runnable: true, executable: exe })]);
-  const report = await createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness }).sync();
+  const report = await integrationFor(fs, harness).sync();
   assert.deepEqual(report.kept, [], "with no record of having written it");
   assert.equal(json(fs, SETTINGS).providers.claudeAgent.binaryPath, launcher("claude"));
 });
@@ -729,18 +639,18 @@ test("the CLI resolves, reports exit codes, and syncs through the real file IO",
 });
 
 test("ownSignIns names the agents T3 signs in itself, and an unreadable file names none", async () => {
-  const fs = memoryFs({ [SETTINGS]: JSON.stringify({
+  const fs = new MemoryFs({ [SETTINGS]: JSON.stringify({
     providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } }, cursor: { driver: "cursor", config: {} } },
   }) });
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: fakeHarness([]) });
+  const integration = integrationFor(fs, fakeHarness([]));
   assert.deepEqual(await integration.ownSignIns(), ["codex"]);
-  fs.files.set(SETTINGS, JSON.stringify({ providers: { codex: { setupMode: "managed" } } }));
+  fs.seedFile(SETTINGS, JSON.stringify({ providers: { codex: { setupMode: "managed" } } }));
   assert.deepEqual(await integration.ownSignIns(), ["codex"], "the legacy map counts too");
-  fs.files.set(SETTINGS, JSON.stringify({ providerInstances: { codex: { driver: "codex", config: { setupMode: "existing" } } } }));
+  fs.seedFile(SETTINGS, JSON.stringify({ providerInstances: { codex: { driver: "codex", config: { setupMode: "existing" } } } }));
   assert.deepEqual(await integration.ownSignIns(), []);
-  fs.files.set(SETTINGS, "{ not json");
+  fs.seedFile(SETTINGS, "{ not json");
   assert.deepEqual(await integration.ownSignIns(), []);
-  fs.files.set(SETTINGS, "[]");
+  fs.seedFile(SETTINGS, "[]");
   assert.deepEqual(await integration.ownSignIns(), []);
   fs.files.delete(SETTINGS);
   assert.deepEqual(await integration.ownSignIns(), []);
@@ -748,7 +658,7 @@ test("ownSignIns names the agents T3 signs in itself, and an unreadable file nam
 
 test("useCliSignIn changes only the mode, then points T3 at the managed Codex", async () => {
   const executable = "/home/t3/.local/share/mise/installs/codex/0.159.1/bin/codex";
-  const fs = memoryFs({ [SETTINGS]: JSON.stringify({
+  const fs = new MemoryFs({ [SETTINGS]: JSON.stringify({
     theme: "dark",
     providers: { codex: { enabled: false, setupMode: "managed", other: 1 } },
     providerInstances: {
@@ -757,7 +667,7 @@ test("useCliSignIn changes only the mode, then points T3 at the managed Codex", 
     },
   }) });
   const harness = fakeHarness([fact("codex", { runnable: true, executable })]);
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness });
+  const integration = integrationFor(fs, harness);
 
   // While T3 owns it, sync leaves the executable alone.
   await integration.sync();
@@ -783,24 +693,24 @@ test("useCliSignIn changes only the mode, then points T3 at the managed Codex", 
   assert.deepEqual(await integration.ownSignIns(), []);
 
   // Pressing it twice changes nothing more.
-  const before = fs.files.get(SETTINGS);
+  const before = await fs.readFile(SETTINGS);
   const again = await integration.useCliSignIn("codex");
   assert.equal(again.ok, true);
   assert.equal(again.changed, false);
-  assert.equal(fs.files.get(SETTINGS), before);
+  assert.equal(await fs.readFile(SETTINGS), before);
 });
 
 test("useCliSignIn keeps an unreadable settings file, and a failed sync doesn't undo the switch", async () => {
-  const fs = memoryFs({ [SETTINGS]: "{ not json" });
-  const integration = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: fakeHarness([]) });
+  const fs = new MemoryFs({ [SETTINGS]: "{ not json" });
+  const integration = integrationFor(fs, fakeHarness([]));
   const refused = await integration.useCliSignIn("codex");
   assert.equal(refused.ok, false);
   assert.equal(refused.code, "settings-unreadable");
-  assert.equal(fs.files.get(SETTINGS), "{ not json");
+  assert.equal(await fs.readFile(SETTINGS), "{ not json");
   assert.equal((await integration.useCliSignIn("nope")).code, "unknown");
 
-  fs.files.set(SETTINGS, JSON.stringify({ providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } } } }));
-  const broken = createProviderIntegration({ fs, home: HOME, baseDir: BASE, harness: { status: async () => { throw new Error("mise timed out"); } } });
+  fs.seedFile(SETTINGS, JSON.stringify({ providerInstances: { codex: { driver: "codex", config: { setupMode: "managed" } } } }));
+  const broken = integrationFor(fs, { status: async () => { throw new Error("mise timed out"); } });
   const report = await broken.useCliSignIn("codex");
   assert.equal(report.ok, true);
   assert.equal(report.sync.ok, false);

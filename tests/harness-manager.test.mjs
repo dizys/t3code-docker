@@ -6,6 +6,7 @@
 // so exact-version resolution, locking, interrupted-operation recovery, and
 // credential preservation are exercised deterministically, with no container
 // and no network.
+import { MemoryFs } from "./lib/memory-fs.mjs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -28,121 +29,6 @@ import * as lock from "../docker/harness/lock.mjs";
 const HOME = "/home/t3";
 const DATA_DIR = path.join(HOME, ".local/share/mise");
 const STATE_DIR = path.join(HOME, ".local/state/mise");
-/** Minimal async filesystem with the semantics the manager relies on. */
-class MemoryFs {
-  constructor() {
-    this.files = new Map();
-    this.links = new Map();
-    this.dirs = new Set(["/"]);
-    // Every write moves time on, so a rewritten file reads as changed.
-    this.clock = 0;
-  }
-
-  seedFile(filePath, content, mode = 0o644) {
-    this.files.set(filePath, { content: String(content), mode, mtimeMs: ++this.clock });
-    const parent = path.dirname(filePath);
-    if (parent && parent !== "/") this.dirs.add(parent);
-  }
-
-  async writeFile(filePath, data, options = {}) {
-    const flag = typeof options === "object" ? options.flag : undefined;
-    const mode = typeof options === "object" ? options.mode ?? 0o644 : 0o644;
-    if (flag === "wx" && this.files.has(filePath)) {
-      throw Object.assign(new Error("EEXIST"), { code: "EEXIST" });
-    }
-    this.seedFile(filePath, data, mode);
-  }
-
-  async readFile(filePath) {
-    const entry = this.files.get(filePath);
-    if (!entry) throw Object.assign(new Error(`ENOENT: ${filePath}`), { code: "ENOENT" });
-    return entry.content;
-  }
-
-  async readdir(dirPath) {
-    const prefix = dirPath.endsWith("/") ? dirPath : `${dirPath}/`;
-    const names = new Set();
-    for (const key of this.files.keys()) {
-      if (key.startsWith(prefix)) {
-        const rest = key.slice(prefix.length);
-        if (rest && !rest.includes("/")) names.add(rest);
-      }
-    }
-    for (const dir of this.dirs) {
-      if (dir.startsWith(prefix)) {
-        const rest = dir.slice(prefix.length);
-        if (rest && !rest.includes("/")) names.add(rest);
-      }
-    }
-    if (!names.size && !this.dirs.has(dirPath)) {
-      throw Object.assign(new Error(`ENOENT: ${dirPath}`), { code: "ENOENT" });
-    }
-    return [...names];
-  }
-
-  async mkdir(dirPath) {
-    this.dirs.add(dirPath);
-  }
-
-  async rename(from, to) {
-    const entry = this.files.get(from);
-    if (!entry) throw Object.assign(new Error(`ENOENT: ${from}`), { code: "ENOENT" });
-    this.files.set(to, entry);
-    this.files.delete(from);
-  }
-
-  async symlink(target, linkPath) {
-    if (this.files.has(linkPath) || this.links.has(linkPath)) {
-      throw Object.assign(new Error("EEXIST"), { code: "EEXIST" });
-    }
-    this.links.set(linkPath, target);
-  }
-
-  async readlink(linkPath) {
-    if (!this.links.has(linkPath)) throw Object.assign(new Error("EINVAL"), { code: "EINVAL" });
-    return this.links.get(linkPath);
-  }
-
-  async realpath(target) {
-    return target;
-  }
-
-  async link(from, to) {
-    const entry = this.files.get(from);
-    if (!entry) throw Object.assign(new Error(`ENOENT: ${from}`), { code: "ENOENT" });
-    if (this.files.has(to)) throw Object.assign(new Error("EEXIST"), { code: "EEXIST" });
-    this.files.set(to, { ...entry });
-  }
-
-  async unlink(filePath) {
-    if (this.links.delete(filePath)) return;
-    if (!this.files.delete(filePath)) {
-      throw Object.assign(new Error(`ENOENT: ${filePath}`), { code: "ENOENT" });
-    }
-  }
-
-  async rm(target) {
-    this.files.delete(target);
-    for (const key of [...this.files.keys()]) {
-      if (key.startsWith(`${target}/`)) this.files.delete(key);
-    }
-  }
-
-  async stat(target) {
-    const entry = this.files.get(target);
-    if (entry) return { isFile: () => true, isDirectory: () => false, mode: entry.mode, mtimeMs: entry.mtimeMs, size: entry.content.length };
-    if (this.dirs.has(target)) return { isFile: () => false, isDirectory: () => true, mode: 0o755 };
-    throw Object.assign(new Error(`ENOENT: ${target}`), { code: "ENOENT" });
-  }
-
-  async exists(target) {
-    return this.files.has(target) || this.dirs.has(target);
-  }
-
-  snapshot() {
-    return JSON.stringify([...this.files.entries()].sort());
-  }
-}
 
 /** A fake mise plus fake harness CLIs, sharing one filesystem. */
 function createWorld({ arch = "x64", fs = new MemoryFs() } = {}) {

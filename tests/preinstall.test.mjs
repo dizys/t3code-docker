@@ -6,6 +6,7 @@
 // resolve for agents, the same under `toolchains`), so plan parsing, ordering,
 // the once-per-volume record, retry on the next start and busy handling are
 // exercised without mise.
+import { MemoryFs, RecordingFs } from "./lib/memory-fs.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -13,20 +14,6 @@ import { parsePreinstall, readPreinstall, runPreinstall } from "../docker/harnes
 
 const STATE_DIR = "/home/t3/.local/state/mise";
 const FILE = `${STATE_DIR}/t3-preinstall.json`;
-
-function memoryFs() {
-  const files = new Map();
-  return {
-    files,
-    async readFile(file) {
-      if (!files.has(file)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      return files.get(file);
-    },
-    async writeFile(file, data) { files.set(file, String(data)); },
-    async mkdir() {},
-    async rename(from, to) { files.set(to, files.get(from)); files.delete(from); },
-  };
-}
 
 /** A fake manager: `installed` holds what is present, `fail` what will fail. */
 function fakeManager({ installed = [], fail = {}, busyFor = {}, declined = [], providedBy = {} } = {}) {
@@ -75,8 +62,9 @@ const run = (manager, fs, env = {}, extra = {}) => runPreinstall({
   ...extra,
 });
 
+const ids = (value) => parsePreinstall(value).items.map((item) => `${item.kind}:${item.id}`);
+
 test("T3_PREINSTALL parses groups, ids, and off switches", () => {
-  const ids = (value) => parsePreinstall(value).items.map((item) => `${item.kind}:${item.id}`);
   const toolchains = ["toolchain:go", "toolchain:rust", "toolchain:bun", "toolchain:deno", "toolchain:uv"];
   // Unset: the agents most people start with, and every toolchain. Grok and
   // Cursor and Muse wait for someone to ask for them.
@@ -98,7 +86,6 @@ test("T3_PREINSTALL parses groups, ids, and off switches", () => {
 });
 
 test("source control CLIs are installed only when named, never by default or all", () => {
-  const ids = (value) => parsePreinstall(value).items.map((item) => `${item.kind}:${item.id}`);
   const scm = ["source-control:glab", "source-control:fj", "source-control:tea", "source-control:az"];
   assert.deepEqual(ids("source-control"), scm);
   assert.deepEqual(ids("scm"), scm);
@@ -112,7 +99,7 @@ test("source control CLIs are installed only when named, never by default or all
 });
 
 test("a CLI an added tool already provides is adopted, not installed a second time", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager({ providedBy: { az: { tool: "azure-cli", version: "2.88.0" } } });
   const logged = [];
   const summary = await run(manager, fs, { T3_PREINSTALL: "az,gh" }, { log: (line) => logged.push(line) });
@@ -125,13 +112,13 @@ test("a CLI an added tool already provides is adopted, not installed a second ti
   // Added between the look and the install: the refusal means it is there.
   const raced = fakeManager();
   raced.sourceControl.install = async (id) => { raced.calls.push(`source-control:${id}`); return { ok: false, code: "provided-elsewhere", error: "az already comes from the added tool azure-cli" }; };
-  const again = await run(raced, memoryFs(), { T3_PREINSTALL: "az" });
+  const again = await run(raced, new MemoryFs(), { T3_PREINSTALL: "az" });
   assert.deepEqual(again.installed, ["source-control:az"]);
   assert.deepEqual(again.failed, []);
 });
 
 test("a named source control CLI installs after the rest, through its own surface", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   const summary = await run(manager, fs, { T3_PREINSTALL: "glab,go" });
   assert.deepEqual(manager.calls, ["toolchain:go", "source-control:glab"]);
@@ -143,7 +130,7 @@ test("a named source control CLI installs after the rest, through its own surfac
 });
 
 test("a first start installs the default set, agents first, and syncs each agent", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   let syncs = 0;
   const summary = await run(manager, fs, {}, { sync: async () => { syncs += 1; } });
@@ -162,7 +149,7 @@ test("a first start installs the default set, agents first, and syncs each agent
 });
 
 test("T3_PREINSTALL=all still installs every agent", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   await run(manager, fs, { T3_PREINSTALL: "all" });
   assert.deepEqual(manager.calls.filter((call) => call.startsWith("agent:")),
@@ -170,7 +157,7 @@ test("T3_PREINSTALL=all still installs every agent", async () => {
 });
 
 test("what is already there is adopted, not reinstalled", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager({ installed: ["claude", "go"] });
   const summary = await run(manager, fs, { T3_PREINSTALL: "claude,codex,go" });
   assert.deepEqual(manager.calls, ["agent:codex"]);
@@ -178,7 +165,7 @@ test("what is already there is adopted, not reinstalled", async () => {
 });
 
 test("an item is installed once per volume: uninstalling it sticks", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   await run(manager, fs, { T3_PREINSTALL: "grok,uv" });
   // The user uninstalls Grok from the page; the next start leaves it alone.
@@ -190,7 +177,7 @@ test("an item is installed once per volume: uninstalling it sticks", async () =>
 });
 
 test("a failure is recorded, shown, and retried on the next start", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const offline = fakeManager({ fail: { codex: "Remote versions cannot be fetched" } });
   const first = await run(offline, fs, { T3_PREINSTALL: "claude,codex" });
   assert.deepEqual(first.failed, ["agent:codex"]);
@@ -203,12 +190,12 @@ test("a failure is recorded, shown, and retried on the next start", async () => 
   const second = await run(online, fs, { T3_PREINSTALL: "claude,codex" });
   assert.deepEqual(online.calls, ["agent:codex"], "only the failed one is retried");
   assert.deepEqual(second.installed, ["agent:codex"]);
-  const record = JSON.parse(fs.files.get(FILE));
+  const record = JSON.parse(await fs.readFile(FILE));
   assert.equal(record.items["agent:codex"].state, "done");
 });
 
 test("a busy lock is waited out instead of counted as a failure", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager({ busyFor: { deno: 2 } });
   const summary = await run(manager, fs, { T3_PREINSTALL: "deno" });
   assert.deepEqual(summary.installed, ["toolchain:deno"]);
@@ -216,7 +203,7 @@ test("a busy lock is waited out instead of counted as a failure", async () => {
 });
 
 test("T3_PREINSTALL=none installs nothing and says so", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   const lines = [];
   await run(manager, fs, { T3_PREINSTALL: "none" }, { log: (line) => lines.push(line) });
@@ -226,8 +213,8 @@ test("T3_PREINSTALL=none installs nothing and says so", async () => {
 });
 
 test("a run whose process is gone reads as interrupted", async () => {
-  const fs = memoryFs();
-  fs.files.set(FILE, JSON.stringify({
+  const fs = new MemoryFs();
+  fs.seedFile(FILE, JSON.stringify({
     schema: 1,
     items: { "agent:claude": { state: "done", version: "2.1.285" } },
     run: { state: "running", pid: 4242, startTime: "100", plan: ["agent:claude", "agent:codex"], current: "agent:codex" },
@@ -244,7 +231,7 @@ test("a run whose process is gone reads as interrupted", async () => {
 });
 
 test("three failures in a row stop the run; the rest wait for the next start", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const offline = fakeManager({ fail: { claude: "x", codex: "x", opencode: "x", grok: "x", cursor: "x", muse: "x", pi: "x" } });
   const summary = await run(offline, fs, { T3_PREINSTALL: "agents" });
   assert.deepEqual(offline.calls, ["agent:claude", "agent:codex", "agent:opencode"]);
@@ -258,7 +245,7 @@ test("three failures in a row stop the run; the rest wait for the next start", a
 });
 
 test("an agent the user uninstalled stays uninstalled, even after a failed first try", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   await run(fakeManager({ fail: { claude: "rate limited" } }), fs, { T3_PREINSTALL: "claude" });
   // Since then: Install from the page, then Uninstall. The manager remembers.
   const manager = fakeManager({ declined: ["claude"] });
@@ -268,7 +255,7 @@ test("an agent the user uninstalled stays uninstalled, even after a failed first
 });
 
 test("the item being installed carries the phase it has reached", async () => {
-  const fs = memoryFs();
+  const fs = new MemoryFs();
   const manager = fakeManager();
   const seen = [];
   const install = manager.install;
@@ -287,4 +274,35 @@ test("the item being installed carries the phase it has reached", async () => {
 
   const after = await readPreinstall({ stateDir: STATE_DIR, fs });
   assert.equal(after.items[0].progress, undefined, "a finished run carries no progress");
+});
+
+test("concurrent preinstall writes use unique temp names, never a pid-only clobber", async () => {
+  const fs = new RecordingFs();
+  await Promise.all([
+    run(fakeManager(), fs, { T3_PREINSTALL: "claude" }),
+    run(fakeManager(), fs, { T3_PREINSTALL: "codex" }),
+  ]);
+  assert.ok(fs.writtenTemps.length >= 2, `expected temp files, got ${fs.writtenTemps}`);
+  assert.equal(new Set(fs.writtenTemps).size, fs.writtenTemps.length, "temp names collided");
+  assert.ok(
+    fs.writtenTemps.every((tmp) => !tmp.endsWith(`.tmp.${process.pid}`) && !tmp.endsWith(".tmp.4242")),
+    `pid-only temp name used: ${fs.writtenTemps}`,
+  );
+  // Whatever won, the record is whole JSON, not interleaved fragments.
+  const record = JSON.parse(await fs.readFile(FILE));
+  assert.equal(record.schema, 1);
+  assert.ok(record.items && typeof record.items === "object");
+});
+
+test("a stale pid-only temp from a crashed run is left alone and never read", async () => {
+  const fs = new MemoryFs();
+  // The exact pid-only name the old code wrote: a crashed run may have left
+  // it behind with a torn document in it.
+  const stale = `${STATE_DIR}/t3-preinstall.json.tmp.${process.pid}`;
+  fs.seedFile(stale, '{"torn":');
+  await run(fakeManager(), fs, { T3_PREINSTALL: "claude" });
+  assert.equal(await fs.readFile(stale), '{"torn":', "stale temp was touched");
+  const record = JSON.parse(await fs.readFile(FILE));
+  assert.equal(record.schema, 1);
+  assert.equal(record.items["agent:claude"]?.state, "done");
 });

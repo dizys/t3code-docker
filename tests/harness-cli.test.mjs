@@ -66,3 +66,13 @@ for (const command of ["status", "install", "update", "uninstall"]) {
     }
   });
 }
+
+test("t3-harness help documents lifecycle commands and exit codes", async () => {
+  const { stdout } = await run("bash", [cli, "--help"], {
+    env: { ...process.env, T3_STEP_DOWN_LIB: fileURLToPath(new URL("../docker/lib", import.meta.url)) },
+  });
+  for (const command of ["list", "status", "packages", "install <id>", "update <id>", "uninstall <id>"]) {
+    assert.match(stdout, new RegExp("^  " + command + " ", "m"));
+  }
+  assert.match(stdout, /Exit codes: 0 .*1 .*2 .*4 /);
+});

@@ -7,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { startSetup } from "./lib/setup-server.mjs";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-test("version routes refresh reopened pickers and detach reads after a manual check", { timeout: 15000 }, async (t) => {
+async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-update-versions-"));
   const harness = path.join(root, "harness.mjs");
   await fs.writeFile(harness, `
@@ -26,6 +26,11 @@ test("version routes refresh reopened pickers and detach reads after a manual ch
       return { latest: String(call), releases: [{ version: String(call) }] };
     };
     export const createHarnessManager = () => ({
+      async install(id, { onStarted, signal }) {
+        onStarted();
+        await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+        return { ok: false, code: "cancelled" };
+      },
       versions, latestRelease: async () => ({ version: '1' }),
       toolchains: { latestRelease: async () => ({ version: '1' }) },
       packages: { versions }, paths: { stateDir: root },
@@ -37,6 +42,27 @@ test("version routes refresh reopened pickers and detach reads after a manual ch
     headers: { "x-t3-setup-key": "fixture", "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  return { root, base, logs, request };
+}
+
+test("a running install returns early, rejects duplicates and allows queued and active cancellation", { timeout: 15000 }, async t => {
+  const { request } = await fixture(t);
+  for (const [action, id, status, code] of [
+    ["install", "claude", 202, "started"],
+    ["install", "claude", 409, "busy"],
+    ["install", "codex", 202, "queued"],
+    ["cancel", "codex", 200, "cancelled"],
+    ["cancel", "codex", 404, "not-running"],
+    ["cancel", "claude", 202, "cancelling"],
+  ]) {
+    const response = await request("/harnesses/" + action, { id });
+    assert.equal(response.status, status, code);
+    assert.equal((await response.json()).code, code);
+  }
+});
+
+test("version routes refresh reopened pickers and detach reads after a manual check", { timeout: 15000 }, async (t) => {
+  const { root, base, logs, request } = await fixture(t);
   const read = async (id, target = "harnesses") => {
     const response = await request(`/${target}/versions?id=${id}`);
     assert.equal(response.status, 200, logs());

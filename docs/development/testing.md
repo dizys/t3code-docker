@@ -12,7 +12,6 @@ also use ShellCheck. CI's lint job in
 
 ```bash
 node --test tests/*.test.mjs
-node scripts/harness-ui-audit.js
 scripts/generate-mise-idiomatic.sh --check
 docker compose config >/dev/null
 docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null

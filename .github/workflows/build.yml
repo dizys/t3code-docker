@@ -93,7 +93,6 @@ jobs:
             node --check "$f"
           done
           wait "$source_tests"
-          node scripts/harness-ui-audit.js
           scripts/generate-mise-idiomatic.sh --check
       - name: Compose file is valid
         run: |

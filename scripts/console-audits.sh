@@ -10,6 +10,15 @@ case "${1:-}" in
       scripts/*-ui-audit.js scripts/ui-audit.js scripts/setup-bridge-audit.js \
       scripts/credentials-ui-audit.mjs tests/fixtures/{credentials,credential-keys}.mjs
     exit 0 ;;
+  serve)
+    mkdir -p "$root/docker"
+    ln -s /opt/t3-setup "$root/docker/setup"
+    T3_PREINSTALL=none /usr/local/bin/entrypoint.sh env T3_SETUP_KEY=fixture /usr/local/bin/node /opt/t3-setup/server.mjs &
+    server=$!
+    trap 'kill "$server" 2>/dev/null || true' EXIT
+    curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/hello
+    export NODE_PATH=/opt/t3-mcp/node_modules T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs T3_GATEWAYS_MODULE=/opt/t3-setup/gateways.mjs
+    set -- "$2" fixture ;;
   stage)
     docker exec "$2" mkdir -p "$root/docker"
     docker exec "$2" ln -s /opt/t3-setup "$root/docker/setup"

@@ -217,6 +217,19 @@ jobs:
 
       - name: Stage the verified pinned runtime
         run: node scripts/pr-runtime.mjs stage
+      - name: Run layout suites in the browser build without exporting the image
+        id: layouts
+        if: matrix.suite != 'core' && matrix.suite != 'browser' && !startsWith(matrix.suite, 'lifecycle-')
+        run: |
+          scripts/console-audits.sh archive > layouts.tar
+          cat >> Dockerfile <<'EOF'
+
+          FROM browser AS layouts
+          ADD layouts.tar /tmp/t3-console-audits/
+          ARG SUITE
+          RUN bash /tmp/t3-console-audits/scripts/console-audits.sh serve "$SUITE"
+          EOF
+          echo 'target=layouts' >> "$GITHUB_OUTPUT"
       # The amd64 runner has a containerd image store. Build directly into it.
       - uses: docker/setup-buildx-action@v3
         if: matrix.platform == 'arm64'
@@ -224,27 +237,16 @@ jobs:
         with:
           context: .
           build-contexts: t3-native-build=./native-context
-          target: ${{ env.VARIANT }}
+          target: ${{ steps.layouts.outputs.target || env.VARIANT }}
+          no-cache-filters: ${{ steps.layouts.outputs.target }}
           platforms: linux/${{ matrix.platform }}
-          load: true
+          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || 'type=docker' }}
           tags: ${{ env.TEST_IMAGE }}
           build-args: |
+            SUITE=${{ matrix.suite }}
             IMAGE_VERSION=${{ github.ref_name }}@${{ github.sha }}
             IMAGE_VARIANT=${{ env.VARIANT }}
           cache-from: type=gha,scope=${{ env.VARIANT }}-${{ matrix.platform }}
-      - name: Run every layout in the native browser image
-        if: matrix.suite != 'core' && matrix.suite != 'browser' && !startsWith(matrix.suite, 'lifecycle-')
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: |
-          docker run -d --name audit -e T3_PREINSTALL=none t3code:browser \
-            env T3_SETUP_KEY=fixture /usr/local/bin/node /opt/t3-setup/server.mjs
-          trap 'docker inspect --format "{{json .State}}" audit; docker logs --tail 80 audit' ERR
-          trap 'docker rm -f audit' EXIT
-          scripts/console-audits.sh stage audit
-          docker exec audit curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/hello
-          scripts/console-audits.sh run audit "$SUITE" fixture
-
       - name: Agent lifecycle on a dedicated runner
         if: startsWith(matrix.suite, 'lifecycle-')
         env:

@@ -1060,7 +1060,6 @@ native_controls() {
   wait "$first" || result=1
   return "$result"
 }
-check "native auth, skills, resources, MCP and gateways across seven agents" "native_controls >>\"$UI_AUDIT_LOG\" 2>&1"
 
 # T3 learns about each agent through its settings file, as soon as the agent
 # lands. Read it the way T3 does: each points at the agent's launcher, which
@@ -1501,6 +1500,9 @@ install_answers_then_finishes() {
   docker exec -u t3 "$NAME" grep -q '^exec .*/home/t3/.local/share/mise/installs/grok/' /home/t3/.local/share/t3-harness/launchers/grok/grok
 }
 check "install from the page answers at once and finishes in the background" install_answers_then_finishes
+# Grok must be back on disk before the isolated CLI probes can run.
+native_controls >>"$UI_AUDIT_LOG" 2>&1 &
+native_pid=$!
 
 # Any other mise tool, added from the Toolchains page: found in mise's registry,
 # installed at an exact version into the global config, runnable from a login
@@ -2104,6 +2106,7 @@ docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 if [ "$HAS_BROWSER" -eq 1 ]; then
   check "T3 Code reaches the console through Settings" "wait $bridge_pid"
 fi
+check "native auth, skills, resources, MCP and gateways across seven agents" "wait $native_pid"
 check "the setup service did not crash-loop" 'setup_logs="$(docker logs "$NAME" 2>&1)" && [[ "$setup_logs" != *"setup service exited"* ]]'
 
 if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then

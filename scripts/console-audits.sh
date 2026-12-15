@@ -21,9 +21,9 @@ case "${1:-}" in
       "$2" bash "$root/scripts/console-audits.sh" "$3" "$4" ;;
 esac
 
-skills=(skills skills-hooks skills-update)
+skills=(skills skills-update)
 settings=(auto-update mcp gateways console-editor)
-files=(files files-change files-space)
+files=(files files-change files-space skills-hooks)
 forms=(context layers row form-drafts credentials)
 case "${1:-}" in
   forms) audits=("${forms[@]}") ;;

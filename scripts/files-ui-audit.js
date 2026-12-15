@@ -24,6 +24,12 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
   await runCases(cases,async([theme,variant,width,height,frameWidth,frameHeight],scope)=>{
    const phone=(frameWidth||width)<640,small=(frameWidth||width)<(TAB?640:1024),embedded=TAB||variant.startsWith('embedded');
    const context=await scope.context(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'}),page=await context.newPage(),api=createFilesFixtures();
+   await page.clock.install();
+   const tick = () => target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+   const poll = async () => {
+    await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/files/list') && !!response.request().headers()['if-none-match']), page.clock.fastForward(5200)]);
+    await tick();
+   };
    const errors=[],requests=[];let gate=null,readError=false;
    page.on('pageerror',error=>{errors.push(error.message);console.error(variant,theme,'PAGE ERROR',error.stack);});
    await routeConsole(page,{status:()=>statusFor('skills'),ports:()=>portsFor('ready')});
@@ -91,9 +97,8 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
     else await target.locator('[data-cmd="files.view"][data-view="sizes"]').click();
     await target.locator('[role="treegrid"] [data-files-tree-row]').first().waitFor();
     const collapse=target.getByRole('button',{name:'Collapse node_modules',exact:true});await collapse.waitFor();
-    await target.getByRole('button',{name:'Collapse node_modules',exact:true}).waitFor();
     assert(await target.locator('[data-files-tree-row][aria-level="2"]').count()>0);await fits();await shot('sizes');
-    await target.getByRole('button',{name:'Collapse node_modules',exact:true}).click();await target.getByRole('button',{name:'Expand node_modules',exact:true}).click();
+    await collapse.click();await target.getByRole('button',{name:'Expand node_modules',exact:true}).click();
    };
    // Managed and credential badges used to consume the complete filename lane,
    // especially beside Details in an embedded modal or a scaled laptop window.
@@ -109,7 +114,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
     if(variant==='embedded-modal'&&theme==='dark'){
      const lane=target.locator('.tc-files-crumbs');
      assert.ok(await lane.evaluate(el=>el.scrollWidth>el.clientWidth),'The fixture has overflowing ancestors');
-     await lane.evaluate(el=>{el.scrollLeft=0;});await page.waitForTimeout(5200);
+     await lane.evaluate(el=>{el.scrollLeft=0;});await poll();
      assert.equal(await lane.evaluate(el=>el.scrollLeft),0,'A background poll does not reset horizontal exploration');
      await page.locator('iframe').evaluate(frame=>{frame.style.width='1050px';});
      await target.waitForFunction(()=>{const el=document.querySelector('.tc-files-crumbs [aria-current="location"]');if(!el)return false;const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;});
@@ -137,7 +142,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await file.click();await target.locator('.tc-fprev').waitFor();assert.match(await target.locator('.tc-fprev').innerText(),/reactStrictMode/);await fits();await shot('preview');
    // Polling keeps the same row and field objects. A preview has an explicit close.
    await target.evaluate(()=>{window.__filesRow=document.querySelector('[data-files-row][data-path$="next.config.mjs"]');});
-   await page.waitForTimeout(5200);
+   await poll();
    assert.equal(await target.evaluate(()=>window.__filesRow===document.querySelector('[data-files-row][data-path$="next.config.mjs"]')),true);
    if(!await target.getByRole('button',{name:'Close details',exact:true}).count()){await page.screenshot({path:path.join(out,variant+'-'+theme+'-lost-details.png')});console.error('Lost details',await target.evaluate(()=>({top:Kit.top()?.kind,layers:document.querySelectorAll('.tc-layer').length,close:[...document.querySelectorAll('[aria-label="Close details"]')].map(x=>({html:x.outerHTML,inert:!!x.closest('[inert]')})),text:document.body.innerText.slice(-3000)})),errors,requests.slice(-8));}
    await target.getByRole('button',{name:'Close details',exact:true}).click();
@@ -181,7 +186,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await target.evaluate(()=>{location.hash='files';});await target.locator('[data-files-row]').first().waitFor();gate.resolve();gate=null;await page.waitForTimeout(100);
    assert.equal(await target.evaluate(()=>location.hash),'#files');assert.match(await target.locator('#files-browser').innerText(),/ml-experiments/);
    // Leaving the page stops the Files poller.
-   await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;await page.waitForTimeout(5200);assert.equal(requests.length,before);
+   await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;await page.clock.fastForward(5200);await tick();assert.equal(requests.length,before);
    assert.deepEqual(errors,[],'No page exceptions');console.log(`${variant} ${theme}: passed`);
   },{name:'Files',output:out});
  }finally{await browser.close();}

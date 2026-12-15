@@ -234,10 +234,12 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: |
-          docker run -d --name audit -e T3_PREINSTALL=none -e T3_SETUP_KEY=fixture t3code:browser
+          docker run -d --name audit -e T3_PREINSTALL=none t3code:browser \
+            env T3_SETUP_KEY=fixture /usr/local/bin/node /opt/t3-setup/server.mjs
+          trap 'docker inspect --format "{{json .State}}" audit; docker logs --tail 80 audit' ERR
           trap 'docker rm -f audit' EXIT
           scripts/console-audits.sh stage audit
-          docker exec audit curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/
+          docker exec audit curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/hello
           scripts/console-audits.sh run audit "$SUITE" fixture
 
       - name: Smoke, services and lifecycle in isolated containers

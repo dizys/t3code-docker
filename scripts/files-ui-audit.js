@@ -106,9 +106,14 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    if(!phone){
     await visit('files/home/'+deepPath.slice('/home/t3/'.length));await target.locator('[data-files-row][data-path$="runtime-metadata.json"]').waitFor();
     await target.evaluate(()=>document.fonts.ready);await fits();
-    const currentCrumb=target.locator('.tc-files-crumbs [aria-current="location"]');
-    await currentCrumb.waitFor();
-    assert.equal(await currentCrumb.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;}),true,'The current folder is visible after a deep navigation and managed-path read');
+    // The Managed badge changes the available width before ResizeObserver reveals the folder.
+    const waitForCurrentFolder=()=>target.waitForFunction(path=>{
+     const crumb=document.querySelector('.tc-files-crumbs [aria-current="location"]');
+     if(crumb?.dataset.path!==path)return false;
+     const r=crumb.getBoundingClientRect(),p=crumb.parentElement.getBoundingClientRect();
+     return r.width>0&&r.height>0&&r.left>=p.left-1&&r.right<=p.right+1;
+    },deepPath,{timeout:2000});
+    await waitForCurrentFolder();
     await shot('deep-path');
     if(variant==='embedded-modal'&&theme==='dark'){
      const lane=target.locator('.tc-files-crumbs');
@@ -116,7 +121,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
      await lane.evaluate(el=>{el.scrollLeft=0;});await poll();
      assert.equal(await lane.evaluate(el=>el.scrollLeft),0,'A background poll does not reset horizontal exploration');
      await page.locator('iframe').evaluate(frame=>{frame.style.width='1050px';});
-     await target.waitForFunction(()=>{const el=document.querySelector('.tc-files-crumbs [aria-current="location"]');if(!el)return false;const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;});
+     await waitForCurrentFolder();
      await page.locator('iframe').evaluate(frame=>{frame.style.width='1100px';});
     }
     await target.getByRole('button',{name:'Go to folder',exact:true}).click();await target.locator('#files-goto-input').waitFor();assert.equal(await target.locator('#files-goto-input').inputValue(),deepPath,'The complete path remains available for editing');await page.keyboard.press('Escape');

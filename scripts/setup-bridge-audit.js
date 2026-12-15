@@ -234,10 +234,28 @@ const run = async base => {
     await network.send('Network.emulateNetworkConditions',{offline:false,latency:1800,downloadThroughput:512000,uploadThroughput:128000});
     try {
       for(const route of hello.nav.groups.flatMap(group=>group.pages.map(page=>page.route))) {
-        const started=Date.now();await page.locator('.t3-setup-nav [data-route="'+route+'"]').click();
+        const link=page.locator('.t3-setup-nav [data-route="'+route+'"]');
+        // Measure input to the first matching frame, excluding Playwright's pre-click scrolling and polling.
+        await link.evaluate(el=>{
+          window.__routeTime=null;
+          el.addEventListener('click',event=>{
+            const route=el.dataset.route;
+            const measure=()=>{
+              const ms=performance.now()-event.timeStamp;
+              const body=document.querySelector('.t3-setup-frame')?.contentDocument?.body;
+              const current=document.querySelector('.t3-setup-nav [aria-current=page]');
+              const ready=body?.dataset.consoleRoute===route && current?.dataset.route===route && current.checkVisibility();
+              if(ms>=1200 || ready) window.__routeTime=ms;
+              else requestAnimationFrame(measure);
+            };
+            requestAnimationFrame(measure);
+          },{once:true,capture:true});
+        });
+        await link.click();
         await frame.waitForFunction(route=>document.body.dataset.consoleRoute===route,route,{timeout:1200});
         await page.locator('.t3-setup-nav [data-route="'+route+'"][aria-current=page]').waitFor({timeout:1200});
-        timings.push({route,ms:Date.now()-started});
+        await page.waitForFunction(()=>window.__routeTime!==null,null,{timeout:1200});
+        timings.push({route,ms:await page.evaluate(()=>window.__routeTime)});
       }
       if(OUTPUT)fs.writeFileSync(path.join(OUTPUT,'slow-navigation.json'),JSON.stringify({networkLatencyMs:1800,documents,timings},null,2));
       expect(timings.every(t=>t.ms<1200),'every Setup page switches before the throttled network round trip',JSON.stringify(timings));

@@ -930,8 +930,7 @@ check "the image build is stamped and reported ($VARIANT)" version_is_stamped
 # container runs the default, so what follows is what someone pulling `latest`
 # gets.
 printf '\nFirst-start setup (T3_PREINSTALL default)\n'
-status_json() { docker exec "${1:-$NAME}" sh -c \
-  "curl -sS --max-time 25 -b ${2:-/tmp/jar} http://127.0.0.1:3774/status"; }
+status_json() { docker exec "$NAME" curl -sS --max-time 25 -b /tmp/jar http://127.0.0.1:3774/status; }
 # The page's lifecycle buttons, driven the way the page drives them. An install
 # answers as soon as it holds the lock (202) and finishes in the background, so
 # a slow download cannot outlive the request behind a tunnel; the page learns
@@ -981,6 +980,31 @@ else
   status_json | jq '{setup: {state: .setup.state, items: [.setup.items[] | {kind, id, state, error}]},
     harnesses: [.harnesses[] | {id, installed, runnable, version, failure}]}' || true
 fi
+
+# This container exercises a separate first-start plan while the main one installs optional agents.
+env_token_reads_as_signed_in() {
+  local name="${NAME}-env" snapshot deadline=$((SECONDS + 260))
+  docker run -d --name "$name" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
+    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null || return 1
+  while (( SECONDS < deadline )); do
+    if snapshot="$(docker exec "$name" curl -fsS --max-time 20 -H 'x-t3-setup-key: envkey' http://127.0.0.1:3774/status 2>/dev/null)"; then
+      jq -e '
+        .setup.state == "finished" and [.setup.items[].id] == ["claude"] and
+        (.harnesses | INDEX(.id) | .claude.signedIn == true and
+          ([.codex, .grok, .cursor] | all(.installed == false and has("signedIn") and .signedIn == null)))
+      ' <<<"$snapshot" >/dev/null && return 0
+      jq -e '.setup.items[]? | select(.state == "failed")' <<<"$snapshot" >/dev/null && break
+    elif [[ $(docker inspect -f '{{.State.Running}}' "$name") != true ]]; then
+      break
+    fi
+    sleep 2
+  done
+  docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$name"
+  jq '{state: .setup.state, items: [.setup.items[]? | {id,state}], agents: [.harnesses[]? | {id,installed,signedIn}]}' <<<"$snapshot"
+  return 1
+}
+env_token_reads_as_signed_in >>"$UI_AUDIT_LOG" 2>&1 &
+env_pid=$!
 
 # Optional agents wait for someone to ask. Ask the way the Agents page does.
 optional_agents_install() {
@@ -1280,35 +1304,7 @@ check "a provider key signs Pi in, and removing it signs Pi out" pi_key_signs_in
 check "an unknown agent is refused" \
   "auth_post '{\"agent\":\"bogus\",\"key\":\"x\"}' /auth/apikey | grep -q error"
 
-# The panel used to decide this from a credentials file on disk, which misses
-# every credential that never lands there. T3 Code honours ANTHROPIC_API_KEY and
-# CLAUDE_CODE_OAUTH_TOKEN, so a container holding one showed as authenticated in
-# T3 Code and "Not signed in" here. Ask each CLI instead. This container only
-# preinstalls Claude, which also proves the variable picks a subset, and that a
-# harness that is not installed reads as unknown rather than signed out.
-env_token_reads_as_signed_in() {
-  docker rm -f "${NAME}-env" >/dev/null 2>&1 || true
-  docker run -d --name "${NAME}-env" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
-    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null
-  retry 25 "docker exec ${NAME}-env sh -c \"curl -sS --max-time 5 -c /tmp/envjar \
-    -d 'key=envkey' -o /dev/null http://127.0.0.1:3774/login && \
-    curl -fsS --max-time 20 -b /tmp/envjar http://127.0.0.1:3774/status | grep -q harnesses\"" || return 1
-  for _ in $(seq 1 60); do
-    [ "$(status_json "${NAME}-env" /tmp/envjar | jq -r '.setup.state // ""' 2>/dev/null)" = finished ] && break
-    sleep 4
-  done
-  retry 10 claude_reads_signed_in_from_env
-}
-claude_reads_signed_in_from_env() {
-  status_json "${NAME}-env" /tmp/envjar | python3 -c '
-import json, sys
-s = json.load(sys.stdin)
-h = {a["id"]: a for a in s["harnesses"]}
-only_claude = [i["id"] for i in s["setup"]["items"]] == ["claude"]
-others_unknown = all(h[i]["signedIn"] is None and not h[i]["installed"] for i in ("codex", "grok", "cursor"))
-sys.exit(0 if h["claude"]["signedIn"] is True and only_claude and others_unknown else 1)'
-}
-check "an env-var Claude credential reads as signed in" env_token_reads_as_signed_in
+check "an env-var Claude credential reads as signed in" "wait $env_pid"
 docker rm -f "${NAME}-env" >/dev/null 2>&1 || true
 
 # Reading it correctly once is not enough: a cached verdict would keep saying

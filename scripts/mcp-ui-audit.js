@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // The actual MCP interface against isolated, synthetic settings. All POSTs
 // are intercepted; no real agent configuration or MCP server is touched.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
 const { statusFor, portsFor, routeConsole, framed, unlock, visit } = require('./lib/console-fixtures.cjs');
 const { createMcpFixtures } = require('./lib/mcp-fixtures.cjs');
 const { checkChipFocus } = require('./lib/chip-focus.cjs');
@@ -14,14 +13,12 @@ const TAB = process.env.T3_UI_AUDIT_TAB === '1';
 const out = process.env.T3_MCP_UI_OUTPUT || '/tmp/t3-mcp-ui-audit'; fs.mkdirSync(out, { recursive: true });
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  try {
+  await withBrowser(async browser => {
     const variants = (TAB ? [480,639,640,704,1040].map(w=>'tab-'+w) : ['desktop', 'phone', 'embedded', 'embedded-phone']);
     const cases = ['light', 'dark'].flatMap(theme => variants.map(variant => [theme, variant]));
     await runCases(cases, async ([theme, variant], scope) => {
       const embedded = TAB || variant.startsWith('embedded'), phone = TAB ? Number(variant.slice(4))<640 : variant === 'phone' || variant === 'embedded-phone', viewport = TAB ? {width:Number(variant.slice(4)),height:900} : phone ? { width: 390, height: 844 } : variant === 'embedded' ? { width: 1198, height: 878 } : { width: 1440, height: 900 };
-      const context = await scope.context(browser, { viewport, colorScheme: theme, reducedMotion: 'reduce' });
-      const page = await context.newPage(), mcp = createMcpFixtures(), errors = [], calls = [];
+      const page = await scope.page(browser, { viewport, colorScheme: theme, reducedMotion: 'reduce' }), mcp = createMcpFixtures(), errors = [], calls = [];
       let failRead = false, failRemoval = false, linkGate = null, readGate = null, parseGate = null, createGate = null, conflictLink = false, conflictSave = false, unreadableStore = false, installedOverride = null;
       page.on('pageerror', error => errors.push(error.message));
       const status = () => { const s = statusFor('skills'); if (installedOverride) for (const agent of s.harnesses) agent.installed = installedOverride.includes(agent.id); s.context.mcp = mcp.status(); return s; };
@@ -347,5 +344,5 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
       console.log(`${variant} ${theme}: matrix, secrets, per-agent off, draft/poll guards, snippet, consent, partial removal, failed/late reads passed`);
 
     }, { name: 'MCP', output: out });
-  } finally { await browser.close(); }
+  });
 })().catch(error => { console.error(error); process.exitCode = 1; });

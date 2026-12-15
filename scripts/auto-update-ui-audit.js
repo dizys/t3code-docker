@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // The Updates page against a running console: automatic-update switches and
 // schedules, the T3 Code risk confirmation, update checks and their failures.
 // Policy saves and checks are intercepted: this audit cannot change a real
@@ -7,8 +7,6 @@ const { runCases } = require('./lib/browser-audit-cases.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-let chromium;
-try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require("playwright-core")); }
 const base = process.argv[2] || "http://127.0.0.1:23780/__setup/";
 const key = process.argv[3] || "dev";
 const output = process.env.T3_AUTO_UPDATE_UI_OUTPUT || "/tmp/t3-auto-update-ui-audit";
@@ -72,15 +70,13 @@ const geometry = () => {
   fixtureStatus.setup = { ...fixtureStatus.setup, state: 'finished', items: [
     { kind: 'agent', id: 'opencode', name: 'OpenCode', state: 'failed', error: failure },
   ] };
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/chromium", args: ["--no-sandbox"] });
-  try {
+  await withBrowser(async browser => {
     const runs = [[320, 740, false], [360, 800, false], [390, 844, false], [1100, 1000, false], [390, 844, true], [1198, 878, true]];
     const widths = process.env.T3_AUTO_UPDATE_UI_WIDTHS?.split(',').map(Number);
     const cases = runs.filter(([width]) => !widths || widths.includes(width)).flatMap(variant => ['light', 'dark'].map(theme => [theme, ...variant]));
     await runCases(cases, async ([theme, width, height, embedded], scope) => {
       const fixture = structuredClone(fixtureStatus);
-      const context = await scope.context(browser, { viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' });
-      const host = await context.newPage(), errors = [], saved = [];
+      const host = await scope.page(browser, { viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' }), errors = [], saved = [];
       let page = host;
       host.on('pageerror', (error) => errors.push(error.message));
       let policy = freshPolicy();
@@ -673,5 +669,5 @@ const geometry = () => {
       assert.deepEqual(errors, []);
       console.log(`PASS ${tag}: startup failures, switches, release checks, Rust failure deduplication and delayed retry recovery`);
     }, { name: 'Updates', output });
-  } finally { await browser.close(); }
+  });
 })().catch((error) => { console.error(error); process.exitCode = 1; });

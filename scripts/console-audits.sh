@@ -38,7 +38,7 @@ export T3_UI_AUDIT_SCREENSHOTS=failures T3_CREDENTIALS_UI_WIDTHS=390,640,1280
 status=0
 for audit in "${audits[@]}"; do
   # Native keyboard scrolling needs an idle browser during Skills update review.
-  workers=2
+  workers=3
   if [[ "$audit" == skills-update ]]; then workers=1; fi
   script="$audit-ui-audit.js"
   if [[ "$audit" == credentials ]]; then script="$audit-ui-audit.mjs"; fi

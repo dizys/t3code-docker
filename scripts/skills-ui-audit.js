@@ -1,9 +1,7 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // Real console + in-memory API. No mutations reach a running agent or server.
 // See CONTRIBUTING.md for the documented Playwright browser-audit workflow.
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -52,8 +50,7 @@ const checkSelect = async (page, select, theme) => {
   await page.emulateMedia({ forcedColors: 'none' });
 };
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  try {
+  await withBrowser(async browser => {
     const variants = TAB ? [480,639,640,704,1040].map(w=>[w,900,true]) : [[1440, 900], [1024, 900], [390, 844], [360, 720], [820, 900], [1198, 878, true]];
     const cases = ['light', 'dark'].filter(theme => !process.env.T3_SKILLS_UI_THEMES || process.env.T3_SKILLS_UI_THEMES.split(',').includes(theme)).flatMap(theme => variants.filter(([width]) => !process.env.T3_SKILLS_UI_WIDTHS || process.env.T3_SKILLS_UI_WIDTHS.split(',').includes(String(width))).map(variant => [theme, ...variant]));
     await runCases(cases, async ([theme, width, height, embedded], scope) => {
@@ -754,5 +751,5 @@ const checkSelect = async (page, select, theme) => {
         assert.equal(await target.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'new availability controls fit the page');
       }
     }, { name: 'Skills', output });
-  } finally { await browser.close(); }
+  });
 })().catch(error => { console.error(error); process.exitCode = 1; });

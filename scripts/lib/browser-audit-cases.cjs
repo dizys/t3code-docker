@@ -9,7 +9,7 @@ async function runCases(cases, work, {
   workers = process.env.T3_UI_AUDIT_WORKERS ?? '1', log = console.log,
 } = {}) {
   workers = Number(workers);
-  if (![1, 2].includes(workers)) throw new Error('T3_UI_AUDIT_WORKERS must be 1 or 2');
+  if (![1, 2, 3].includes(workers)) throw new Error('T3_UI_AUDIT_WORKERS must be 1, 2 or 3');
   if (!cases.length) throw new Error(name + ': no scenarios selected');
   const results = new Array(cases.length), failures = [];
   let next = 0;
@@ -64,4 +64,11 @@ async function runCases(cases, work, {
   return results;
 }
 
-module.exports = { runCases };
+async function withBrowser(work, options = {}) {
+  let chromium;
+  try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'], ...options });
+  try { return await work(browser); } finally { await browser.close(); }
+}
+
+module.exports = { runCases, withBrowser };

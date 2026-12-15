@@ -82,11 +82,11 @@ from the [browser audit reference](ui-audits.md). Audits use the existing
 Playwright installation, optionally supplied through `NODE_PATH`, and Chromium
 through `CHROME_PATH`.
 
-For local scenario concurrency, set `T3_UI_AUDIT_WORKERS=2`. CI uses two workers
+Set `T3_UI_AUDIT_WORKERS` to 1, 2 or 3 locally. CI uses three workers
 for Skills library/hooks, Files, the shared editor, Updates, MCP and Gateways.
 Each scenario owns its context, fixtures and cleanup. ZIP downloads have a
 separate HTTP fixture. A PR with a published matching runtime runs Skills,
-Settings (including the shared editor), Files and forms on separate browser
+Settings (including the shared editor), Files (including Skills hooks) and forms on separate browser
 runners on each architecture. The forms job covers Context, overlay motion,
 rows, drafts and Vault in addition to the 122 queued scenarios across the
 other three jobs. Other builds run them inside smoke. Layout and pairing

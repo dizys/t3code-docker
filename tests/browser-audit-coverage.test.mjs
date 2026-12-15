@@ -35,7 +35,7 @@ const loader = `
 const Module = require('node:module'), path = require('node:path');
 const original = Module._load;
 Module._load = function(request, ...args) {
-  if (request.endsWith('/browser-audit-cases.cjs')) return { runCases: async cases => console.log('CASES:' + JSON.stringify(cases)) };
+  if (request.endsWith('/browser-audit-cases.cjs')) return { ...original.call(this, request, ...args), runCases: async cases => console.log('CASES:' + JSON.stringify(cases)) };
   if (request === 'playwright' || request === 'playwright-core') return { chromium: { launch: async () => ({ close: async () => {} }) } };
   return original.call(this, request, ...args);
 };

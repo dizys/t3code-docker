@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // Shared source editing and selection geometry, using only in-memory APIs.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
-let chromium; try { ({chromium} = require('playwright')); } catch { ({chromium} = require('playwright-core')); }
 const {routeConsole, statusFor, portsFor, framed, unlock} = require('./lib/console-fixtures.cjs');
 const {createFilesFixtures} = require('./lib/files-fixtures.cjs');
 const {createSkillsFixtures} = require('./lib/skills-fixtures.cjs');
@@ -16,8 +15,6 @@ const requested = (process.env.T3_EDITOR_UI_VARIANTS || '').split(',').filter(Bo
 const selected = variants.filter(([name])=>!requested.length||requested.includes(name));
 assert(selected.length,'Select at least one editor audit layout.');
 (async()=>{
-  // Playwright hides scrollbars by default, masking native/mirror viewport drift.
-  const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/usr/bin/chromium',args:['--no-sandbox'],ignoreDefaultArgs:['--hide-scrollbars']});
   let checks = 0;
   const alignment = async (field, label) => {
     const original = await field.inputValue();
@@ -65,10 +62,11 @@ assert(selected.length,'Select at least one editor audit layout.');
     await field.fill(original);
     await field.evaluate(input=>{input.style.scrollbarWidth='';input.scrollTop=0;input.scrollLeft=0;input.dispatchEvent(new Event('scroll'));});
   };
-  try {
+  // Playwright hides scrollbars by default, masking native/mirror viewport drift.
+  await withBrowser(async browser => {
     const cases=['light','dark'].flatMap(theme=>selected.map(variant=>[theme,...variant]));
     await runCases(cases,async([theme,name,width,height,embedded],scope)=>{
-      const context = await scope.context(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:process.env.T3_EDITOR_UI_MOTION || 'reduce'}), page = await context.newPage(), errors = [];
+      const page = await scope.page(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:process.env.T3_EDITOR_UI_MOTION || 'reduce'}), errors = [];
       const files = createFilesFixtures(), skills = createSkillsFixtures();
       page.on('pageerror', error => errors.push(error.message));
       await page.addInitScript(theme=>localStorage.setItem('t3-console-theme',theme),theme);
@@ -152,5 +150,5 @@ assert(selected.length,'Select at least one editor audit layout.');
       console.log(name+' '+theme+': editor and selection passed');
     },{name:'Shared editor',output});
     console.log(checks+' shared editor and selection checks passed');
-  } finally {await browser.close();}
+  }, { ignoreDefaultArgs: ['--hide-scrollbars'] });
 })().catch(error=>{console.error(error);process.exitCode=1;});

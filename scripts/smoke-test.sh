@@ -1712,12 +1712,12 @@ setup_bridge_works() {
   } >>"$UI_AUDIT_LOG"
 }
 if [ "$HAS_BROWSER" -eq 1 ]; then
+  setup_bridge_works &
+  bridge_pid=$!
   check "the console has no layout defects" \
     'docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
       -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
       "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
-  setup_bridge_works &
-  bridge_pid=$!
 fi
 
 check "the browser gets the client script verbatim" client_script_is_verbatim

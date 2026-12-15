@@ -1,4 +1,4 @@
-const { runCases } = require('./browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./browser-audit-cases.cjs');
 // Shared fixture boundary for the update/hook browser audits. Every request is
 // served from memory; a failed assertion cannot mutate an installed agent.
 const assert = require('node:assert/strict');
@@ -9,12 +9,10 @@ const { createSkillsFixtures } = require('./skills-fixtures.cjs');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { resolve, promise }; };
 const visible = (target, selector) => target.locator(selector).filter({ visible: true });
 const run = async (name, work) => {
-  let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
   const base = process.argv[2] || 'http://127.0.0.1:23785/__setup/', key = process.argv[3] || 'dev';
   const prefix = name === 'updates' ? 'T3_SKILL_UPDATE_UI' : 'T3_HOOKS_UI';
   const output = process.env[prefix + '_OUTPUT'] || '/tmp/t3-skills-' + name + '-ui'; fs.mkdirSync(output, { recursive: true });
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  try {
+  await withBrowser(async browser => {
     const variants = [[1440, 900], [1024, 900], [390, 844], [360, 640], [1198, 878, true]];
     const cases = ['light', 'dark'].filter(theme => !process.env[prefix + '_THEMES'] || process.env[prefix + '_THEMES'].split(',').includes(theme)).flatMap(theme => variants.filter(([width]) => !process.env[prefix + '_WIDTHS'] || process.env[prefix + '_WIDTHS'].split(',').includes(String(width))).map(variant => [theme, ...variant]));
     await runCases(cases, async ([theme, width, height, embedded], scope) => {
@@ -53,7 +51,7 @@ const run = async (name, work) => {
       console.log('Passed', name, theme, width, embedded ? 'embedded' : 'standalone');
 
     }, { name: 'Skills ' + name, output });
-  } finally { await browser.close(); }
+  });
 };
 const fits = async locator => locator.evaluate(element => { const box = element.getBoundingClientRect(); return box.top >= -1 && box.bottom <= innerHeight + 1 && box.left >= -1 && box.right <= innerWidth + 1 && element.scrollWidth <= element.clientWidth + 1; });
 module.exports = { run, visible, deferred, fits, assert };

@@ -8,16 +8,16 @@ const { runCases } = createRequire(import.meta.url)('../scripts/lib/browser-audi
 const quiet = { log: () => {} };
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-test('two workers execute every selected scenario exactly once without exceeding the bound', async () => {
-  const firstPair = deferred(), cases = Array.from({ length: 23 }, (_, i) => i), seen = [];
+for (const workers of [2, 3]) test(`${workers} workers execute every scenario once within the bound`, async () => {
+  const started = deferred(), cases = Array.from({ length: 23 }, (_, i) => i), seen = [];
   let active = 0, maximum = 0;
   const results = await runCases(cases, async value => {
     active++; maximum = Math.max(maximum, active); seen.push(value);
-    if (seen.length === 2) firstPair.resolve();
-    if (value < 2) await firstPair.promise;
+    if (seen.length === workers) started.resolve();
+    if (value < workers) await started.promise;
     await Promise.resolve(); active--;
-  }, { ...quiet, workers: 2 });
-  assert.equal(maximum, 2);
+  }, { ...quiet, workers });
+  assert.equal(maximum, workers);
   assert.deepEqual(seen.sort((a, b) => a - b), cases);
   assert.equal(results.length, cases.length);
   assert.ok(results.every(result => result.ok));
@@ -64,8 +64,8 @@ test('cleanup errors fail the audit but do not strand other cleanup or later sce
 });
 
 test('empty selections and invalid worker limits cannot produce a green audit', async () => {
-  for (const workers of [0, 3, -1, 1.5, '', 'two', '2junk']) {
-    await assert.rejects(runCases([1], async () => {}, { ...quiet, workers }), /must be 1 or 2/);
+  for (const workers of [0, 4, -1, 1.5, '', 'two', '2junk']) {
+    await assert.rejects(runCases([1], async () => {}, { ...quiet, workers }), /must be 1, 2 or 3/);
   }
   await assert.rejects(runCases([], async () => {}, { ...quiet, workers: 2 }), /no scenarios selected/);
 });

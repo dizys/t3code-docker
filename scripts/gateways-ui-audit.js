@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // The Gateways page through its real service, over stand-ins for T3, the Vault
 // and the network (scripts/lib/gateways-fixtures.cjs). Every request is
 // intercepted here, so nothing reaches a real gateway, agent or credential.
@@ -7,7 +7,6 @@ const { runCases } = require('./lib/browser-audit-cases.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
 const { statusFor, portsFor, routeConsole, framed, unlock, visit } = require('./lib/console-fixtures.cjs');
 const { createGatewaysFixtures } = require('./lib/gateways-fixtures.cjs');
 
@@ -20,15 +19,13 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
 const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  try {
+  await withBrowser(async browser => {
     const variants = (TAB ? [480, 639, 640, 704, 1040].map(width => 'tab-' + width) : ['desktop', 'phone', 'embedded', 'embedded-phone']).filter(variant => !only.length || only.includes(variant));
     const cases = ['light', 'dark'].flatMap(theme => variants.map(variant => [theme, variant]));
     await runCases(cases, async ([theme, variant], scope) => {
       const embedded = TAB || variant.startsWith('embedded'), phone = TAB ? Number(variant.slice(4)) < 640 : variant === 'phone' || variant === 'embedded-phone';
       const viewport = TAB ? { width: Number(variant.slice(4)), height: 820 } : phone ? { width: 390, height: 844 } : { width: 1280, height: 900 };
-      const context = await scope.context(browser, { viewport, colorScheme: theme, reducedMotion: 'reduce', hasTouch: phone });
-      const page = await context.newPage(), errors = [], calls = [];
+      const page = await scope.page(browser, { viewport, colorScheme: theme, reducedMotion: 'reduce', hasTouch: phone }), errors = [], calls = [];
       let fixture = createGatewaysFixtures({ scenario: 'empty' }), gate = null, gateRoute = null, conflict = false, installed = ['claude', 'codex', 'opencode', 'pi', 'grok'];
       page.on('pageerror', error => errors.push(error.message));
       const status = () => { const s = statusFor('skills'); for (const agent of s.harnesses) agent.installed = installed.includes(agent.id); return s; };
@@ -458,5 +455,5 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       console.log(`${variant} ${theme}: presets, drafts, failures, detection, management key, one add, no key left behind, MCP parity, cells, edit, inspector, conflicts, T3 away, removal passed`);
 
     }, { name: 'Gateways', output: out });
-  } finally { await browser.close(); }
+  });
 })().catch(error => { console.error(error); process.exitCode = 1; });

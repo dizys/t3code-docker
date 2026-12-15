@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const { runCases } = require('./lib/browser-audit-cases.cjs');
+const { runCases, withBrowser } = require('./lib/browser-audit-cases.cjs');
 // Real Files components, isolated API fixtures. Every filesystem call stays in
 // memory; this audit cannot touch projects, credentials or production APIs.
 // T3_FILES_UI_LAYOUT_ONLY=1 selects the focused responsive cases. The default
@@ -7,7 +7,6 @@ const { runCases } = require('./lib/browser-audit-cases.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-let chromium;try{({chromium}=require('playwright'));}catch{({chromium}=require('playwright-core'));}
 const {statusFor,portsFor,routeConsole,framed,unlock}=require('./lib/console-fixtures.cjs');
 const {createFilesFixtures}=require('./lib/files-fixtures.cjs');
 const base=process.argv[2]||'http://127.0.0.1:23830/__setup/',key=process.argv[3]||'dev';
@@ -18,12 +17,12 @@ const subset=process.env.T3_FILES_UI_VARIANTS?.split(',');
 const deepPath='/home/t3/.t3/agents/.local/share/mise/installs/muse-code/1.4.11-long-fixture-runtime-name';
 const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 (async()=>{
- const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/chromium',args:['--no-sandbox']});let checks=0;
- try{
+ let checks=0;
+ await withBrowser(async browser => {
   const cases=(process.env.T3_FILES_UI_THEMES?.split(',')||['light','dark']).flatMap(theme=>variants.filter(([variant])=>!subset||subset.includes(variant)).map(variant=>[theme,...variant]));
   await runCases(cases,async([theme,variant,width,height,frameWidth,frameHeight],scope)=>{
    const phone=(frameWidth||width)<640,small=(frameWidth||width)<(TAB?640:1024),embedded=TAB||variant.startsWith('embedded');
-   const context=await scope.context(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'}),page=await context.newPage(),api=createFilesFixtures();
+   const page = await scope.page(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'}),api=createFilesFixtures();
    await page.clock.install();
    const tick = () => target.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
    const poll = async () => {
@@ -189,6 +188,6 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;await page.clock.fastForward(5200);await tick();assert.equal(requests.length,before);
    assert.deepEqual(errors,[],'No page exceptions');console.log(`${variant} ${theme}: passed`);
   },{name:'Files',output:out});
- }finally{await browser.close();}
+ });
  console.log(`Files browser audit passed (${checks} layout checks). Screens: ${out}`);
 })().catch(error=>{console.error(error);process.exit(1);});

@@ -157,9 +157,11 @@ const run = async base => {
     expect(paired.ok(),'native pairing exchanges the disposable credential');
     await page.waitForURL(url=>!url.pathname.startsWith('/pair'),{waitUntil:'commit'});
     await visit(page,base+'/');
-    await visit(page,base+'/settings/general');await page.locator(ENTRY).waitFor();
+    // Agent sign-ins can change attention between the bridge's request and a second fetch.
+    const [helloRequest]=await Promise.all([page.waitForRequest(base+'/__setup/hello'),visit(page,base+'/settings/general')]);
+    await page.locator(ENTRY).waitFor();
     expect(await page.locator('.t3-setup-pill').count()===0,'the pill goes away after pairing');
-    const hello=await page.evaluate(()=>fetch('/__setup/hello').then(r=>r.json()));
+    const hello=await (await helloRequest.response()).json();
     expect(hello.signedIn&&hello.protocol===2&&hello.nav.groups.length>0,'authenticated hello provides the navigation registry');
     const pin=await page.locator(ENTRY).evaluate(button=>{
       const pin=button.closest('[data-t3-setup-entry]'),nav=pin.parentElement,previous=pin.previousElementSibling;
@@ -189,7 +191,7 @@ const run = async base => {
     expect(footer.gap===null||Math.abs(footer.gap-footer.padding)<=1,'Setup keeps only its own bottom inset',JSON.stringify(footer));
     expect(footer.actionVisible&&footer.withoutSetup===12,'native footer actions stay visible and removing Setup restores native spacing',JSON.stringify(footer));
     const badge=await page.locator('[data-t3-setup-entry] .t3-setup-badge').evaluate(el=>el.hidden?'':el.textContent);
-    expect(badge===(hello.attention>99?'99+':hello.attention?String(hello.attention):''),'the pin count matches authenticated hello');
+    expect(badge===(hello.attention>99?'99+':hello.attention?String(hello.attention):''),'the pin count matches authenticated hello',JSON.stringify({badge,attention:hello.attention}));
     await captureSettings(page,'desktop');
     await page.setViewportSize({width:1024,height:600});
     expect(await page.locator(ENTRY).evaluate(el=>el.getBoundingClientRect().bottom<innerHeight),'the pin remains visible at 600px height');

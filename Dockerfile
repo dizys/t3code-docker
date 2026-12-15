@@ -21,10 +21,7 @@ ARG T3_BUILD_NODE_IMAGE=node:26.13.1-trixie-slim
 
 FROM ${T3_BUILD_NODE_IMAGE} AS t3-build-node
 
-# ---------------------------------------------------------------------------
-# base - OS packages, trust anchors, the unprivileged user
-# ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS base
+FROM ${NODE_IMAGE} AS trust
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -53,6 +50,7 @@ RUN set -eux; \
           /etc/apt/sources.list.d/debian.sources; \
     fi
 
+FROM trust AS base
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \
     apt-get install -y --no-install-recommends \
@@ -197,12 +195,12 @@ RUN set -eux; \
       /home/t3/.cache/mise; \
     chown -R t3:t3 /home/t3/.config /home/t3/.local /home/t3/.cache
 
-# ---------------------------------------------------------------------------
-# core - base + full non-browser OS packages, T3 infrastructure, mise (from
-# base), and the harness installer. No baked harness executables, no baked
-# language runtimes, no browser.
-# ---------------------------------------------------------------------------
-FROM base AS t3-native-build
+# Native compilation needs the proxy trust settings but no services, agents or mise.
+FROM trust AS t3-native-build
+RUN apt-get -o Acquire::Retries=8 update && \
+    apt-get install -y --no-install-recommends ca-certificates git curl xz-utils && \
+    update-ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node
 COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs

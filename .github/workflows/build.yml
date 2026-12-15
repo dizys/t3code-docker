@@ -271,6 +271,27 @@ jobs:
           wait "$smoke" || status=1
           exit "$status"
 
+  pr-nightly:
+    needs: pr-native
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *runners
+    steps:
+      - *checkout
+      - *node
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-${{ needs.pr-native.outputs.nightly }}-${{ matrix.platform }}
+          path: native-output
+      - name: Verify nightly projects, crash recovery and both upgrade paths
+        env:
+          NATIVE_VERSION: ${{ needs.pr-native.outputs.nightly }}
+          NATIVE_ARCH: ${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}
+        run: bash scripts/verify-native-runtime.sh
+
   build:
     name: ${{ matrix.target }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
@@ -382,7 +403,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@$digest" >> "$GITHUB_ENV"
 
-      - name: Stage the tested nightly in the native image
+      - name: Stage the nightly archive in the native image
         env:
           T3_RUNTIME_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_RUNTIME_SMOKE_VERSION: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -11,8 +11,7 @@ const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-opencode-auth-cli-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-opencode-auth-cli-');
   const executable = path.join(home, 'opencode'), resolver = path.join(home, 'provider.mjs');
   const modeFile = path.join(home, 'mode.json'), calls = path.join(home, 'calls.jsonl');
   await fs.writeFile(executable, `#!${process.execPath}

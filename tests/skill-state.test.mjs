@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import * as fs from "node:fs/promises";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 import { configSnapshot } from "../docker/setup/skills/state.mjs";
 import { writeCodexSkillConfig } from "../docker/setup/skills/codex.mjs";
 
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-state-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-skill-state-");
   const put = async (relative, content = "---\nname: review\ndescription: Review changes\n---\nLocal instructions.\n") => {
     const file = path.join(home, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); return file;
   };

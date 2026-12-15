@@ -269,7 +269,7 @@ const fakeService = async (name, handler) => {
 };
 
 /** The router in front of the two fakes, on its own loopback port. */
-const routerFor = async ({ t3, setup, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false }) => {
+const routerFor = async (t, { t3, setup, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false }) => {
   const lines = [];
   const server = createRouterServer({
     t3: { host: "127.0.0.1", port: t3.port },
@@ -278,6 +278,7 @@ const routerFor = async ({ t3, setup, setupPrefix = DEFAULT_SETUP_PREFIX, truste
     trustedProxy,
     log: (line) => lines.push(line),
   });
+  t.after(() => closeAll(server, ...[t3?.server, setup?.server].filter(Boolean)));
   const port = await listen(server);
   return { server, port, lines };
 };
@@ -309,8 +310,7 @@ const deadPort = async () => {
 test("requests reach the service their path belongs to, with path and query intact", async (t) => {
   const t3 = await fakeService("t3");
   const setup = await fakeService("setup");
-  const router = await routerFor({ t3, setup });
-  t.after(() => closeAll(router.server, t3.server, setup.server));
+  const router = await routerFor(t, { t3, setup });
 
   for (const [path, service] of [
     ["/", "t3"], ["/settings/general", "t3"], ["/assets/index-abc.js", "t3"], ["/.well-known/t3/environment", "t3"],
@@ -324,24 +324,21 @@ test("requests reach the service their path belongs to, with path and query inta
 
 test("the setup page off: /__setup is T3 Code's like any other path", async (t) => {
   const t3 = await fakeService("t3");
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   assert.equal(JSON.parse((await request(router.port, { path: "/__setup/" })).body).service, "t3");
 });
 
 test("a custom prefix routes that prefix, and /__setup is T3's", async (t) => {
   const t3 = await fakeService("t3");
   const setup = await fakeService("setup");
-  const router = await routerFor({ t3, setup, setupPrefix: "/setup" });
-  t.after(() => closeAll(router.server, t3.server, setup.server));
+  const router = await routerFor(t, { t3, setup, setupPrefix: "/setup" });
   assert.equal(JSON.parse((await request(router.port, { path: "/setup/hello" })).body).service, "setup");
   assert.equal(JSON.parse((await request(router.port, { path: "/__setup/hello" })).body).service, "t3");
 });
 
 test("upstreams see the visitor's Host, the forwarded headers, and none of this hop's", async (t) => {
   const t3 = await fakeService("t3");
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   await request(router.port, { path: "/x", headers: { host: "t3.example.com", "x-forwarded-proto": "https", "x-forwarded-host": "evil.example.com", "x-forwarded-for": "198.51.100.9", connection: "keep-alive, x-gone", "x-gone": "1", cookie: "t3_session_3773_ab=v" } });
   const seen = t3.seen.at(-1);
   assert.equal(seen.headers.host, "t3.example.com");
@@ -354,8 +351,7 @@ test("upstreams see the visitor's Host, the forwarded headers, and none of this 
 
 test("a trusted proxy's https reaches the upstream, so setup cookies stay Secure", async (t) => {
   const t3 = await fakeService("t3");
-  const router = await routerFor({ t3, setup: null, trustedProxy: true });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3, setup: null, trustedProxy: true });
   await request(router.port, { path: "/x", headers: { host: "internal:8080", "x-forwarded-proto": "https", "x-forwarded-host": "t3.example.com", "x-forwarded-for": "203.0.113.7" } });
   const seen = t3.seen.at(-1);
   assert.equal(seen.headers["x-forwarded-proto"], "https");
@@ -372,8 +368,7 @@ test("every Set-Cookie comes back, and statuses, redirects and HEAD pass through
     res.writeHead(201, "Made", ["Set-Cookie", "a=1; Path=/", "Set-Cookie", "b=2; Path=/", "Content-Type", "text/plain", "Content-Length", "5"]);
     res.end(req.method === "HEAD" ? undefined : "hello");
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
 
   const res = await request(router.port, { path: "/cookies" });
   assert.equal(res.status, 201);
@@ -396,8 +391,7 @@ test("a large upload arrives intact, chunked or with a length", async (t) => {
     req.on("data", (c) => hash.update(c));
     req.on("end", () => res.end(hash.digest("hex")));
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const payload = randomBytes(8 * 1024 * 1024);
   const expected = createHash("sha256").update(payload).digest("hex");
 
@@ -423,8 +417,7 @@ test("Expect: 100-continue is answered here and the body still arrives", async (
     req.on("data", (c) => (n += c.length));
     req.on("end", () => res.end(String(n)));
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const answer = await new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port: router.port, method: "POST", path: "/", agent: false, headers: { expect: "100-continue", "content-length": 3 } });
     req.on("continue", () => req.end("abc"));
@@ -445,8 +438,7 @@ test("a streamed response arrives as it is written, not when it ends", async (t)
     res.write("data: first\n\n");
     finish = () => res.end("data: last\n\n");
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const first = await new Promise((resolve, reject) => {
     const req = http.get({ host: "127.0.0.1", port: router.port, path: "/events", agent: false }, (res) => {
       res.once("data", (chunk) => {
@@ -468,8 +460,7 @@ test("a visitor who leaves mid-response closes the upstream request too", async 
     res.write("partial");
     res.on("close", () => upstreamClosed(res.writableFinished));
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   await new Promise((resolve) => {
     const req = http.get({ host: "127.0.0.1", port: router.port, path: "/long", agent: false }, (res) => {
       res.once("data", () => {
@@ -485,8 +476,7 @@ test("a visitor who leaves mid-response closes the upstream request too", async 
 test("an upstream that is not listening yet gets a page that waits, or JSON, and one log line", async (t) => {
   const t3 = { port: await deadPort() };
   const setup = { port: await deadPort() };
-  const router = await routerFor({ t3, setup });
-  t.after(() => closeAll(router.server));
+  const router = await routerFor(t, { t3, setup });
 
   const page = await request(router.port, { path: "/", headers: { accept: "text/html,application/xhtml+xml" } });
   assert.equal(page.status, 503);
@@ -514,12 +504,12 @@ test("an upstream that is not listening yet gets a page that waits, or JSON, and
 
 test("a service that comes up is reached at once, and saying so is logged once", async (t) => {
   const port = await deadPort();
-  const router = await routerFor({ t3: { port }, setup: null });
+  const router = await routerFor(t, { t3: { port }, setup: null });
   assert.equal((await request(router.port, { path: "/" })).status, 503);
   const t3 = http.createServer((req, res) => res.end("up"));
   t3.listen(port, "127.0.0.1");
   await once(t3, "listening");
-  t.after(() => closeAll(router.server, t3));
+  t.after(() => closeAll(t3));
   const res = await request(router.port, { path: "/" });
   assert.equal(res.status, 200);
   assert.equal(res.body.toString(), "up");
@@ -537,8 +527,7 @@ test("a visitor who gives up before the answer is not logged as the service fail
     socket.on("end", () => socket.end());
     arrived();
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
 
   const req = http.get({ host: "127.0.0.1", port: router.port, path: "/slow", agent: false });
   req.on("error", () => {});
@@ -556,8 +545,7 @@ test("a visitor who gives up before the answer is not logged as the service fail
 
 test("requests cut short are logged at most once a minute, and never mark the service down", async (t) => {
   const t3 = await fakeService("t3", (req) => req.socket.destroy());
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   for (let i = 0; i < 3; i++) await request(router.port, { path: `/${i}` });
   assert.equal(router.lines.length, 1);
   assert.match(router.lines[0], /^T3 Code on 127\.0\.0\.1:\d+ dropped a request \(ECONNRESET\)$/);
@@ -565,8 +553,7 @@ test("requests cut short are logged at most once a minute, and never mark the se
 
 test("an upstream that dies before answering is a 502, not a hang", async (t) => {
   const t3 = await fakeService("t3", (req) => req.socket.destroy());
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const res = await request(router.port, { path: "/", headers: { accept: "application/json" } });
   assert.equal(res.status, 502);
   assert.match(JSON.parse(res.body).error, /T3 Code didn't answer/);
@@ -574,8 +561,7 @@ test("an upstream that dies before answering is a 502, not a hang", async (t) =>
 
 test("keep-alive connections to the upstream are reused", async (t) => {
   const t3 = await fakeService("t3", (req, res) => res.end(String(req.socket.remotePort)));
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const first = (await request(router.port, { path: "/a" })).body.toString();
   const second = (await request(router.port, { path: "/b" })).body.toString();
   assert.equal(first, second, "the second request rode the first one's connection");
@@ -583,8 +569,7 @@ test("keep-alive connections to the upstream are reused", async (t) => {
 
 test("the server's timeouts suit a load balancer in front and long requests", async (t) => {
   const t3 = await fakeService("t3");
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   assert.equal(router.server.requestTimeout, 0, "no five-minute cap on an upload");
   assert.ok(router.server.keepAliveTimeout > 60_000, "outlasts a 60-second balancer idle timeout");
   assert.ok(router.server.headersTimeout > router.server.keepAliveTimeout);
@@ -624,8 +609,7 @@ const UPGRADE = (path, extra = "") => `GET ${path} HTTP/1.1\r\nHost: t3.example.
 test("a WebSocket upgrade is switched through, with its headers, and bytes flow both ways", async (t) => {
   const t3 = await fakeService("t3");
   echoUpgrades(t3.server);
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
 
   const { text, socket } = await rawExchange(router.port, UPGRADE("/ws") + "early", /\r\n\r\n[\s\S]*early/);
   assert.match(text, /^HTTP\/1\.1 101 Switching Protocols\r\n/);
@@ -658,8 +642,7 @@ test("closing either end of an upgraded connection closes the other", async (t) 
     socket.on("close", () => noteClosed());
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
 
   const { socket } = await rawExchange(router.port, UPGRADE("/ws"), /\r\n\r\n/);
   assert.ok(upstreamSocket);
@@ -677,16 +660,14 @@ test("an upgrade the upstream refuses comes back as its answer", async (t) => {
   t3.server.on("upgrade", (req, socket) => {
     socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Length: 12\r\n\r\nno session\r\n");
   });
-  const router = await routerFor({ t3, setup: null });
-  t.after(() => closeAll(router.server, t3.server));
+  const router = await routerFor(t, { t3 });
   const { text } = await rawExchange(router.port, UPGRADE("/ws"), /no session/);
   assert.match(text, /^HTTP\/1\.1 401 Unauthorized\r\n/);
   assert.match(text, /no session/);
 });
 
 test("an upgrade to a service that is not up gets a 503, not a dropped connection", async (t) => {
-  const router = await routerFor({ t3: { port: await deadPort() }, setup: null });
-  t.after(() => closeAll(router.server));
+  const router = await routerFor(t, { t3: { port: await deadPort() }, setup: null });
   const { text } = await rawExchange(router.port, UPGRADE("/ws"), /\}$/);
   assert.match(text, /^HTTP\/1\.1 503 Service Unavailable\r\n/);
   assert.match(text, /retry-after: 2/i);
@@ -697,8 +678,7 @@ test("upgrades under the setup prefix go to the setup page", async (t) => {
   const t3 = await fakeService("t3");
   const setup = await fakeService("setup");
   echoUpgrades(setup.server);
-  const router = await routerFor({ t3, setup });
-  t.after(() => closeAll(router.server, t3.server, setup.server));
+  const router = await routerFor(t, { t3, setup });
   const { text, socket } = await rawExchange(router.port, UPGRADE("/__setup/live"), /\r\n\r\n/);
   assert.match(text, /^HTTP\/1\.1 101/);
   socket.destroy();

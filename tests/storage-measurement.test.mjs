@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { promises as fs } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { testDirectory } from "./lib/test-directory.mjs";
 import test from "node:test";
 import { promisify } from "node:util";
 import { measureStorage } from "../docker/harness/storage/system.mjs";
 
 const exec = promisify(execFile);
 async function root(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-du-overflow-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-du-overflow-");
   return root;
 }
 

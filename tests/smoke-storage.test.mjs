@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { CONSOLE_SCRIPTS, loadAssets, renderConsole } from "../docker/setup/page.mjs";
@@ -16,8 +16,7 @@ const functionBody = (name) => {
   return match[0];
 };
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-smoke-storage-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-smoke-storage-");
   const assetsRoot = path.join(root, "assets"), page = path.join(root, "page.html");
   const assets = loadAssets();
   for (const { path: asset, code } of assets.console) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { createPiAuth, parsePiModelList, piAgentDir, piEnvCredentials, PI_KEY_PROVIDERS, PI_CREDENTIAL_ENV, readPiAuth } from '../docker/harness/pi-auth.mjs';
 import { CATALOGUE } from '../docker/harness/catalogue.mjs';
@@ -9,8 +9,7 @@ import { detectAuth } from '../docker/harness/probe.mjs';
 import { authFixture } from './fixtures/opencode-auth.mjs';
 
 const tempHome = async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-pi-auth-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-pi-auth-');
   return home;
 };
 const authPath = (home) => path.join(home, '.pi/agent/auth.json');

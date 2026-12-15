@@ -2,15 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 import { ORIGIN_FILE } from "../docker/setup/skills/origins.mjs";
 import { resolveSkillSource } from "../docker/setup/skills/sources.mjs";
 import { autoUpdateCandidate } from "../docker/setup/skills/update-review.mjs";
 
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-updates-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-skill-updates-");
   let pause = null;
   let guide = "Original guide", executable = false, failure = false, removed = false, calls = 0;
   const source = "https://github.com/example/skills/tree/main/skills/review";
@@ -141,8 +140,7 @@ test("a Git source cannot supply its own tracking metadata", async (t) => {
 });
 
 test("a batch checks one repository once, refreshes on the next batch, and isolates missing installations", async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-batch-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-skill-batch-");
   let calls = 0, nativeCalls = 0, failure = false;
   const source = "example/library", skills = Array.from({ length: 20 }, (_, i) => {
     const name = "skill-" + i, content = `---\nname: ${name}\ndescription: Example skill\n---\nOriginal\n`;
@@ -178,8 +176,7 @@ test("a batch checks one repository once, refreshes on the next batch, and isola
 });
 
 test("duplicate-source precedence is preserved through tracked update checks and replacement", async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-source-updates-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-source-updates-");
   const markdown = body => "---\nname: review\ndescription: Review changes\n---\n" + body + "\n";
   const files = [
     { path: ".example-agent/skills/review/SKILL.md", object: "a".repeat(40), data: markdown("Agent variant") },

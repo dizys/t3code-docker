@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import * as fs from "node:fs/promises";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 
 const markdown = (name, body = "Use the project conventions.") => `---\nname: '${name}'\ndescription: >\n  A useful\n  local workflow.\n---\n${body}\n`;
 async function fixture(t, io = fs) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-files-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-skill-files-");
   const put = async (relative, content) => { const file = path.join(home, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); return file; };
   const service = createSkillsService({ home, env: {}, io });
   const read = async (provider, name) => { const row = (await service.list(provider)).skills.find((skill) => skill.name === name); assert.ok(row, name); return service.read(provider, row.id); };

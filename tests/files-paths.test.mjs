@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import test from 'node:test';
 import { normalizePath, validateName, displayPath, inside, isSecret, canonicalEntry, createPathPolicy } from '../docker/setup/files/paths.mjs';
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-files-paths-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, 't3-files-paths-');
   const home = path.join(root, 'home'), workspace = path.join(root, 'workspace');
   for (const dir of [home, workspace, path.join(home, '.t3/userdata'), path.join(home, '.t3/agents/.codex'), path.join(home, '.ssh'), path.join(home, '.local/share/mise')]) await fs.mkdir(dir, { recursive: true });
   await fs.symlink(path.join(home, '.t3/agents/.codex'), path.join(home, '.codex'));

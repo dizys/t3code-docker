@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { spawnSync } from 'node:child_process';
 import { delivery, deliveredNames, secretValues } from '../docker/setup/credentials/deliver.mjs';
 import { detect } from '../docker/setup/credentials/detect.mjs';
@@ -129,8 +129,7 @@ test('deliveredNames needs no real secrets, so it can\'t leak any', () => {
 
 // ---- git, for real ----------------------------------------------------------
 async function gitHome(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-vault-git-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, 't3-vault-git-');
   return { cwd: root, env: { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: path.join(root, 'config'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } };
 }
 const git = ({ cwd, env }, extra, args, input) => spawnSync('git', args, { cwd, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: 10000 });

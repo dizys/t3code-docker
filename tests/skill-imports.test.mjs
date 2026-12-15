@@ -2,14 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { createSkillsService, skillRoots, skillMetadata } from "../docker/setup/skills.mjs";
 import { createSkillImporter } from "../docker/setup/skills/imports.mjs";
 import { localSkillPolicy } from "../docker/setup/skills/files.mjs";
 const markdown = (body = "Use the reviewed workflow.") => `---\nname: review\ndescription: Review changes\n---\n${body}\n`;
 async function fixture(t, options = {}) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-import-test-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-import-test-");
   const put = async (name, content) => { const file = path.join(home, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); return file; };
   const source = await put("source/review/SKILL.md", markdown()); await put("source/review/references/guide.md", "Source reference");
   const script = await put("source/review/check.sh", "#!/bin/sh\nexit 0\n"); await fs.chmod(script, 0o755);

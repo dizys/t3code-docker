@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 const { runCases } = createRequire(import.meta.url)('../scripts/lib/browser-audit-cases.cjs');
 const quiet = { log: () => {} };
@@ -71,8 +71,7 @@ test('empty selections and invalid worker limits cannot produce a green audit', 
 });
 
 test('unwritable diagnostics cannot strand cleanup or the remaining cases', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 't3-audit-diagnostics-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testDirectory(t, 't3-audit-diagnostics-');
   const output = path.join(directory, 'file');
   await fs.writeFile(output, 'This is not a directory.');
   const visited = [], closed = [];
@@ -95,8 +94,7 @@ test('failure logs expose the original assertion beneath the scenario summaries'
 });
 
 test('image smoke skips routine captures but still records the failing page before teardown', async t => {
-  const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-captures-'));
-  t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const output = await testDirectory(t, 't3-captures-');
   const events = [];
   const page = { screenshot: async options => events.push(path.basename(options.path)) };
   const browser = { newContext: async () => ({ pages: () => [page], close: async () => events.push('close') }) };

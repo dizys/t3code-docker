@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import * as fs from "node:fs/promises";
 import { opencodeConfigRoot, ensureOpencodeLayout, normalizeOpencodeConfig, ensureOpencodeConfig } from "../docker/setup/opencode-config.mjs";
 import { skillRoots } from "../docker/setup/skills.mjs";
 import { writeProviderMcpEntry, readProviderMcp } from "../docker/setup/mcp/adapters.mjs";
 
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-opencode-config-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-opencode-config-");
   return { home, env: {} };
 }
 

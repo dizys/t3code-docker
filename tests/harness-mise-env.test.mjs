@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { createRunner } from '../docker/harness/io.mjs';
 import { use, latest, writeEnv } from '../docker/harness/mise.mjs';
 
 test('npm lifecycle scripts can run Node with an unconfigured mise shim, without changing global policy', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-npm-node-env-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, 't3-npm-node-env-');
   const dataDir = path.join(root, 'custom-data'), shims = path.join(dataDir, 'shims');
   await fs.mkdir(shims, { recursive: true });
   await fs.writeFile(path.join(shims, 'node'), '#!/bin/sh\nprintf "No version is set for shim: node\\n" >&2\nexit 93\n', { mode: 0o700 });

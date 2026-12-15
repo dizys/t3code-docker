@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { createSkillsService } from '../docker/setup/skills.mjs';
 
 test('reach describes all eight agents with overridden, missing and aliased roots', async t => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-reach-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-reach-');
   const env = { CLAUDE_CONFIG_DIR: 'custom-claude', CODEX_HOME: 'custom-codex', XDG_CONFIG_HOME: 'custom-config', GROK_HOME: 'custom-grok' };
   await fs.mkdir(path.join(home, 'physical'));
   await fs.mkdir(path.join(home, 'custom-claude')); await fs.mkdir(path.join(home, 'custom-codex'));
@@ -29,8 +28,7 @@ test('reach describes all eight agents with overridden, missing and aliased root
 });
 
 test('reach fails closed on an unreadable package lock without scanning skills', async t => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-reach-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-reach-');
   await fs.mkdir(path.join(home, '.agents'));
   await fs.writeFile(path.join(home, '.agents/.skill-lock.json'), '{ invalid');
   const result = await createSkillsService({ home, env: {} }).reach();

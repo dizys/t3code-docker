@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { createFilesSizesIndex } from '../docker/harness/storage/files-sizes.mjs';
 import { countProjects } from '../docker/harness/storage/system.mjs';
 
 async function fixture(t, extra = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-files-sizes-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, 't3-files-sizes-');
   const options = { file: path.join(root, 'state/files-sizes.json.gz'), home: path.join(root, 'home'), workspace: path.join(root, 'workspace'), ...extra };
   return { root, options, index: createFilesSizesIndex(options) };
 }

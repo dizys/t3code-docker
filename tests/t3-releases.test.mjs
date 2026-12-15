@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,8 +20,7 @@ const sums = (version = VERSION) => ["x64", "arm64"].map((arch) => `${digest}  $
 const source = async (url) => new Response(url.endsWith("/SHA256SUMS") ? sums(/\/v([^/]+)\/SHA256SUMS$/.exec(url)[1]) : JSON.stringify(url.endsWith("/latest") ? entry("0.1.0") : [entry()]));
 
 async function world(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-release-test-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-release-test-");
   return root;
 }
 

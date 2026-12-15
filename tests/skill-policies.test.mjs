@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import * as fs from "node:fs/promises";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 import { parseSettings, userPolicy } from "../docker/setup/skills/policies.mjs";
 import { inspectClaudeSkills, inspectOpenCodeSkills } from "../docker/setup/skills/native.mjs";
 
 async function fixture(t, provider = "claude", major = 2, content = '{\n "env": {"FIXTURE": "preserved"}\n}\n', io = fs) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-policies-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-skill-policies-");
   const root = path.join(home, provider === "claude" ? ".claude" : ".config/opencode"), file = path.join(root, "skills/review/SKILL.md");
   const config = path.join(root, provider === "claude" ? "settings.json" : "opencode.jsonc");
   await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, "---\nname: review\ndescription: Review changes\n---\nFixture.\n");

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import test from 'node:test';
 import { readText, rawFile, parseRange, PREVIEW_BYTES, EDIT_BYTES } from '../docker/setup/files/text.mjs';
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-files-text-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true })); return root;
+  const root = await testDirectory(t, 't3-files-text-'); return root;
 }
 const bytesOf = async stream => { const chunks = []; for await (const chunk of stream) chunks.push(chunk); return Buffer.concat(chunks); };
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { AGENT_NAMES, agentResourcePaths } from '../docker/setup/agent-resources.mjs';
 import { agentsMdTargets, contextStatus, providerInstructionState, setProviderInstructionMode, readProviderAgentsMd, writeProviderAgentsMd, writeAgentsMd } from '../docker/setup/context.mjs';
 import { createMcpService } from '../docker/setup/mcp.mjs';
@@ -12,8 +12,7 @@ import { createSkillsService, skillRoots } from '../docker/setup/skills.mjs';
 import { skillAdapter } from '../docker/setup/skills/adapters.mjs';
 import { parse } from '../docker/setup/vendor/toml-patch.mjs';
 const fixture = async t => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-all-agents-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-all-agents-');
   return { home, baseDir: path.join(home, '.t3'), env: { HOME: home }, io: fs };
 };
 const put = async (file, text) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, text); };

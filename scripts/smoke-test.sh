@@ -1018,90 +1018,64 @@ sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "code
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
 
-# Setup writes Pi's auth.json itself (Pi has no command that saves a key), so
-# the installed Pi must read those keys back, beside a /login subscription.
-pi_auth_native() {
-  local executable
-  docker cp scripts/pi-auth-smoke.mjs "$NAME:/tmp/pi-auth-smoke.mjs" >/dev/null 2>&1 || return 1
-  executable="$(status_json | jq -r '.harnesses[] | select(.id == "pi") | .executable')"
-  [ -n "$executable" ] && [ "$executable" != null ] || { printf 'No managed executable returned for pi\n'; return 1; }
-  docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs "$NAME" node /tmp/pi-auth-smoke.mjs "$executable"
+native_probe() {
+  local script=$1
+  shift
+  printf 'Checking %s for %s\n' "$script" "$id"
+  docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs \
+    -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs \
+    -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs \
+    "$NAME" node "/tmp/$script-smoke.mjs" "$@" "$executable" || failed=1
 }
-check "keys saved for Pi sit beside subscriptions and the installed Pi reads them" "pi_auth_native >>\"$UI_AUDIT_LOG\" 2>&1"
 
-# Exercise the modules actually copied into this image with its exact managed
-# executables. All provider settings/skills live in each script's scratch home;
-# no credential, prompt or model request is needed.
-native_skill_controls_work() {
-  local id executable script
+native_agents() {
+  local id executable failed=0
+  for id in "$@"; do
+    if ! executable="$(jq -er --arg id "$id" '.harnesses[] | select(.id == $id) | .executable | select(type == "string" and length > 0)' <<<"$agent_status")"; then
+      printf 'No managed executable returned for %s\n' "$id"
+      failed=1
+      continue
+    fi
+    case "$id" in
+      claude|opencode) native_probe skills-policy "$id" ;;
+      codex) native_probe skills-native ;;
+    esac
+    case "$id" in
+      claude|codex|opencode) native_probe skills-import "$id" ;;
+      grok|muse|pi) native_probe agent-resources-native "$id" ;;
+    esac
+    case "$id" in
+      codex) native_probe skills-hooks ;;
+      opencode) native_probe opencode-auth; native_probe opencode-config ;;
+      pi) native_probe pi-auth ;;
+    esac
+    native_probe mcp-native "$id"
+    case "$id" in
+      claude|codex|opencode|pi|grok) native_probe gateways-native "$id" ;;
+    esac
+  done
+  return "$failed"
+}
+
+native_controls() {
+  local script agent_status first result=0
   docker exec -u t3 "$NAME" bash -lc '
     test -n "$OPENCODE_CONFIG_DIR" &&
     test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
     test -d "$OPENCODE_CONFIG_DIR" && test ! -L "$OPENCODE_CONFIG_DIR"
-  ' || return 1
-  docker cp scripts/skills-native-smoke.mjs "$NAME:/tmp/skills-native-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-policy-smoke.mjs "$NAME:/tmp/skills-policy-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-import-smoke.mjs "$NAME:/tmp/skills-import-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-hooks-smoke.mjs "$NAME:/tmp/skills-hooks-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/opencode-auth-smoke.mjs "$NAME:/tmp/opencode-auth-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/opencode-config-smoke.mjs "$NAME:/tmp/opencode-config-smoke.mjs" >/dev/null 2>&1 || return 1
-  for id in claude codex opencode; do
-    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
-    [ -n "$executable" ] && [ "$executable" != null ] || { printf 'No managed executable returned for %s\n' "$id"; return 1; }
-    printf 'Checking native skill controls for %s (%s)\n' "$id" "$executable"
-    if [ "$id" = codex ]; then script=skills-native-smoke.mjs; else script=skills-policy-smoke.mjs; fi
-    if [ "$id" = codex ]; then
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$executable" || return 1
-    else
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$id" "$executable" || return 1
-    fi
-    docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs "$id" "$executable" || return 1
-    if [ "$id" = codex ]; then
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-hooks-smoke.mjs "$executable" || return 1
-    fi
-    if [ "$id" = opencode ]; then
-      docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs "$NAME" node /tmp/opencode-auth-smoke.mjs "$executable" || return 1
-      docker exec -u t3 -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs "$NAME" node /tmp/opencode-config-smoke.mjs "$executable" || return 1
-    fi
+  ' || result=1
+  for script in pi-auth skills-{native,policy,import,hooks} opencode-{auth,config} agent-resources-native mcp-native gateways-native; do
+    docker cp "$SCRIPT_DIR/$script-smoke.mjs" "$NAME:/tmp/$script-smoke.mjs" || return 1
   done
+  agent_status="$(status_json)" || return 1
+  # Each probe owns its home and ports. Keep one agent's CLI invocations serial.
+  native_agents opencode claude muse &
+  first=$!
+  native_agents codex pi grok cursor || result=1
+  wait "$first" || result=1
+  return "$result"
 }
-check "native skill controls work with the installed Claude, Codex and OpenCode" "native_skill_controls_work >>\"$UI_AUDIT_LOG\" 2>&1"
-
-native_agent_resources_work() {
-  local id executable
-  docker cp scripts/agent-resources-native-smoke.mjs "$NAME:/tmp/agent-resources-native-smoke.mjs" >/dev/null 2>&1 || return 1
-  for id in grok muse pi; do
-    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
-    [ -n "$executable" ] && [ "$executable" != null ] || return 1
-    docker exec -u t3 -e T3_SETUP_DIR=file:///opt/t3-setup/ "$NAME" node /tmp/agent-resources-native-smoke.mjs "$id" "$executable" || return 1
-  done
-}
-check "Grok, Muse and Pi load managed instructions, skills and native skill settings" "native_agent_resources_work >>\"$UI_AUDIT_LOG\" 2>&1"
-
-native_mcp_controls_work() {
-  local id executable
-  docker cp scripts/mcp-native-smoke.mjs "$NAME:/tmp/mcp-native-smoke.mjs" >/dev/null 2>&1 || return 1
-  for id in claude codex opencode cursor grok muse pi; do
-    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
-    [ -n "$executable" ] && [ "$executable" != null ] || return 1
-    docker exec -u t3 -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs \
-      -e T3_NATIVE_PROCESS_MODULE=/opt/t3-harness/native-process.mjs \
-      "$NAME" node /tmp/mcp-native-smoke.mjs "$id" "$executable" || return 1
-  done
-}
-check "native MCP local and HTTP settings work in all seven standalone agents" "native_mcp_controls_work >>\"$UI_AUDIT_LOG\" 2>&1"
-
-native_gateways_work() {
-  local id executable
-  docker cp scripts/gateways-native-smoke.mjs "$NAME:/tmp/gateways-native-smoke.mjs" >/dev/null 2>&1 || return 1
-  for id in claude codex opencode pi grok; do
-    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
-    [ -n "$executable" ] && [ "$executable" != null ] || return 1
-    docker exec -u t3 -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs \
-      "$NAME" node /tmp/gateways-native-smoke.mjs "$id" "$executable" || return 1
-  done
-}
-check "gateway settings work through the real Claude, Codex, OpenCode, Pi and Grok" "native_gateways_work >>\"$UI_AUDIT_LOG\" 2>&1"
+check "native auth, skills, resources, MCP and gateways across seven agents" "native_controls >>\"$UI_AUDIT_LOG\" 2>&1"
 
 # T3 learns about each agent through its settings file, as soon as the agent
 # lands. Read it the way T3 does: each points at the agent's launcher, which

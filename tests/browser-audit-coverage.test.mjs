@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 // The loader patches Node's module system, so the child must be Node.
 // `process.execPath` is Bun under `bun test`, which hangs on this script.
@@ -48,8 +48,7 @@ require(entry);
 // Fourteen sequential browser-stub spawns: seconds under Node, longer under
 // Bun's slower startup, and over Bun's five-second default test timeout.
 test('all ten audit entrypoints retain every original theme, viewport and embed scenario', { timeout: 120_000 }, async t => {
-  const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-audit-coverage-'));
-  t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const output = await testDirectory(t, 't3-audit-coverage-');
   const archive = execFileSync('bash', ['scripts/console-audits.sh', 'archive'], { maxBuffer: 8 << 20 });
   execFileSync('tar', ['-xf', '-', '-C', output], { input: archive });
   const scripts = path.join(output, 'scripts');

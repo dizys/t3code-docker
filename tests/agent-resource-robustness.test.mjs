@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { writeAgentsMd, providerInstructionState, setProviderInstructionMode, readProviderAgentsMd, contextStatus } from '../docker/setup/context.mjs';
 import { createSkillsService } from '../docker/setup/skills.mjs';
 import { createMcpService } from '../docker/setup/mcp.mjs';
@@ -11,8 +11,7 @@ import { parse } from '../docker/setup/vendor/toml-patch.mjs';
 const put = async (file, content) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content); };
 const markdown = name => `---\nname: ${name}\ndescription: Probe robustness.\n---\n# Skill\n`;
 async function fixture(t, provider = 'codex') {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-resources-robust-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-resources-robust-');
   const root = path.join(home, provider === 'pi' ? '.pi/agent' : '.' + provider);
   const options = { home, env: {}, io: fs, baseDir: path.join(home, '.t3') };
   await writeAgentsMd(fs, options.baseDir, '# Shared');

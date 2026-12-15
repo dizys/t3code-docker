@@ -2,13 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { parseSkillSource, resolveSkillSource, runSourceGit, SOURCE_LIMITS } from "../docker/setup/skills/sources.mjs";
 import { skillMetadata } from "../docker/setup/skills.mjs";
 const markdown = (name = "review", body = "Review changes.") => `---\nname: '${name}'\ndescription: >\n  Review useful\n  changes.\n---\n${body}\n`;
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-source-test-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-source-test-");
   const put = async (name, data) => { const file = path.join(home, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, data); return file; };
   return { home, put, resolve: (source, options = {}) => resolveSkillSource(source, { home, metadata: skillMetadata, ...options }) };
 }

@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
 import { pathToFileURL } from 'node:url';
 import { files, creates, patchAgentResources } from '../docker/runtime/patches/agent-resources.mjs';
@@ -12,8 +12,7 @@ import { patches } from '../docker/runtime/patches/index.mjs';
 
 // Run the production bridge modules with only type syntax erased.
 async function moduleFor(t, name) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 't3-resource-bridge-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testDirectory(t, 't3-resource-bridge-');
   const text = await fs.readFile(new URL('../docker/runtime/patches/' + name + '.ts', import.meta.url), 'utf8');
   const file = path.join(directory, name + '.mjs');
   await fs.writeFile(file, stripTypeScriptTypes(text, { mode: 'transform' }));

@@ -1,4 +1,4 @@
-// Trial the real patched binary against the same upstream native version.
+// Trial the patch against upstream or upgrade a previously shipped nightly.
 // Every server, session, project and database belongs to a disposable home.
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -12,7 +12,9 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createGatewayT3 } from "../docker/setup/gateways/t3.mjs";
 import { createT3Api } from "../docker/setup/t3-api.mjs";
-import { createRuntimeManager } from "../docker/runtime/manager.mjs";
+import { distributionIndex, fromIndex } from "../docker/runtime/distribution.mjs";
+import { compareVersions } from "../docker/harness/version.mjs";
+import { createRuntimeManager, installRelease } from "../docker/runtime/manager.mjs";
 import { releaseForVersion, unpackRelease, archiveStem } from "../docker/runtime/releases.mjs";
 import { runtimePaths, readJson, readSelection, selectedRuntime, writeJson } from "../docker/runtime/state.mjs";
 import { PATCH_REVISION, distributionBlob } from "../docker/runtime/distribution-spec.mjs";
@@ -22,11 +24,16 @@ import { verifyGatewayQuota } from "./lib/gateway-quota-smoke.mjs";
 const execute = promisify(execFile), binary = path.resolve(process.argv[2]);
 const manifest = JSON.parse(await fs.readFile(path.join(path.dirname(binary), "package.json"), "utf8"));
 assert.equal(manifest.containerPatch?.revision, PATCH_REVISION);
-const version = manifest.version, root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-integration-smoke-"));
+const version = manifest.version;
+const baseline = "0.1.16-nightly.20261211.6068";
+const migration = process.argv[4] === "--older-nightly";
+if (migration && process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && compareVersions(version, baseline) <= 0) {
+  console.log(`Historical rebuild ${version} predates the migration from ${baseline}.`);
+  process.exit(0);
+}
+const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-integration-smoke-"));
 let supervisor, stopped, api;
 try {
-  const original = path.join(root, "upstream"); await fs.mkdir(original);
-  const upstream = await unpackRelease(original, await releaseForVersion(version));
   const home = path.join(root, "home"), workspace = path.join(root, "Work spaces 世界");
   const shims = path.join(root, "shims"), shell = path.join(root, "bash"), browserReceipt = path.join(root, "browser-helper");
   await fs.mkdir(home); await fs.mkdir(workspace); await fs.mkdir(shims);
@@ -41,10 +48,28 @@ exec "$T3_INFRA_NODE" "$@"
 `, { mode: 0o755 });
   const env = { PATH: process.env.PATH, SHELL: shell, LANG: "C.UTF-8", HOME: home, T3CODE_HOME: path.join(home, ".t3"), T3_WORKSPACE: workspace,
     T3_INFRA_NODE: process.execPath, T3_SMOKE_SHIMS: shims, T3_SMOKE_BROWSER_RECEIPT: browserReceipt,
-    T3_INFRA_BINARY: path.join(upstream, "t3"), T3_RUN_DIR: path.join(root, "run"), XDG_CONFIG_HOME: path.join(home, ".config"),
+    T3_RUN_DIR: path.join(root, "run"), XDG_CONFIG_HOME: path.join(home, ".config"),
     CODEX_HOME: path.join(home, ".codex"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), GIT_CONFIG_GLOBAL: path.join(root, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" };
+  env.T3_SETUP_BRIDGE = new URL("../docker/t3-client/setup-bridge.js", import.meta.url).pathname;
+  env.T3_INFRA_BINARY = binary;
+  if (!migration) {
+    const original = path.join(root, "upstream"); await fs.mkdir(original);
+    env.T3_INFRA_BINARY = path.join(await unpackRelease(original, await releaseForVersion(version)), "t3");
+  }
+  const paths = runtimePaths(env);
+  if (migration) {
+    const digest = "sha256:f8aa3bf5f11a1ce0532cf8325f9fc36d04803b9a56469b7e8bc362ccb2d57327";
+    const index = await distributionIndex(digest, { expectedPatch: null });
+    assert.equal(index.digest, digest);
+    assert.equal(index.version, baseline);
+    assert.ok(version.includes("-nightly.") && compareVersions(version, index.version) > 0);
+    const release = await fromIndex(index, { fetcher: fetch, arch: process.arch });
+    await installRelease(paths, { ...release, compatibleFeed: true }, { env, bridge: env.T3_SETUP_BRIDGE });
+    await writeJson(paths.selection, { schema: 1, channel: "nightly", version: index.version, patchRevision: release.patchRevision });
+  }
+  const initial = await selectedRuntime(paths);
   await fs.writeFile(env.GIT_CONFIG_GLOBAL, "[user]\n name = Integration smoke\n email = smoke@example.test\n");
-  const issued = await execute(env.T3_INFRA_BINARY, ["auth", "session", "issue", "--ttl", "5m", "--subject", "integration-smoke", "--json"], { env, timeout: 60_000 });
+  const issued = await execute(initial.binary, ["auth", "session", "issue", "--ttl", "5m", "--subject", "integration-smoke", "--json"], { env, timeout: 60_000 });
   const session = JSON.parse(issued.stdout.slice(issued.stdout.indexOf("{")));
   const reserve = net.createServer();
   await new Promise((resolve, reject) => { reserve.once("error", reject); reserve.listen(0, "127.0.0.1", resolve); });
@@ -68,10 +93,9 @@ exec "$T3_INFRA_NODE" "$@"
     throw new Error("The native integration smoke did not finish within its deadline.");
   };
   const before = await until(() => api.call("server.getConfig", {}));
-  assert.equal(before.newProjectsRoot, path.join(env.T3CODE_HOME, "projects"));
+  assert.equal(before.newProjectsRoot, migration ? workspace : path.join(env.T3CODE_HOME, "projects"));
   // Gateways rest on these exact calls, and on T3 redacting what it was given.
   const gatewayT3 = createGatewayT3(api), gatewayInstance = "codex_gw_smoke", gatewaySecret = "sk-integration-smoke";
-  // This phase deliberately runs upstream, before installing our patched runtime.
   const customModels = ["smoke-model"];
   await gatewayT3.upsert(gatewayInstance, { driver: "codex", displayName: "Codex · Smoke", enabled: false, environment: [{ name: "T3_GATEWAY_KEY", value: gatewaySecret, sensitive: true }, { name: "PLAIN", value: "", sensitive: false }], config: { customModels } });
   await gatewayT3.setModelsHidden([{ provider: gatewayInstance, model: "smoke-hidden", hidden: true }]);
@@ -79,8 +103,8 @@ exec "$T3_INFRA_NODE" "$@"
   const [gatewayKey, gatewayPlain] = gatewayRead.instances[gatewayInstance].environment;
   assert.deepEqual([gatewayKey.value, gatewayKey.sensitive, gatewayKey.valueRedacted], ["", true, true], "T3 redacts a sensitive value on the way out");
   assert.equal(gatewayPlain.value, "", "T3 keeps an explicitly empty value");
-  assert.equal(gatewayRead.customModelCapabilityOverrides, false, "upstream must not advertise our override contract");
-  assert.equal(gatewayRead.gatewayModelLimits, false, "upstream must not advertise our gateway context-limit contract");
+  assert.equal(gatewayRead.customModelCapabilityOverrides, migration);
+  assert.equal(gatewayRead.gatewayModelLimits, migration);
   assert.deepEqual(gatewayRead.instances[gatewayInstance].config.customModels, customModels);
   assert.deepEqual(gatewayRead.preferences[gatewayInstance].hiddenModels, ["smoke-hidden"]);
   await fs.access(path.join(env.T3CODE_HOME, "userdata/secrets", `provider-env-${Buffer.from(gatewayInstance).toString("base64url")}-${Buffer.from("T3_GATEWAY_KEY").toString("base64url")}.bin`));
@@ -109,7 +133,7 @@ exec "$T3_INFRA_NODE" "$@"
     return { desired: result.desired, authenticated: result.authenticated, linked: result.linked,
       relayClient: { status: result.relayClient?.status, version: result.relayClient?.version } };
   };
-  const connectBefore = await connectFacts(env.T3_INFRA_BINARY);
+  const connectBefore = await connectFacts(initial.binary);
   const existing = await api.call("projects.createNew", { name: "Existing project" });
   const identityBefore = await (await fetch(`http://127.0.0.1:${port}/.well-known/t3/environment`)).json();
 
@@ -122,12 +146,10 @@ exec "$T3_INFRA_NODE" "$@"
   const bytes = await fs.readFile(archive), hash = createHash("sha256").update(bytes).digest("hex");
   const registry = nativeRegistry({ stable: version.includes("nightly") ? null : version, nightly: version.includes("nightly") ? version : null, layerDigest: `sha256:${hash}`, layerSize: bytes.length });
   const fetcher = (url, options) => url === distributionBlob(`sha256:${hash}`) ? Promise.resolve(new Response(bytes, { headers: { "content-length": String(bytes.length) } })) : registry.fetcher(url, options);
-  const paths = runtimePaths(env);
   const manager = createRuntimeManager({ env, fetcher, supervised: () => true, install: undefined,
     restart: async () => { await fs.writeFile(path.join(paths.run, "restart"), "requested"); process.kill(Number(await fs.readFile(path.join(paths.run, "t3.pid"), "utf8")), "SIGTERM"); } });
-  env.T3_SETUP_BRIDGE = new URL("../docker/t3-client/setup-bridge.js", import.meta.url).pathname;
   const channel = version.includes("nightly") ? "nightly" : "stable";
-  if (channel === "nightly") await writeJson(paths.selection, { schema: 1, channel, version: null });
+  if (channel === "nightly" && !migration) await writeJson(paths.selection, { schema: 1, channel, version: null });
   const update = async () => {
     const answer = await manager.update({ channel, version });
     assert.equal(answer.http, 202, answer.body.error);
@@ -165,6 +187,8 @@ exec "$T3_INFRA_NODE" "$@"
   assert.equal(await readJson(paths.request), null);
   const recovered = await (await fetch(`http://127.0.0.1:${port}/.well-known/t3/environment`)).json();
   assert.equal(recovered.environmentId, identityBefore.environmentId);
+  assert.equal(recovered.serverVersion, identityBefore.serverVersion);
+  assert.equal((await selectedRuntime(paths)).binary, initial.binary);
   assert.match(await fs.readFile(path.join(existing.workspaceRoot, "README.md"), "utf8"), /Existing project/);
   console.log("The candidate crashed after activation. The previous server accepted the original session.");
   await phase(await update(), "succeeded");
@@ -229,10 +253,10 @@ exec "$T3_INFRA_NODE" "$@"
   assert.match(await fs.readFile(path.join(existing.workspaceRoot, "README.md"), "utf8"), /Existing project/);
   const identityAfter = await (await fetch(`http://127.0.0.1:${port}/.well-known/t3/environment`)).json();
   assert.equal(identityAfter.environmentId, identityBefore.environmentId);
-  assert.equal(identityAfter.serverVersion, identityBefore.serverVersion);
+  assert.equal(identityBefore.serverVersion, migration ? previous.version : version);
   assert.equal(identityAfter.serverVersion, version);
   assert.deepEqual(await connectFacts((await selectedRuntime(paths)).binary), connectBefore, "The integration must retain upstream's public Connect capability and relay discovery");
-  console.log(JSON.stringify({ sameVersionIntegration: version, patchRevision: PATCH_REVISION, identityPreserved: true, originalSessionPreserved: true, existingProjectsPreserved: true, newProjectInWorkspace: true, connectPreserved: true, antigravityBrowserPreflight: true, antigravityTerminalSignIn: true }));
+  console.log(JSON.stringify({ from: identityBefore.serverVersion, to: version, patchRevision: PATCH_REVISION, identityPreserved: true, originalSessionPreserved: true, existingProjectsPreserved: true, newProjectInWorkspace: true, connectPreserved: true, antigravityBrowserPreflight: true, antigravityTerminalSignIn: true }));
 } finally {
   api?.close();
   if (supervisor && supervisor.exitCode === null) {

@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { createPluginHookService } from '../docker/setup/skills/hooks.mjs';
 
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-hook-test-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-hook-test-');
   const config = path.join(home, '.codex/config.toml'); await fs.mkdir(path.dirname(config));
   await fs.writeFile(config, '# private unrelated settings\nmodel = "fixture"\n');
   const hook = { key: '/plugin/hooks.json:session_start:0:0', source: 'plugin', sourcePath: '/plugin/hooks.json', pluginId: 'demo@local',

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,7 @@ const agent = fileURLToPath(new URL("../docker/bin/t3-agent", import.meta.url));
 const lib = path.dirname(fileURLToPath(new URL("../docker/lib/step-down.sh", import.meta.url)));
 
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-agent-test-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-agent-test-");
   const calls = path.join(root, "calls");
   const resolver = path.join(root, "resolve.mjs");
   const env = {

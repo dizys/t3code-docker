@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { checkScope, documentationOnly } from '../scripts/lib/ci-scope.mjs';
 
 async function repository(t) {
-  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 't3-ci-scope-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const cwd = await testDirectory(t, 't3-ci-scope-');
   const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '-q');
   const put = async (file, content = 'Fixture\n') => { await fs.mkdir(path.dirname(path.join(cwd, file)), { recursive: true }); await fs.writeFile(path.join(cwd, file), content); };
@@ -85,8 +84,7 @@ test('missing history, new branches, invalid events and empty diffs fail toward 
 });
 
 test('the CLI defaults to full verification when its event cannot be read', async t => {
-  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 't3-ci-output-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const cwd = await testDirectory(t, 't3-ci-output-');
   const output = path.join(cwd, 'output');
   execFileSync(process.execPath, [new URL('../scripts/ci-scope.mjs', import.meta.url).pathname], { env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: path.join(cwd, 'missing'), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
   assert.equal(await fs.readFile(output, 'utf8'), 'full=true\n');

@@ -63,8 +63,17 @@ Unpublished runtimes still build from source.
 Before publication, each native integration test activates the candidate in
 a disposable home, writes a SQLite marker and kills the candidate. Rollback
 must remove that write and recover the original session, project and identity.
-A second upgrade must then survive the full health window. This exercises
-upstream and patched binaries of the same version.
+A second upgrade must then survive the full health window. Nightly runs
+both a same-version patch and a migration from the digest-pinned
+`0.1.16-nightly.20261211.6068` in separate homes. Manual rebuilds at or
+before that baseline only run the same-version check.
+
+To reproduce the migration on Linux, use the unpacked candidate executable
+and its matching archive from the native job on the same architecture.
+
+```sh
+node scripts/t3-integration-smoke.mjs "$binary" "$archive" --older-nightly
+```
 
 ## Browser checks
 

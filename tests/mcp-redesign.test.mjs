@@ -1,13 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { createMcpService } from '../docker/setup/mcp.mjs';
 import { readProviderMcp } from '../docker/setup/mcp/adapters.mjs';
 async function fixture(t) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-mcp-design-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-mcp-design-');
   const options = { home, env: { HOME: home }, io: fs, baseDir: path.join(home, '.t3') };
   return { ...options, service: createMcpService(options) };
 }

@@ -37,7 +37,7 @@ export async function distributionIndex(reference, { fetcher = fetch, expectedPa
   return { index, digest: digestOf(text), version: index.annotations["io.t3code.runtime.version"] };
 }
 
-async function fromIndex(root, { fetcher, arch }) {
+export async function fromIndex(root, { fetcher, arch }) {
   const { version, index } = root, stem = archiveStem(version, arch), targetArch = arch === "x64" ? "amd64" : "arm64";
   const patchRevision = index.annotations["io.t3code.runtime.patch"];
   const platforms = index.manifests.filter((entry) => entry.platform?.os === "linux" && entry.platform?.architecture === targetArch);

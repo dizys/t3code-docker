@@ -145,7 +145,7 @@ class MemoryFs {
 }
 
 /** A fake mise plus fake harness CLIs, sharing one filesystem. */
-function createWorld(fs, { arch = "x64" } = {}) {
+function createWorld({ arch = "x64", fs = new MemoryFs() } = {}) {
   const world = {
     fs,
     arch,
@@ -393,6 +393,11 @@ function managerFor(world, overrides = {}) {
   });
 }
 
+function harnessFixture() {
+  const world = createWorld();
+  return { world, fs: world.fs, manager: managerFor(world) };
+}
+
 function byId(harnesses, id) {
   return harnesses.find((harness) => harness.id === id);
 }
@@ -439,9 +444,7 @@ test("the source control catalogue names one CLI per provider T3 drives through 
 });
 
 test("Muse records its exact release revision and never updates to an older revision", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.latest.muse = "1.4.7-R99.1";
   const installed = await manager.install("muse");
   assert.equal(installed.ok, true);
@@ -552,9 +555,7 @@ test("architecture normalization maps dpkg and node spellings", () => {
 });
 
 test("status on a fresh home reports nothing managed and no side effects", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   fs.seedFile(path.join(HOME, ".local/share/opencode/auth.json"), "{}");
 
   const before = fs.snapshot();
@@ -573,9 +574,7 @@ test("status on a fresh home reports nothing managed and no side effects", async
 });
 
 test("install resolves latest to an exact version and records it", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
 
   const result = await manager.install("claude");
   assert.equal(result.ok, true);
@@ -595,9 +594,7 @@ test("install resolves latest to an exact version and records it", async () => {
 });
 
 test("install accepts a valid explicit version and records verified behaviour", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
 
   const result = await manager.install("opencode", { version: "1.14.19" });
   assert.equal(result.ok, true);
@@ -606,9 +603,7 @@ test("install accepts a valid explicit version and records verified behaviour", 
 });
 
 test("install rejects a version below the OpenCode minimum without touching mise", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
 
   const result = await manager.install("opencode", { version: "1.14.18" });
   assert.equal(result.ok, false);
@@ -618,9 +613,7 @@ test("install rejects a version below the OpenCode minimum without touching mise
 });
 
 test("OpenCode v2 keeps the native key API floor for installs and existing selections", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   for (const version of ["2.0.17"]) {
     const result = await manager.install("opencode", { version });
     assert.equal(result.code, "version-below-minimum", version);
@@ -635,8 +628,7 @@ test("OpenCode v2 keeps the native key API floor for installs and existing selec
 });
 
 test("OpenCode v2 installs a reviewed low-download package without changing other tool policy", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs), run = world.run;
+  const world = createWorld(), run = world.run;
   world.run = async (argv, options) => {
     const spec = argv.at(-1);
     if (argv[0] === "mise" && argv.includes("use") && spec.startsWith("npm:@opencode/cli") && !spec.includes("allow_low_downloads=true")) {
@@ -656,9 +648,7 @@ test("OpenCode v2 installs a reviewed low-download package without changing othe
 });
 
 test("OpenCode v2 is an explicit distribution switch with scoped postinstall and one active selection", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   await manager.install("opencode");
   assert.equal(world.useSpecs[0], "opencode@1.18.31");
   const credential = path.join(HOME, ".local/share/opencode/auth.json");
@@ -678,9 +668,7 @@ test("OpenCode v2 is an explicit distribution switch with scoped postinstall and
 });
 
 test("OpenCode floating installs, updates and latest checks stay within the selected major", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.versions.opencode.push("2.1.0");
   assert.equal((await manager.install("opencode")).harness.installedVersion, "1.18.31");
   assert.equal(await manager.latest("opencode"), "1.18.31");
@@ -695,8 +683,7 @@ test("OpenCode floating installs, updates and latest checks stay within the sele
 });
 
 test("OpenCode v1 remains installable and discoverable when the short-name feed only lists v2", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   world.versions.opencode = ["2.0.27"];
   world.latest.opencode = "2.0.27";
   const manager = managerFor(world);
@@ -721,8 +708,7 @@ test("OpenCode v1 remains installable and discoverable when the short-name feed 
 });
 
 test("an explicit switch back to OpenCode v1 verifies that distribution even when v2 shadows its command", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const original = world.run;
   world.run = async argv => argv[3] === "which" && !argv.includes("--tool") && argv.at(-1) === "opencode" && world.selected["npm:@opencode/cli"]
     ? world.ok(`${world.selected["npm:@opencode/cli"]}\n`) : original(argv);
@@ -738,9 +724,7 @@ test("an explicit switch back to OpenCode v1 verifies that distribution even whe
 });
 
 test("a failed switch back to OpenCode v1 leaves the v2 selection and record usable", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("opencode", { version: "2.0.27" });
   world.runVersionOverride["opencode@1.18.31"] = "1.14.0";
   const failed = await manager.update("opencode", { version: "1.18.31" });
@@ -753,17 +737,14 @@ test("a failed switch back to OpenCode v1 leaves the v2 selection and record usa
 });
 
 test("OpenCode v2 below T3's own v2 minimum is refused before downloading", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const result = await managerFor(world).install("opencode", { version: "2.0.17" });
   assert.equal(result.code, "version-below-minimum");
   assert.deepEqual(world.useSpecs, []);
 });
 
 test("a floating OpenCode install preserves a version still inside mise's release-age wait", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.waiting["npm:@opencode/cli"] = ["2.0.28"];
   await manager.install("opencode", { version: "2.0.28" });
   const count = world.useSpecs.length;
@@ -774,9 +755,7 @@ test("a floating OpenCode install preserves a version still inside mise's releas
 });
 
 test("a failed v2 verification leaves the v1 selection and record usable", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("opencode");
   world.runVersionOverride["npm:@opencode/cli[allow_builds=@opencode/cli,allow_low_downloads=true]@2.0.27"] = "1.18.31";
   const failed = await manager.install("opencode", { version: "2.0.27" });
@@ -789,9 +768,7 @@ test("a failed v2 verification leaves the v1 selection and record usable", async
 });
 
 test("OpenCode uninstall removes managed versions of both distributions and preserves credentials", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   await manager.install("opencode");
   await manager.install("opencode", { version: "2.0.27" });
   const file = path.join(HOME, ".local/share/opencode/auth.json");
@@ -805,8 +782,7 @@ test("OpenCode uninstall removes managed versions of both distributions and pres
 });
 
 test("OpenCode adopts an existing v2 mise selection without defaulting back to v1", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   await world.run(["mise", "-C", HOME, "use", "-g", "npm:@opencode/cli[allow_builds=@opencode/cli,allow_low_downloads=true]@2.0.27"]);
   const manager = managerFor(world);
   assert.equal((await manager.resolve("opencode")).installedVersion, "2.0.27");
@@ -815,9 +791,7 @@ test("OpenCode adopts an existing v2 mise selection without defaulting back to v
 });
 
 test("OpenCode's picker combines both feeds with independent age and compatibility checks", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.waiting["npm:@opencode/cli"] = ["2.0.28"];
   const versions = await manager.versions("opencode");
   assert.equal(versions.latest, "1.18.31");
@@ -829,8 +803,7 @@ test("OpenCode's picker combines both feeds with independent age and compatibili
 });
 
 test("one unavailable OpenCode release feed does not hide releases from the other", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const original = world.run;
   world.run = async argv => argv[3] === "ls-remote" && argv.at(-1) === "npm:@opencode/cli" ? world.fail("npm registry unavailable") : original(argv);
   const versions = await managerFor(world).versions("opencode");
@@ -840,18 +813,14 @@ test("one unavailable OpenCode release feed does not hide releases from the othe
 });
 
 test("install rejects malformed versions", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   const result = await manager.install("claude", { version: "2.1.270; rm -rf /" });
   assert.equal(result.ok, false);
   assert.equal(result.code, "invalid-version");
 });
 
 test("floating selectors are refused, and an explicit latest resolves exact", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   for (const version of ["lts", "2", "stable"]) {
     const result = await manager.install("claude", { version });
     assert.equal(result.code, "invalid-version", `${version} refused`);
@@ -864,9 +833,7 @@ test("floating selectors are refused, and an explicit latest resolves exact", as
 });
 
 test("a failed update keeps the previous release installed and runnable", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
 
   await manager.install("claude", { version: "2.1.270" });
   world.failUse = "network unreachable";
@@ -886,9 +853,7 @@ test("a failed update keeps the previous release installed and runnable", async 
 });
 
 test("onStarted fires once the lock is held, and not when busy", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   let started = 0;
   const ok = await manager.install("grok", { onStarted: () => { started += 1; } });
   assert.equal(ok.ok, true);
@@ -904,9 +869,7 @@ test("onStarted fires once the lock is held, and not when busy", async () => {
 });
 
 test("update moves the selection and keeps the recorded version set", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
 
   await manager.install("opencode", { version: "1.18.30" });
   const updated = await manager.update("opencode", { version: "1.18.31" });
@@ -920,17 +883,14 @@ test("update moves the selection and keeps the recorded version set", async () =
 });
 
 test("update on a harness that was never installed is refused", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   const result = await manager.update("grok");
   assert.equal(result.ok, false);
   assert.equal(result.code, "not-installed");
 });
 
 test("agent updates immediately take a new stable release, using a fresh lookup", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.waiting.claude = ["2.1.274"];
   const installed = await manager.install("claude");
   assert.equal(installed.harness.installedVersion, "2.1.273", "first-start installs still respect the release age");
@@ -948,8 +908,7 @@ test("agent updates immediately take a new stable release, using a fresh lookup"
 });
 
 test("a floating agent update never downgrades an exact version ahead of mise", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude", { version: "2.1.290" });
   const before = world.useSpecs.length;
   for (const options of [{}, { version: "latest" }]) {
@@ -967,8 +926,7 @@ test("a floating agent update never downgrades an exact version ahead of mise", 
 });
 
 test("updates compare the selection after taking the lock, even with a stale manager record", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude", { version: "2.1.270" });
   const before = world.useSpecs.length;
   const result = await manager.update("claude", {
@@ -985,8 +943,7 @@ test("updates compare the selection after taking the lock, even with a stale man
 });
 
 test("an unchanged agent update verifies the executable and reports that it kept the version", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude");
   const before = world.useSpecs.length;
   const result = await manager.update("claude");
@@ -999,8 +956,7 @@ test("an unchanged agent update verifies the executable and reports that it kept
 });
 
 test("an agent updated in place is protected using the version the executable reports", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const installed = await manager.install("claude", { version: "2.1.270" });
   world.binVersions.set(installed.harness.executable, "2.1.290");
   const before = world.useSpecs.length;
@@ -1012,8 +968,7 @@ test("an agent updated in place is protected using the version the executable re
 });
 
 test("an update verifies the requested release and rolls back when the executable reports another version", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude", { version: "2.1.270" });
   world.runVersionOverride["claude@2.1.273"] = "2.1.271";
   const result = await manager.update("claude");
@@ -1025,8 +980,7 @@ test("an update verifies the requested release and rolls back when the executabl
 });
 
 test("an older binary under the current mise pin must not be reported as up to date", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const installed = await manager.install("claude");
   world.binVersions.set(installed.harness.executable, "2.1.270");
   const before = world.useSpecs.length;
@@ -1038,8 +992,7 @@ test("an older binary under the current mise pin must not be reported as up to d
 });
 
 test("toolchain, source control and package updates keep versions ahead of mise", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.toolchains.install("go");
   await manager.sourceControl.install("glab");
   await manager.packages.install("jq");
@@ -1057,8 +1010,7 @@ test("toolchain, source control and package updates keep versions ahead of mise"
 });
 
 test("unchanged toolchains and packages skip selection while source control can still repair extensions", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   await manager.toolchains.install("go");
   await manager.packages.install("jq");
   await manager.sourceControl.install("az");
@@ -1076,8 +1028,7 @@ test("unchanged toolchains and packages skip selection while source control can 
 });
 
 test("a preview advances to its stable release and build metadata alone does not trigger an update", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   await manager.install("codex", { version: "0.154.1-rc.10" });
   const stable = await manager.update("codex");
   assert.equal(stable.ok, true, stable.error);
@@ -1089,8 +1040,7 @@ test("a preview advances to its stable release and build metadata alone does not
 });
 
 test("a failed selection check never authorizes an update", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude");
   const before = world.useSpecs.length;
   const originalRun = world.run;
@@ -1103,9 +1053,7 @@ test("a failed selection check never authorizes an update", async () => {
 });
 
 test("status and resolve are read-only even after an install", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("codex", { version: "0.154.0" });
 
   const toolsBefore = JSON.stringify(world.tools);
@@ -1118,9 +1066,7 @@ test("status and resolve are read-only even after an install", async () => {
 });
 
 test("a live lock makes concurrent operations busy and never runnable", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
 
   fs.seedFile(
     path.join(STATE_DIR, "harness.lock"),
@@ -1136,7 +1082,7 @@ test("a live lock makes concurrent operations busy and never runnable", async ()
 
 test("a lock left by the same pid in an earlier container run is stale", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   // The setup server came back with pid 4242 after a restart, but it is a
   // different process: its start time moved on.
   const manager = managerFor(world, { startTimeOf: (pid) => (pid === 4242 ? "900" : null) });
@@ -1153,9 +1099,7 @@ test("a lock left by the same pid in an earlier container run is stale", async (
 });
 
 test("the lock is created whole, never observable half-written", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   const lockFile = path.join(STATE_DIR, "harness.lock");
   const seen = [];
   const link = fs.link.bind(fs);
@@ -1172,9 +1116,7 @@ test("the lock is created whole, never observable half-written", async () => {
 });
 
 test("an interrupted install is reported failed and heals on the next attempt", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
 
   // A dead pid and matching in-progress state: exactly what a SIGKILL leaves.
   fs.seedFile(
@@ -1203,9 +1145,7 @@ test("an interrupted install is reported failed and heals on the next attempt", 
 });
 
 test("a failed install leaves the harness not runnable, and a retry recovers", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
 
   world.failUse = "registry unavailable";
   const failed = await manager.install("grok");
@@ -1223,9 +1163,7 @@ test("a failed install leaves the harness not runnable, and a retry recovers", a
 });
 
 test("a state volume that cannot record the failure still answers with the operation's own error", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   const stateFile = path.join(STATE_DIR, "harness-state.json");
   const rename = fs.rename.bind(fs);
   let writes = 0;
@@ -1246,9 +1184,7 @@ test("a state volume that cannot record the failure still answers with the opera
 });
 
 test("status never reports runnable while a previous install is still in progress", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   // A partially extracted install: the directory and binary exist, but the
   // operation that created them has not completed.
   fs.seedFile(world.execPath("claude", "2.1.273"), "", 0o755);
@@ -1283,9 +1219,7 @@ test("status never reports runnable while a previous install is still in progres
 });
 
 test("uninstall preserves credentials and clears managed state", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   const authFile = path.join(HOME, ".local/share/opencode/auth.json");
   fs.seedFile(authFile, '{"anthropic":{"type":"api","key":"secret"}}');
 
@@ -1303,9 +1237,7 @@ test("uninstall preserves credentials and clears managed state", async () => {
 });
 
 test("uninstall removes a configured install the manager did not record", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   // A harness installed before the manager kept state: configured and present,
   // but absent from harness-state.json.
   const install = path.join(DATA_DIR, "installs", "codex", "0.154.0");
@@ -1330,7 +1262,7 @@ test("uninstall removes a configured install the manager did not record", async 
 
 test("managed installs survive a recreate with the same persistent home", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const first = managerFor(world);
   await first.install("cursor", { version: "2026.09.15-d2fe57e" });
 
@@ -1345,9 +1277,7 @@ test("managed installs survive a recreate with the same persistent home", async 
 });
 
 test("a missing install directory keeps a configured harness not runnable", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   await manager.install("claude", { version: "2.1.270" });
 
   // Simulate a state-only mount: configuration and the manager's record
@@ -1363,8 +1293,7 @@ test("a missing install directory keeps a configured harness not runnable", asyn
 });
 
 test("unsupported architectures are refused before any mise work", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs, { arch: "riscv64" });
+  const world = createWorld({ arch: "riscv64" });
   const manager = managerFor(world);
   const result = await manager.install("claude");
   assert.equal(result.ok, false);
@@ -1373,9 +1302,7 @@ test("unsupported architectures are refused before any mise work", async () => {
 });
 
 test("sign-in verdicts are cached and can be invalidated", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("claude", { version: "2.1.270" });
 
   await manager.resolve("claude");
@@ -1389,15 +1316,13 @@ test("sign-in verdicts are cached and can be invalidated", async () => {
 });
 
 test("resolve rejects an unknown harness", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   await assert.rejects(() => manager.resolve("not-a-harness"), /unknown harness/);
 });
 
 test("status degrades instead of throwing when mise is unavailable", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const manager = createHarnessManager({
     env: { HOME, MISE_STATE_DIR: STATE_DIR },
     fs,
@@ -1418,9 +1343,7 @@ test("status degrades instead of throwing when mise is unavailable", async () =>
 });
 
 test("cursor installs with no shims, so its bundled node and rg stay private", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const result = await manager.install("cursor");
   assert.equal(result.ok, true);
   assert.deepEqual(world.useSpecs, ["cursor-agent[bin_path=dist-package/.t3-no-shims]@2026.09.15-d2fe57e"]);
@@ -1432,9 +1355,7 @@ test("cursor installs with no shims, so its bundled node and rg stay private", a
 });
 
 test("toolchains install at an exact latest, globally, and uninstall cleanly", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
 
   assert.deepEqual(TOOLCHAINS.map((entry) => entry.id), ["go", "rust", "bun", "deno", "uv"]);
   const before = await manager.toolchains.status();
@@ -1467,7 +1388,7 @@ const rustChannels = (world) => {
 };
 
 test("Rust discovery, install and update resolve stable to the same numbered release", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const spec = rustChannels(world);
   const manager = managerFor(world);
   assert.equal(await manager.toolchains.latest("rust"), "1.99.1");
@@ -1485,7 +1406,7 @@ test("Rust discovery, install and update resolve stable to the same numbered rel
 });
 
 test("Rust alias resolution preserves release age and keeps a newer installed selection", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const spec = rustChannels(world);
   world.waiting[spec] = ["1.100.0"];
   const manager = managerFor(world);
@@ -1506,8 +1427,7 @@ test("Rust alias resolution preserves release age and keeps a newer installed se
 });
 
 test("Rust unresolved channels fail without changing the install and an unchanged retry clears failure", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   assert.equal((await manager.toolchains.install("rust")).ok, true);
   const spec = rustChannels(world);
   world.versions[spec] = ["stable", "beta", "nightly-2026-10-02"];
@@ -1526,7 +1446,7 @@ test("Rust unresolved channels fail without changing the install and an unchange
 });
 
 test("Rust alias fallback preserves cancellation and does not select a version", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   rustChannels(world);
   const controller = new AbortController();
   const run = world.run;
@@ -1550,8 +1470,7 @@ test("Rust alias lookup failures keep the installed selection and never guess a 
     { code: 0, stdout: "not JSON", stderr: "" },
     { code: 0, stdout: '[{"version":"2.0.0","rolling":true},{"version":"stable"}]', stderr: "" },
   ]) {
-    const world = createWorld(new MemoryFs());
-    const manager = managerFor(world);
+    const { world, manager } = harnessFixture();
     assert.equal((await manager.toolchains.install("rust")).ok, true);
     rustChannels(world);
     const run = world.run;
@@ -1567,8 +1486,7 @@ test("Rust alias lookup failures keep the installed selection and never guess a 
 });
 
 test("Rust updates resolve an alias with fresh eligible metadata and read-only mise calls", async () => {
-  const world = createWorld(new MemoryFs());
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.toolchains.install("rust");
   rustChannels(world);
   const lookups = [], run = world.run;
@@ -1587,9 +1505,7 @@ test("Rust updates resolve an alias with fresh eligible metadata and read-only m
 });
 
 test("a failed toolchain install is reported and leaves nothing selected", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.failUse = "error sending request: Connection refused";
   const result = await manager.toolchains.install("deno");
   assert.equal(result.ok, false);
@@ -1601,9 +1517,7 @@ test("a failed toolchain install is reported and leaves nothing selected", async
 });
 
 test("source control CLIs install like toolchains, and say which host they are for and who is signed in", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
 
   const fresh = await manager.sourceControl.status();
   assert.deepEqual(fresh.sourceControl.map((row) => [row.id, row.provider, row.installed]), [
@@ -1647,9 +1561,7 @@ test("source control CLIs install like toolchains, and say which host they are f
 });
 
 test("an az that cannot add its extension is rolled back, and a cheap read asks no CLI", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.failExtension = "ERROR: HTTPSConnectionPool: Max retries exceeded";
   const az = await manager.sourceControl.install("az");
   assert.equal(az.ok, false);
@@ -1667,9 +1579,7 @@ test("an az that cannot add its extension is rolled back, and a cheap read asks 
 });
 
 test("a release that installs but does not run is rolled back, not left selected", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.install("opencode", { version: "1.18.31" });
 
   world.failProbe = ["/opencode/1.18.33/"];
@@ -1689,9 +1599,7 @@ test("a release that installs but does not run is rolled back, not left selected
 });
 
 test("uninstalling a toolchain removes every release the manager installed", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.latest.uv = "0.12.20";
   await manager.toolchains.install("uv");
   world.latest.uv = "0.12.21";
@@ -1706,9 +1614,7 @@ test("uninstalling a toolchain removes every release the manager installed", asy
 });
 
 test("update on something never installed answers without recording a failure", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   const result = await manager.update("codex");
   assert.equal(result.code, "not-installed");
   assert.equal(result.harness.failed, false);
@@ -1759,9 +1665,7 @@ test("a step that only says it failed is reported by what the tool printed", () 
 });
 
 test("Cursor gets a link on the t3 PATH exactly while it is installed", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   const link = path.join(HOME, ".local/share/t3-harness/bin/cursor-agent");
 
   await manager.install("cursor");
@@ -1812,9 +1716,7 @@ test("breaking a stale lock never deletes one another process just took", async 
 });
 
 test("an operation reports its phases as it reaches them", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   const phases = [];
   const result = await manager.install("claude", { onProgress: (p) => phases.push(p.phase) });
   assert.equal(result.ok, true);
@@ -1832,7 +1734,7 @@ test("an operation reports its phases as it reaches them", async () => {
 
 test("a cancelled install is recorded as cancelled, not failed, and leaves nothing half-installed", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const controller = new AbortController();
   const run = world.run;
   // mise is stopped part way through `use`: the runner reports the cancel.
@@ -1863,9 +1765,7 @@ test("a cancelled install is recorded as cancelled, not failed, and leaves nothi
 });
 
 test("cancelling before the work starts never touches mise", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const controller = new AbortController();
   controller.abort();
   const result = await manager.toolchains.install("go", { signal: controller.signal });
@@ -1874,8 +1774,7 @@ test("cancelling before the work starts never touches mise", async () => {
 });
 
 test("a release that was already on the volume survives a cancelled switch back to it", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const plain = managerFor(world);
   await plain.install("claude", { version: "2.1.270" });
   await plain.update("claude", { version: "2.1.273" });
@@ -1896,9 +1795,7 @@ test("a release that was already on the volume survives a cancelled switch back 
 });
 
 test("latest asks mise for the newest release without installing it", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   assert.equal(await manager.latest("claude"), "2.1.273");
   assert.equal(await manager.toolchains.latest("rust"), "1.98.1");
   assert.equal(world.calls.some((call) => / use /.test(call)), false);
@@ -1906,7 +1803,7 @@ test("latest asks mise for the newest release without installing it", async () =
 });
 
 test("fresh release checks bypass mise caches for agents, toolchains and packages", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const calls = [];
   const run = world.run;
   world.run = async (argv, options) => {
@@ -1925,7 +1822,7 @@ test("fresh release checks bypass mise caches for agents, toolchains and package
 });
 
 test("explicit tool, source control and package updates resolve fresh eligible versions", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const run = world.run;
   let stale = false;
   const lookups = [];
@@ -1959,7 +1856,7 @@ test("explicit tool, source control and package updates resolve fresh eligible v
 });
 
 test("release pickers bypass mise caches for agent distributions and added tools", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const run = world.run;
   const lookups = [];
   world.run = async (argv, options) => {
@@ -1983,7 +1880,7 @@ test("release pickers bypass mise caches for agent distributions and added tools
 });
 
 test("an exact newly published package selection refreshes both version lookups", async () => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   const run = world.run;
   const lookups = [];
   world.run = async (argv, options) => {
@@ -2028,9 +1925,7 @@ const readPackages = async (fs) => {
 };
 
 test("any tool installs at an exact version, pinned in the global config, and is listed", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   const phases = [];
   const result = await manager.packages.install("jq", { onProgress: (p) => phases.push(p.phase) });
   assert.equal(result.ok, true, result.error);
@@ -2045,9 +1940,7 @@ test("any tool installs at an exact version, pinned in the global config, and is
 });
 
 test("a version prefix resolves to the newest release under it, and an exact one is kept", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   assert.equal((await manager.packages.install("python", { version: "3.12" })).package.version, "3.12.7");
   assert.equal((await manager.packages.install("python", { version: "3.11.9" })).package.version, "3.11.9");
   assert.equal((await manager.packages.install("python", { version: "latest" })).package.version, "3.13.0");
@@ -2057,9 +1950,7 @@ test("a version prefix resolves to the newest release under it, and an exact one
 });
 
 test("an alias is configured under its registry name, so a tool is never there twice", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const result = await manager.packages.install("rg");
   assert.equal(result.ok, true, result.error);
   assert.equal(result.package.id, "ripgrep");
@@ -2067,9 +1958,7 @@ test("an alias is configured under its registry name, so a tool is never there t
 });
 
 test("agents and toolchains are refused as packages, in any spelling", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   for (const id of ["claude", "claude-code", "aqua:anthropics/claude-code", "cursor-agent", "cursor", "go", "core:go", "rust", "uv"]) {
     const result = await manager.packages.install(id);
     assert.equal(result.code, "managed-elsewhere", id);
@@ -2081,9 +1970,7 @@ test("agents and toolchains are refused as packages, in any spelling", async () 
 });
 
 test("names that could be flags, paths or URLs never reach mise", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   for (const id of ["", "--help", "-v", "a b", "asdf:https://example.com/plugin", "../etc", "x/", "jq;rm"]) {
     const result = await manager.packages.install(id);
     assert.equal(result.code, "invalid-tool", JSON.stringify(id));
@@ -2093,9 +1980,7 @@ test("names that could be flags, paths or URLs never reach mise", async () => {
 });
 
 test("update moves to the newest release; uninstall removes every release it installed and the record", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   await manager.packages.install("jq", { version: "1.7.1" });
   const updated = await manager.packages.update("jq");
   assert.equal(updated.package.version, "1.8.2");
@@ -2112,17 +1997,14 @@ test("update moves to the newest release; uninstall removes every release it ins
 });
 
 test("update on a tool that is not installed answers without recording a failure", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   const result = await manager.packages.update("terraform");
   assert.equal(result.code, "not-installed");
   assert.equal("terraform" in await readPackages(fs), false);
 });
 
 test("a tool someone added with `mise use -g` is listed, adopted, and managed like any other", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   world.tools.yq = [{
     version: "4.44.1", requested_version: "latest", install_path: path.join(DATA_DIR, "installs/yq/4.44.1"),
     source: { type: "mise.toml", path: path.join(HOME, ".config/mise/config.toml") }, installed: true, active: true,
@@ -2138,9 +2020,7 @@ test("a tool someone added with `mise use -g` is listed, adopted, and managed li
 });
 
 test("a failed first install is listed with its reason, and can be dismissed", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.failUse = "mise ERROR Failed to install aqua:hashicorp/terraform@1.10.2: 404 Not Found";
   const failed = await manager.packages.install("terraform");
   assert.equal(failed.ok, false);
@@ -2159,9 +2039,7 @@ test("a failed first install is listed with its reason, and can be dismissed", a
 });
 
 test("agents and toolchains installed through their own pages never appear as packages", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { manager } = harnessFixture();
   await manager.install("claude");
   await manager.toolchains.install("go");
   await manager.packages.install("jq");
@@ -2169,9 +2047,7 @@ test("agents and toolchains installed through their own pages never appear as pa
 });
 
 test("the registry, a tool's versions and its details come from mise, read-only", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   const registry = await manager.packages.registry();
   assert.deepEqual(registry.map((entry) => entry.name), ["claude", "go", "jq", "python", "ripgrep"]);
   assert.deepEqual(registry.find((entry) => entry.name === "ripgrep").kinds, ["aqua", "cargo"]);
@@ -2189,9 +2065,7 @@ test("the registry, a tool's versions and its details come from mise, read-only"
 });
 
 test("a package operation takes the same lock as everything else", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   fs.seedFile(
     path.join(STATE_DIR, "harness.lock"),
     JSON.stringify({ pid: 4242, startTime: "100", token: "other", id: "rust", operation: "install", startedAt: 1_700_000_000_000 }),
@@ -2202,9 +2076,7 @@ test("a package operation takes the same lock as everything else", async () => {
 });
 
 test("an agent's releases list newest first, marking the ones mise still holds back", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.waiting.claude = ["2.1.274"];
   const { latest, releases } = await manager.versions("claude");
   assert.equal(latest, "2.1.273", "what mise offers today");
@@ -2222,9 +2094,7 @@ test("an agent's releases list newest first, marking the ones mise still holds b
 });
 
 test("the newest-release check says what mise offers and what it is still holding back", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   assert.equal(await manager.releaseAge(), 86_400_000, "mise's minimum_release_age, read once");
   await manager.releaseAge();
   assert.equal(world.calls.filter((call) => call.includes("settings get minimum_release_age")).length, 1);
@@ -2237,9 +2107,7 @@ test("the newest-release check says what mise offers and what it is still holdin
 });
 
 test("an added tool's release named in full installs while mise still holds it back; a prefix waits", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   world.waiting.jq = ["1.8.3", "1.9.0"];
   const exact = await manager.packages.install("jq", { version: "1.8.3" });
   assert.equal(exact.ok, true, exact.error);
@@ -2257,9 +2125,7 @@ test("an added tool's release named in full installs while mise still holds it b
 });
 
 test("a status read that straddles a package install starting does not call it interrupted", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, manager } = harnessFixture();
   const statePath = path.join(STATE_DIR, "harness-state.json");
   fs.seedFile(statePath, JSON.stringify({
     schema: 1,
@@ -2285,7 +2151,7 @@ test("a status read that straddles a package install starting does not call it i
 
 test("signing a source control CLI in hands it the token on stdin, and takes back one the host refused", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const runs = [];
   const run = world.run;
   world.run = async (argv, options = {}) => {
@@ -2337,9 +2203,7 @@ test("signing a source control CLI in hands it the token on stdin, and takes bac
 });
 
 test("a source control CLI an added tool already provides is used, signed in to, and never installed twice", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   // glab added before the Source control page existed, under its GitLab spec.
   const install = path.join(DATA_DIR, "installs", "gitlab-gitlab-org-cli", "1.118.0");
   fs.seedFile(path.join(install, "bin", "glab"), "", 0o755);
@@ -2363,7 +2227,7 @@ test("a source control CLI an added tool already provides is used, signed in to,
 
 test("source control rows come with the toolchains' one read, and their sign-ins are cached until a credential file changes", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const manager = createHarnessManager({
     env: { HOME, MISE_DATA_DIR: DATA_DIR, MISE_STATE_DIR: STATE_DIR, MISE_CONFIG_DIR: path.join(HOME, ".config/mise") },
     fs, run: world.run, home: HOME, dataDir: DATA_DIR, stateDir: STATE_DIR, arch: world.arch,
@@ -2391,8 +2255,7 @@ test("source control rows come with the toolchains' one read, and their sign-ins
 });
 
 test("a device sign-in is planned for the setup service to run, and finished with gh's git setup", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const runs = [];
   const run = world.run;
   world.run = async (argv, options = {}) => {
@@ -2427,7 +2290,7 @@ test("a device sign-in is planned for the setup service to run, and finished wit
 
 test("a refused fj token puts the old key back after its sign-out step; gh and tea sign out what the page showed", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const keys = path.join(HOME, ".local/share/forgejo-cli/keys.json");
   world.credentialFile.fj = keys;
   const manager = managerFor(world);
@@ -2458,9 +2321,7 @@ test("a refused fj token puts the old key back after its sign-out step; gh and t
 });
 
 test("while a check runs, the last verdicts are there to show, without asking any CLI", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { world, manager } = harnessFixture();
   await manager.sourceControl.install("glab");
   assert.deepEqual(manager.sourceControl.lastAuth(), {}, "nothing asked yet, nothing to show");
   await manager.sourceControl.status();
@@ -2473,7 +2334,7 @@ test("while a check runs, the last verdicts are there to show, without asking an
 
 for (const arch of ["x64", "arm64"]) test(`Pi lifecycle uses its npm distribution on ${arch} and preserves credentials`, async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs, { arch });
+  const world = createWorld({ fs, arch });
   const manager = managerFor(world);
   const auth = path.join(HOME, ".pi/agent/auth.json");
   fs.seedFile(auth, '{"provider":{"type":"api_key","key":"test"}}');
@@ -2494,9 +2355,7 @@ for (const arch of ["x64", "arm64"]) test(`Pi lifecycle uses its npm distributio
 });
 
 test("source control provider lookup scans tools once per snapshot, not once per row", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
+  const { fs, world, manager } = harnessFixture();
   const tools = ["jq", "ripgrep", "python", "yq", "terraform", "npm:prettier"];
   for (const tool of tools) {
     const install = path.join(DATA_DIR, "installs", tool, "1.0.0");
@@ -2523,7 +2382,7 @@ test("source control provider lookup scans tools once per snapshot, not once per
 });
 
 for (const probeFails of [false, true]) test(`uninstall drains its own auth probes and pauses new ones (${probeFails ? "rejected" : "successful"} probe)`, { timeout: 5000 }, async (t) => {
-  const world = createWorld(new MemoryFs());
+  const world = createWorld();
   await managerFor(world).install("grok");
   world.calls.length = 0;
   const executable = world.execPath("grok", "1.0.34");
@@ -2570,8 +2429,7 @@ for (const probeFails of [false, true]) test(`uninstall drains its own auth prob
 });
 
 test("uninstall refuses a version a running process still uses", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld();
   const target = path.join(DATA_DIR, "installs/go/1.27.1/bin/go");
   const manager = managerFor(world, {
     retentionProcesses: async () => ({
@@ -2590,7 +2448,7 @@ test("uninstall refuses a version a running process still uses", async () => {
 
 test("uninstall refuses a version a provider still selects", async () => {
   const fs = new MemoryFs();
-  const world = createWorld(fs);
+  const world = createWorld({ fs });
   const target = path.join(DATA_DIR, "installs/go/1.27.1/bin/go");
   fs.seedFile(path.join(HOME, ".t3/userdata/settings.json"), JSON.stringify({ agents: { codex: { binaryPath: target } } }));
   const manager = managerFor(world, {
@@ -2607,7 +2465,7 @@ test("uninstall refuses a version a provider still selects", async () => {
 });
 
 for (const phase of ['unuse', 'first-removal']) test(`explicit uninstall rechecks live use after ${phase}`, async () => {
-  const world = createWorld(new MemoryFs()); let inUse = false;
+  const world = createWorld(); let inUse = false;
   const originalRun = world.run;
   world.run = async (argv, options) => {
     const result = await originalRun(argv, options);

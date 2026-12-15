@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import path from "node:path";
 import test from "node:test";
 import { seedProjectDefaults } from "../docker/runtime/project-defaults.mjs";
 
 async function world(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-project-defaults-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-project-defaults-");
   const env = { HOME: path.join(root, "home"), T3CODE_HOME: path.join(root, "state"), T3_WORKSPACE: path.join(root, "work spaces 世界") };
   const settings = path.join(env.T3CODE_HOME, "userdata/settings.json");
   const record = path.join(env.T3CODE_HOME, "container-runtime/project-defaults.json");

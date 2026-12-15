@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import { adapterProviders, skillAdapter, adapterDetection } from "../docker/setup/skills/adapters.mjs";
 import { skillRoots, createSkillsService } from "../docker/setup/skills.mjs";
 
@@ -49,8 +49,7 @@ test("adapter global locations track the scanned primary roots and overrides", (
 });
 
 test("detection reflects the install directory without failing", async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-adapter-test-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-adapter-test-");
   const missing = await adapterDetection("claude", { home, env: {}, io: fs });
   assert.equal(missing.detected, false);
   assert.equal(missing.detectDir, path.join(home, ".claude"));
@@ -63,8 +62,7 @@ test("detection reflects the install directory without failing", async (t) => {
 });
 
 test("inventory exposes the adapter without gating management", async (t) => {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-adapter-test-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-adapter-test-");
   const service = createSkillsService({ home, env: {}, getHarness: async () => null });
   const undetected = await service.list("cursor", { refresh: true });
   assert.equal(undetected.adapter.id, "cursor");

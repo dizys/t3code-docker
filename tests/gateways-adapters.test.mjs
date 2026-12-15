@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -20,8 +20,7 @@ const env = (instance, name) => instance.environment.find(row => row.name === na
 // `data:` imports resolve differently across runtimes; a temp file imports
 // the generated extension the same way everywhere.
 const importExtension = async (t, source) => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 't3-gw-pi-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const dir = await testDirectory(t, 't3-gw-pi-');
   const file = path.join(dir, 'extension.mjs');
   await fs.writeFile(file, source);
   return import(pathToFileURL(file).href);

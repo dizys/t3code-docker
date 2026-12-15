@@ -112,13 +112,17 @@ jobs:
             mkdir native-output/runtime
             tar -xzf "$archive" --strip-components=1 -C native-output/runtime
           fi
-          node scripts/t3-projects-smoke.mjs native-output/runtime/t3 &
-          projects=$!
-          node scripts/t3-integration-smoke.mjs native-output/runtime/t3 "$archive" &
-          integration=$!
+          binary=native-output/runtime/t3
+          node scripts/t3-projects-smoke.mjs "$binary" &
+          probes=("$!")
+          node scripts/t3-integration-smoke.mjs "$binary" "$archive" &
+          probes+=("$!")
+          if [[ "$NATIVE_VERSION" == *-nightly.* ]]; then
+            node scripts/t3-integration-smoke.mjs "$binary" "$archive" --older-nightly &
+            probes+=("$!")
+          fi
           status=0
-          wait "$projects" || status=1
-          wait "$integration" || status=1
+          for pid in "${probes[@]}"; do wait "$pid" || status=1; done
           exit "$status"
       - uses: actions/upload-artifact@v4
         with:

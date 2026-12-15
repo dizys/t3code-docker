@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import https from 'node:https';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -101,8 +101,7 @@ test('a pinned probe cannot send a key to a different origin', async t => {
 });
 
 test('HTTPS pinning preserves SNI and certificate hostname checks', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 't3-gateway-tls-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testDirectory(t, 't3-gateway-tls-');
   const key = path.join(directory, 'key.pem'), cert = path.join(directory, 'cert.pem'), exec = promisify(execFile);
   await exec('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=pinned-gateway.invalid', '-addext', 'subjectAltName=DNS:pinned-gateway.invalid', '-keyout', key, '-out', cert]);
   const peer = await server(t, api, { key: await fs.readFile(key), cert: await fs.readFile(cert) });

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import path from "node:path";
 import test from "node:test";
 
@@ -61,8 +61,7 @@ test("every chatter parser agrees, including the runtime slice", () => {
 });
 
 test("capped reads enforce limits before open and bound short reads", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-shared-read-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-shared-read-");
   const exact = path.join(root, "exact.md");
   await fs.writeFile(exact, "x".repeat(64));
   assert.equal((await readCappedFile(fs, exact, 64)).bytes, 64);
@@ -98,8 +97,7 @@ test("capped reads enforce limits before open and bound short reads", async (t) 
 });
 
 test("capped reads agree with the skill reader", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-shared-skill-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-shared-skill-");
   const file = path.join(root, "SKILL.md");
   await fs.writeFile(file, "---\nname: x\n---\nbody\n");
   const shared = await readCappedFile(fs, file, 64 * 1024, {
@@ -112,8 +110,7 @@ test("capped reads agree with the skill reader", async (t) => {
 });
 
 test("handle-level reads match the settings snapshot loop", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-shared-handle-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-shared-handle-");
   const file = path.join(root, "settings.toml");
   await fs.writeFile(file, "a".repeat(5000));
   const handle = await fs.open(file, READ_FLAGS);
@@ -126,8 +123,7 @@ test("handle-level reads match the settings snapshot loop", async (t) => {
 });
 
 test("atomic writes replace durably with exact modes", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-shared-atomic-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-shared-atomic-");
   const file = path.join(root, "nested", "store.json");
   await writeJsonAtomic(fs, file, { version: 1, servers: [{ name: "a" }] });
   assert.equal(await fs.readFile(file, "utf8"), '{\n  "version": 1,\n  "servers": [\n    {\n      "name": "a"\n    }\n  ]\n}\n');

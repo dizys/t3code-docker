@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { promises as fs } from 'node:fs';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import path from 'node:path';
 import { uniqueName } from '../docker/setup/files/entries.mjs';
 
 const execute = promisify(execFile);
 
 test('long extensions fail without blocking the Setup event loop', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 't3-unique-name-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testDirectory(t, 't3-unique-name-');
   const name = 'a.' + 'x'.repeat(253);
   await fs.writeFile(path.join(directory, name), 'keep');
   // A subprocess timeout catches the old synchronous infinite loop safely.
@@ -28,8 +27,7 @@ test('long extensions fail without blocking the Setup event loop', async t => {
 });
 
 test('collision names preserve ordinary extensions and multibyte characters', async t => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 't3-unique-name-'));
-  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const directory = await testDirectory(t, 't3-unique-name-');
   for (const name of ['note.txt', 'é'.repeat(125) + '.txt']) {
     const next = await uniqueName(directory, name, { reserved: new Set([name]) });
     assert.ok(Buffer.byteLength(next) <= 255);

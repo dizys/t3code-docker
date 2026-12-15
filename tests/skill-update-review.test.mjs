@@ -1,15 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import path from "node:path";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 import { ORIGIN_FILE } from "../docker/setup/skills/origins.mjs";
 import { autoInstallable } from "../docker/setup/skills/update-review.mjs";
 
 async function fixture(t, provider = "claude", io = fs) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-update-review-"));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, "t3-update-review-");
   const markdown = "---\nname: review\ndescription: Review changes\n---\nOriginal instructions\n";
   let files = [{ name: "SKILL.md", data: Buffer.from(markdown), mode: 0o600 }, { name: "guide.md", data: Buffer.from("Original guide"), mode: 0o600 }];
   let pause = null;

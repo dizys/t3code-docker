@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
+import { testDirectory } from './lib/test-directory.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createOpenCodeAuth, parseAuthList, runAuthCommand } from '../docker/harness/opencode-auth.mjs';
 
 async function fixture(t, options = {}) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-opencode-auth-service-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const home = await testDirectory(t, 't3-opencode-auth-service-');
   const env = { HOME: home, XDG_DATA_HOME: path.join(home, 'custom-data') };
   const file = path.join(env.XDG_DATA_HOME, 'opencode/auth.json');
   const service = createOpenCodeAuth({ home, env, resolve: async () => ({ runnable: true, executable: '/fixture/opencode', installedVersion: '1.19.3' }), ...options });

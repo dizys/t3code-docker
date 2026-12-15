@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as fs from "node:fs/promises";
-import os from "node:os";
+import { testDirectory } from "./lib/test-directory.mjs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,8 +12,7 @@ import { readProviderMcp, writeProviderMcpEntry } from "../docker/setup/mcp/adap
 import { mcpStorePathFor, validateMcpServer } from "../docker/setup/mcp/store.mjs";
 const server = (name, extra = {}) => ({ name, type: "local", command: ["server"], env: {}, ...extra });
 async function fixture(t, extraEnv = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-mcp-regression-"));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const root = await testDirectory(t, "t3-mcp-regression-");
   const home = path.join(root, "home"), baseDir = path.join(root, "state");
   const env = { HOME: home, ...extraEnv };
   return { root, home, baseDir, env, svc: createMcpService({ home, baseDir, env, io: fs }) };

@@ -13,6 +13,9 @@ case "${1:-}" in
   serve)
     mkdir -p "$root/docker"
     ln -s /opt/t3-setup "$root/docker/setup"
+    if [[ $2 == vault ]]; then
+      NODE_PATH=/opt/t3-mcp/node_modules exec bash ./console-audits.sh vault
+    fi
     T3_PREINSTALL=none /usr/local/bin/entrypoint.sh env T3_SETUP_KEY=fixture /usr/local/bin/node /opt/t3-setup/server.mjs &
     server=$!
     trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -34,14 +37,15 @@ skills=(skills)
 settings=(auto-update gateways)
 editors=(mcp console-editor skills-update)
 files=(files files-change files-space skills-hooks)
-forms=(credentials context layers row form-drafts)
+forms=(context layers row form-drafts)
 case "${1:-}" in
+  vault) audits=(credentials) ;;
   forms) audits=("${forms[@]}") ;;
   skills) audits=("${skills[@]}") ;;
   editors) audits=("${editors[@]}") ;;
   settings) audits=("${settings[@]}") ;;
   files) audits=("${files[@]}") ;;
-  all) audits=("${skills[@]}" "${settings[@]}" "${editors[@]}" "${files[@]}" "${forms[@]}") ;;
+  all) audits=("${skills[@]}" "${settings[@]}" "${editors[@]}" "${files[@]}" credentials "${forms[@]}") ;;
   *) exit 2 ;;
 esac
 
@@ -50,7 +54,6 @@ status=0
 vault_pid=
 for audit in "${audits[@]}"; do
   if [[ $audit == credentials ]]; then
-    # Vault owns a separate Setup server and temporary home.
     node credentials-ui-audit.mjs &
     vault_pid=$!
     continue

@@ -187,7 +187,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [skills, settings, editors, files, forms, core, browser, lifecycle-core, lifecycle-browser]
+        suite: [skills, settings, editors, files, forms, vault, core, browser, lifecycle-core, lifecycle-browser]
         exclude:
           - {suite: lifecycle-core, platform: arm64}
           - {suite: lifecycle-browser, platform: arm64}

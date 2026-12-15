@@ -60,7 +60,7 @@ test('all browser suites propagate failures and queued scenarios retain their or
   const entries = result => result.stdout.trim().split('\n').sort();
   const expected = [...Object.keys(matrices), 'context-ui-audit.js', 'layers-ui-audit.js', 'row-ui-audit.js',
     'form-drafts-ui-audit.js', 'credentials-ui-audit.mjs'].sort();
-  assert.deepEqual(['skills', 'settings', 'editors', 'files', 'forms'].flatMap(suite => entries(run(suite))).sort(), expected);
+  assert.deepEqual(['skills', 'settings', 'editors', 'files', 'forms', 'vault'].flatMap(suite => entries(run(suite))).sort(), expected);
   assert.equal(run('all').status, 0);
   for (const entry of expected) await fs.access(path.join(scripts, entry));
   for (const entry of expected) {

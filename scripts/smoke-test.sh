@@ -741,6 +741,27 @@ operation_result() {
   [ "$state" = ok ]
 }
 
+# T3 Code's settings open the console in a dialog, signed in on the browser's
+# own T3 session. T3 vouches for the session (with a terminal, which could read
+# the setup key anyway), the console trusts only T3's word, and nothing that
+# changes state is accepted from another site, whatever the cookie.
+T3_COOKIE=""
+t3_browser_session() {
+  T3_COOKIE="$(docker exec "$NAME" node -e '
+    const { execFileSync } = require("node:child_process");
+    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--label", "Rename test browser", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const { credential } = JSON.parse(out.slice(out.indexOf("{")));
+    fetch("http://127.0.0.1:3773/api/auth/browser-session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential }) })
+      .then((r) => process.stdout.write((r.headers.get("set-cookie") || "").split(";")[0]));
+  ')" && [[ "$T3_COOKIE" == t3_session* ]]
+}
+check "a pairing credential becomes a T3 browser session" t3_browser_session
+
+native_projects() {
+  docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
+}
+check "native New project creates repositories in the workspace" native_projects
+
 setup_state=""
 for _ in $(seq 1 150); do
   setup_state="$(status_json 2>/dev/null | jq -r '.setup.state // "none"' 2>/dev/null || true)"
@@ -815,8 +836,7 @@ native_agents() {
         (native_probe skills-import "$id"; exit "$failed") &
         import_pid=$!
         native_probe opencode-auth
-        native_probe opencode-config
-        wait "$import_pid" || failed=1 ;;
+        native_probe opencode-config ;;
       claude) native_probe skills-policy "$id"; native_probe skills-import "$id" ;;
       codex) native_probe skills-native; native_probe skills-import "$id"; native_probe skills-hooks ;;
       pi) native_probe agent-resources-native "$id"; native_probe pi-auth ;;
@@ -826,6 +846,7 @@ native_agents() {
     case "$id" in
       claude|codex|opencode|pi|grok) native_probe gateways-native "$id" ;;
     esac
+    if [[ $id == opencode ]]; then wait "$import_pid" || failed=1; fi
   done
   return "$failed"
 }
@@ -866,11 +887,6 @@ if [ "$HAS_BROWSER" -eq 1 ]; then
   setup_bridge_works &
   bridge_pid=$!
 fi
-
-native_projects() {
-  docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
-}
-check "native New project creates repositories in the workspace" native_projects
 
 # This container carries an older image's settings (see LEGACY_ENV). They are
 # reported, the image still names itself correctly, and nothing it started runs
@@ -928,21 +944,6 @@ check "Lock console signs the browser out" lock_signs_out
 check "the T3 client links to the setup console" \
   "output_has 'docker exec $NAME curl -fsS http://127.0.0.1:3773/' 'data-t3-setup-bridge'"
 
-# T3 Code's settings open the console in a dialog, signed in on the browser's
-# own T3 session. T3 vouches for the session (with a terminal, which could read
-# the setup key anyway), the console trusts only T3's word, and nothing that
-# changes state is accepted from another site, whatever the cookie.
-T3_COOKIE=""
-t3_browser_session() {
-  T3_COOKIE="$(docker exec "$NAME" node -e '
-    const { execFileSync } = require("node:child_process");
-    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--label", "Rename test browser", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const { credential } = JSON.parse(out.slice(out.indexOf("{")));
-    fetch("http://127.0.0.1:3773/api/auth/browser-session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential }) })
-      .then((r) => process.stdout.write((r.headers.get("set-cookie") || "").split(";")[0]));
-  ')" && [[ "$T3_COOKIE" == t3_session* ]]
-}
-check "a pairing credential becomes a T3 browser session" t3_browser_session
 console_code() { docker exec "$NAME" curl -sS -o /dev/null -w '%{http_code}' --max-time 25 "$@"; }
 t3_session_opens_console() {
   local body

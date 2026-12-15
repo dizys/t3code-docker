@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import dgram from 'node:dgram';
 import net from 'node:net';
+import { once } from 'node:events';
 import { Resolver } from 'node:dns/promises';
 import { randomUUID } from 'node:crypto';
 import { openStore, ServiceError } from '../docker/services/store.mjs';
@@ -59,15 +60,30 @@ function answer(query, address = '100.64.0.9', truncated = false) {
   response.writeUInt16BE(1, 6);
   return Buffer.concat([response, Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 10, 0, 4, ...address.split('.').map(Number)])]);
 }
-async function upstream(t, address, { truncate = false, spoof = false } = {}) {
+// A free UDP port may already be occupied on TCP.
+async function listenDNS(t, create) {
+  for (let attempt = 0; ; attempt++) {
+    const server = create();
+    try {
+      const listener = await server.listen();
+      t.after(() => server.close());
+      return { ...listener, server };
+    } catch (error) {
+      await server.close();
+      if (error.code !== 'EADDRINUSE' || attempt === 3) throw error;
+    }
+  }
+}
+function upstream(t, address, options) {
+  return listenDNS(t, () => createUpstream(address, options));
+}
+function createUpstream(address, { truncate = false, spoof = false } = {}) {
   const udp = dgram.createSocket('udp4'), reads = [], clients = new Set();
   udp.on('message', (query, peer) => {
     reads.push({ name: question(query).name, tcp: false });
     if (spoof) udp.send(answer(packet('unrelated.invalid', query.readUInt16BE(0)), '192.0.2.99'), peer.port, peer.address);
     udp.send(answer(query, address, truncate), peer.port, peer.address);
   });
-  await new Promise(resolve => udp.bind(0, '127.0.0.1', resolve));
-  const port = udp.address().port;
   const tcp = net.createServer(client => {
     clients.add(client); client.on('close', () => clients.delete(client)); client.on('error', () => {});
     let buffer = Buffer.alloc(0);
@@ -79,9 +95,20 @@ async function upstream(t, address, { truncate = false, spoof = false } = {}) {
       client.end(Buffer.concat([header, response]));
     });
   });
-  await new Promise(resolve => tcp.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { for (const client of clients) client.destroy(); await Promise.all([new Promise(resolve => udp.close(resolve)), new Promise(resolve => tcp.close(resolve))]); });
-  return { address: '127.0.0.1', port, reads };
+  return {
+    async listen() {
+      udp.bind(0, '127.0.0.1');
+      await once(udp, 'listening');
+      const { address, port } = udp.address();
+      tcp.listen(port, address);
+      await once(tcp, 'listening');
+      return { address, port, reads };
+    },
+    async close() {
+      for (const client of clients) client.destroy();
+      await Promise.all([udp[Symbol.asyncDispose](), tcp[Symbol.asyncDispose]()]);
+    },
+  };
 }
 const inertRelay = events => options => ({ listen: async () => { events.push(['listen', options]); }, configure: config => { events.push(['configure', config]); }, close: async () => { events.push(['close']); } });
 
@@ -92,8 +119,7 @@ test('legacy Tailscale stays userspace and full mode rejects unknown configurati
 });
 test('the real UDP/TCP split resolver keeps public and Docker queries on their original upstream', async t => {
   const normal = await upstream(t, '192.0.2.10'), tailnet = await upstream(t, '100.64.0.9');
-  const relay = createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal], tailnet, suffix: 'test.ts.net' });
-  const listener = await relay.listen(); t.after(() => relay.close());
+  const listener = await listenDNS(t, () => createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal], tailnet, suffix: 'test.ts.net' }));
   const resolver = new Resolver({ timeout: 500, tries: 1 }); resolver.setServers([listener.address + ':' + listener.port]);
   assert.deepEqual(await resolver.resolve4('peer.test.ts.net'), ['100.64.0.9']);
   assert.deepEqual(await resolver.resolve4('public.example'), ['192.0.2.10']);
@@ -105,16 +131,14 @@ test('the real UDP/TCP split resolver keeps public and Docker queries on their o
 });
 test('truncated UDP answers can fall back to TCP and mismatched upstream questions are ignored', async t => {
   const normal = await upstream(t, '192.0.2.10', { truncate: true, spoof: true });
-  const relay = createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal] });
-  const listener = await relay.listen(); t.after(() => relay.close());
+  const listener = await listenDNS(t, () => createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal] }));
   const resolver = new Resolver({ timeout: 800, tries: 1 }); resolver.setServers([listener.address + ':' + listener.port]);
   assert.deepEqual(await resolver.resolve4('public.example'), ['192.0.2.10']);
   assert.deepEqual(normal.reads.map(item => item.tcp), [false, true]);
 });
 test('failed tailnet queries never spill into public resolvers and malformed requests remain bounded', async t => {
   const normal = await upstream(t, '192.0.2.10');
-  const relay = createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal], suffix: 'test.ts.net', tailnet: { address: '127.0.0.1', port: 1 }, timeout: 50 });
-  await relay.listen(); t.after(() => relay.close());
+  const { server: relay } = await listenDNS(t, () => createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [normal], suffix: 'test.ts.net', tailnet: { address: '127.0.0.1', port: 1 }, timeout: 50 }));
   assert.equal((await relay.query(packet('peer.test.ts.net'))).readUInt16BE(2) & 15, 2);
   assert.deepEqual(normal.reads, []);
   const cyclic = packet('example'); cyclic[12] = 0xc0; cyclic[13] = 12;
@@ -126,8 +150,8 @@ test('failed tailnet queries never spill into public resolvers and malformed req
 });
 test('closing the resolver settles in-flight upstream queries', async t => {
   const silent = dgram.createSocket('udp4'); await new Promise(resolve => silent.bind(0, '127.0.0.1', resolve)); t.after(() => silent.close());
-  const relay = createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [{ address: '127.0.0.1', port: silent.address().port }], timeout: 5000 });
-  await relay.listen(); const pending = relay.query(packet('example'));
+  const { server: relay } = await listenDNS(t, () => createDNSRelay({ address: '127.0.0.1', port: 0, upstreams: [{ address: '127.0.0.1', port: silent.address().port }], timeout: 5000 }));
+  const pending = relay.query(packet('example'));
   await new Promise(resolve => setImmediate(resolve)); await relay.close();
   assert.equal((await pending).readUInt16BE(2) & 15, 2);
 });

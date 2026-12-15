@@ -1020,7 +1020,7 @@ native_probe() {
 }
 
 native_agents() {
-  local id executable agent_status failed=0
+  local id executable agent_status import_pid failed=0
   agent_status="$(status_json)" || return 1
   for id in "$@"; do
     if ! executable="$(jq -er --arg id "$id" '.harnesses[] | select(.id == $id) | .executable | select(type == "string" and length > 0)' <<<"$agent_status")"; then
@@ -1029,17 +1029,18 @@ native_agents() {
       continue
     fi
     case "$id" in
-      claude|opencode) native_probe skills-policy "$id" ;;
-      codex) native_probe skills-native ;;
-    esac
-    case "$id" in
-      claude|codex|opencode) native_probe skills-import "$id" ;;
-      grok|muse|pi) native_probe agent-resources-native "$id" ;;
-    esac
-    case "$id" in
-      codex) native_probe skills-hooks ;;
-      opencode) native_probe opencode-auth; native_probe opencode-config ;;
-      pi) native_probe pi-auth ;;
+      opencode)
+        # Separate disposable homes allow parallel probes while each CLI serializes its own metadata reads.
+        (native_probe skills-import "$id"; exit "$failed") &
+        import_pid=$!
+        native_probe skills-policy "$id"
+        wait "$import_pid" || failed=1
+        native_probe opencode-auth
+        native_probe opencode-config ;;
+      claude) native_probe skills-policy "$id"; native_probe skills-import "$id" ;;
+      codex) native_probe skills-native; native_probe skills-import "$id"; native_probe skills-hooks ;;
+      pi) native_probe agent-resources-native "$id"; native_probe pi-auth ;;
+      grok|muse) native_probe agent-resources-native "$id" ;;
     esac
     native_probe mcp-native "$id"
     case "$id" in

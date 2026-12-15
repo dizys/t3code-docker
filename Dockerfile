@@ -24,7 +24,7 @@ FROM ${T3_BUILD_NODE_IMAGE} AS t3-build-node
 # ---------------------------------------------------------------------------
 # base - OS packages, trust anchors, the unprivileged user
 # ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS apt-config
+FROM ${NODE_IMAGE} AS base
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
@@ -53,7 +53,6 @@ RUN set -eux; \
           /etc/apt/sources.list.d/debian.sources; \
     fi
 
-FROM apt-config AS base
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \
     apt-get install -y --no-install-recommends \
@@ -198,11 +197,7 @@ RUN set -eux; \
       /home/t3/.cache/mise; \
     chown -R t3:t3 /home/t3/.config /home/t3/.local /home/t3/.cache
 
-FROM apt-config AS t3-native-build
-RUN apt-get -o Acquire::Retries=8 update && \
-    apt-get install -y --no-install-recommends ca-certificates git git-lfs curl python3 binutils libatomic1 xz-utils && \
-    update-ca-certificates && git lfs install --system && rm -rf /var/lib/apt/lists/*
-ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+FROM base AS t3-native-build
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node
 COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs
@@ -210,6 +205,7 @@ COPY scripts/build-t3-runtime.mjs /src/scripts/build-t3-runtime.mjs
 # The one bundled version pin; scripts/bump-versions.sh refreshes it.
 ARG T3_VERSION=0.1.16
 ARG TARGETARCH
+ARG T3_FAST_ARCHIVE=false
 ENV npm_config_store_dir=/var/cache/pnpm
 RUN --mount=type=cache,target=/var/cache/pnpm set -eux; \
     corepack enable; \
@@ -217,7 +213,8 @@ RUN --mount=type=cache,target=/var/cache/pnpm set -eux; \
     node /src/scripts/build-t3-runtime.mjs "$T3_VERSION" "$arch" /out/runtime; \
     stem="t3-${T3_VERSION}-linux-${arch}"; \
     mv /out/runtime "/out/${stem}"; \
-    tar --sort=name --mtime=@0 --owner=0 --group=0 -czf "/out/${stem}.tar.gz" -C /out "$stem"; \
+    compressor=gzip; if [ "$T3_FAST_ARCHIVE" = true ]; then compressor="gzip -1"; fi; \
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --use-compress-program="$compressor" -cf "/out/${stem}.tar.gz" -C /out "$stem"; \
     mv "/out/${stem}" /out/runtime; \
     cd /out; sha256sum "${stem}.tar.gz" > SHA256SUMS
 

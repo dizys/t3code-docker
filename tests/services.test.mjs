@@ -15,7 +15,7 @@ import { deriveHostPublicKey, publicKeys } from "../docker/services/system.mjs";
 import { logWriter, readLogs } from "../docker/services/logs.mjs";
 import { serviceReferences, assertToolUnreferenced } from "../docker/harness/service-references.mjs";
 const configuration = (extra = {}) => ({ name: "Preview", mode: "executable", executable: "/usr/bin/python3", argv: ["-m", "http.server", "8081", "", "a b", "$(touch /tmp/never)", "雪"], cwd: "/tmp", enabled: false, ...extra });
-async function fixture(t) {
+async function fixture(t, health) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-services-test-"));
   const store = openStore(root), running = new Map(), starts = [], stops = [];
   const receipt = { executable: { path: "/usr/bin/python3", digest: "a" }, installations: [] };
@@ -26,7 +26,7 @@ async function fixture(t) {
     start: async id => { starts.push(id); if (fail) throw new Error("startup"); running.set(id, true); const resource = store.get(id); store.setMeta("run:" + id, { revision: resource.revision, boot: "boot", runId: randomUUID(), payloadPid: 123, startedAt: Date.now() - 1000 }); },
     stop: async id => { stops.push(id); running.set(id, false); },
   };
-  const controller = createController({ store, tools, supervisor, boot: "boot", reservedPorts: [3773, 3774] });
+  const controller = createController({ store, tools, supervisor, health, boot: "boot", reservedPorts: [3773, 3774] });
   t.after(async () => { controller.close(); while (!controller.idle()) await new Promise(resolve => setTimeout(resolve, 5)); store.close(); await fs.rm(root, { recursive: true, force: true }); });
   const apply = async review => { const op = controller.apply({ planId: review.id, expectedRevision: review.expectedRevision, idempotencyKey: randomUUID() }); await controller.reconcile(); while (!controller.idle()) await new Promise(resolve => setTimeout(resolve, 5)); return controller.operation(op.id); };
   const add = extra => controller.plan({ action: "add", configuration: configuration(extra), expectedRevision: 0 });
@@ -68,12 +68,16 @@ test("stop for now, disable and removal have distinct boot and retention semanti
   assert.equal(f.store.get(resource.id), null);
 });
 test('Start resumes a temporarily stopped process without stopping it again or changing startup intent', async t => {
-  const f = await fixture(t), review = await f.add({ enabled: true }); await f.apply(review);
+  let probes = 0;
+  const f = await fixture(t, async () => ({ ok: ++probes !== 2, at: Date.now() }));
+  const review = await f.add({ enabled: true, endpoints: [{ protocol: "tcp", port: 22222 }], health: { kind: "tcp", port: 22222, graceMs: 5000 } });
+  await f.apply(review);
   let resource = f.store.get(review.target);
   await f.apply(await f.controller.plan({ action: 'stop', id: resource.id, expectedRevision: resource.revision }));
   resource = f.store.get(resource.id); const stopCount = f.stops.length;
   const operation = await f.apply(await f.controller.plan({ action: 'start', id: resource.id, expectedRevision: resource.revision }));
   assert.equal(operation.state, 'succeeded'); assert.equal(f.stops.length, stopCount); assert.equal(f.starts.length, 2);
+  assert.equal(probes, 3, "retry the first failed probe on resume and cache the healthy result");
   const resumed = f.store.get(resource.id); assert.equal(resumed.enabled, true); assert.equal(resumed.config.enabled, true); assert.equal(resumed.stoppedBoot, null);
 });
 test('Start refuses disabled, unavailable or already running processes, including a change after review', async t => {

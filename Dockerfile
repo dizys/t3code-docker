@@ -198,7 +198,7 @@ RUN set -eux; \
 # Native compilation needs the proxy trust settings but no services, agents or mise.
 FROM trust AS t3-native-build
 RUN apt-get -o Acquire::Retries=8 update && \
-    apt-get install -y --no-install-recommends ca-certificates git curl xz-utils && \
+    apt-get install -y --no-install-recommends ca-certificates git curl xz-utils libatomic1 && \
     update-ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node

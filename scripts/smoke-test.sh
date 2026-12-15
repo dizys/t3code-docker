@@ -1694,7 +1694,6 @@ check "cloudflared's own metrics port is not offered as a user port" \
   "docker exec $NAME t3-expose | grep -cq 'not published'"
 
 setup_bridge_works() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
   local credential
   credential="$(docker exec "$NAME" node -e '
     const { execFileSync } = require("node:child_process");
@@ -1715,7 +1714,8 @@ if [ "$HAS_BROWSER" -eq 1 ]; then
     'docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
       -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
       "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
-  check "T3 Code reaches the console through Settings" setup_bridge_works
+  setup_bridge_works &
+  bridge_pid=$!
 fi
 
 check "the browser gets the client script verbatim" client_script_is_verbatim
@@ -1774,13 +1774,6 @@ check "serves the page under an unconfigured path prefix" \
   "retry 5 serves_page_under_prefix"
 check "and its routes work under that prefix" \
   "retry 5 \"docker exec $NAME sh -c \\\"curl -sS --max-time 5 -c /tmp/j2 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/__setup/login && curl -fsS --max-time 5 -b /tmp/j2 http://127.0.0.1:3774/__setup/status | grep -q publicUrl\\\"\""
-
-# Retrying above would hide a service that is actually crash-looping, so assert
-# separately that it started once and stayed up.
-setup_stayed_up() {
-  ! docker logs "$NAME" 2>&1 | grep -q "setup service exited"
-}
-check "the setup service did not crash-loop" setup_stayed_up
 
 # T3_PUBLIC_URL is the container's own configuration: the page cannot change it.
 url_is_pinned() {
@@ -2107,6 +2100,11 @@ check "an older image's PATH is reported and set aside" \
 check "and a helper run as root under it steps down and works" \
   "output_has 'docker exec ${NAME}-boot t3-harness list' '^claude'"
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
+
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  check "T3 Code reaches the console through Settings" "wait $bridge_pid"
+fi
+check "the setup service did not crash-loop" 'setup_logs="$(docker logs "$NAME" 2>&1)" && [[ "$setup_logs" != *"setup service exited"* ]]'
 
 if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
   printf '\nBrowser scenario timings\n'

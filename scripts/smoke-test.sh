@@ -149,18 +149,16 @@ workspace_folder_default() {
   '
 }
 check "native project browsing and clone preference uses T3_WORKSPACE" workspace_folder_default
-# The healthcheck has a start period, so the first probe lands after the
-# server is already answering. Give it room rather than racing it.
-health_status=""
-for _ in $(seq 1 60); do
-  health_status="$(docker inspect --format '{{.State.Health.Status}}' "$NAME" 2>/dev/null || true)"
-  [ "$health_status" = healthy ] && break
-  [ "$health_status" = unhealthy ] && break
-  sleep 5
-done
-[ "$health_status" = healthy ] \
-  && ok "docker healthcheck reports healthy" \
-  || no "docker healthcheck reports $health_status"
+wait_healthy() {
+  local name=$1 attempts=$2 status i
+  for ((i=0; i<attempts; i++)); do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$name" 2>/dev/null || true)"
+    case "$status" in healthy) return 0 ;; unhealthy) return 1 ;; esac
+    sleep 5
+  done
+  return 1
+}
+check "docker healthcheck reports healthy" 'wait_healthy "$NAME" 60'
 check "the healthcheck defaults an empty T3 Code port as boot does" \
   "docker exec -e T3CODE_PORT= $NAME /usr/local/bin/node /opt/t3-router/healthcheck.mjs"
 
@@ -460,22 +458,20 @@ check "root exec does not leave root-owned state" \
 STATE_MOUNT="$(mktemp -d)"
 sudo chown 0:0 "$STATE_MOUNT" 2>/dev/null || chown 0:0 "$STATE_MOUNT" 2>/dev/null || true
 docker run -d --name "${NAME}-mount" -e T3_PREINSTALL=none -v "$STATE_MOUNT:/home/t3/.t3" "$IMAGE" >/dev/null
-mounted_ok=0
-for _ in $(seq 1 40); do
-  if docker exec "${NAME}-mount" curl -fsS --max-time 3 \
-       "http://127.0.0.1:3773/.well-known/t3/environment" >/dev/null 2>&1; then
-    mounted_ok=1
-    break
-  fi
-  [ "$(docker inspect -f '{{.State.Running}}' "${NAME}-mount" 2>/dev/null)" = true ] || break
-  sleep 3
-done
-if [ "$mounted_ok" = 1 ]; then
-  ok "root-owned volume mounted at the state dir is adopted"
-else
-  no "root-owned volume mounted at the state dir is adopted"
-  docker logs "${NAME}-mount" 2>&1 | tail -15
-fi
+check_startup() {
+  local container=$1 label=$2 attempt
+  shift 2
+  for ((attempt=0; attempt<40; attempt++)); do
+    if "$@" >/dev/null 2>&1; then ok "$label"; return 0; fi
+    [ "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" = true ] || break
+    sleep 3
+  done
+  no "$label"
+  docker logs "$container" 2>&1 | tail -15
+}
+check_startup "${NAME}-mount" "root-owned volume mounted at the state dir is adopted" \
+  docker exec "${NAME}-mount" curl -fsS --max-time 3 "http://127.0.0.1:3773/.well-known/t3/environment"
+docker rm -f "${NAME}-mount" >/dev/null
 
 # Agent sign-ins default to $HOME, which is only persisted if the whole home is
 # mounted. Anchoring them under the state directory is what makes "sign in once"
@@ -1237,6 +1233,26 @@ NODE
 }
 check "the OpenCode floor matches T3's, and the install meets it" opencode_floor_matches_t3
 
+# Give the live Ports page a real listener before measuring it.
+docker exec -d -u t3 "$NAME" sh -c \
+  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
+
+ports_api() {
+  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
+    "http://127.0.0.1:3774/ports"
+}
+port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
+port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
+check "a listening port is discovered" "retry 3 port_3000_listed"
+check "and named for what it runs" port_3000_named
+
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
+      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
+  layout_pid=$!
+fi
+
 # Agent authentication, driven the way the page drives it, against the agents
 # the first start installed.
 printf '\nAgent authentication (variant %s)\n' "$VARIANT"
@@ -1531,25 +1547,17 @@ codex_pid=$!
 native_agents claude muse grok cursor >>"$UI_AUDIT_LOG" 2>&1 &
 claude_pid=$!
 
-# Give the live Ports page a real listener before measuring it.
-docker exec -d -u t3 "$NAME" sh -c \
-  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
-
-ports_api() {
-  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
-    "http://127.0.0.1:3774/ports"
-}
-port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
-port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
-check "a listening port is discovered" "retry 3 port_3000_listed"
-check "and named for what it runs" port_3000_named
-
-if [ "$HAS_BROWSER" -eq 1 ]; then
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
-      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
-  layout_pid=$!
-fi
+ONE_PORT="${SMOKE_ONE_PORT:-13780}"
+ONE_URL="http://127.0.0.1:${ONE_PORT}"
+ONE_JAR="$(mktemp)"
+docker rm -f "${NAME}-one" >/dev/null 2>&1 || true
+# Without T3_PUBLIC_URL, and with the variable Railway sets: the public URL
+# checks below run against this container too.
+ONE_PLATFORM_URL="https://t3-smoke.up.railway.app"
+# No T3_SETUP_KEY either: the key checks below need the generated one.
+docker run -d --name "${NAME}-one" -e T3_PREINSTALL=none \
+  -e T3_SINGLE_PORT=8080 -e "RAILWAY_PUBLIC_DOMAIN=${ONE_PLATFORM_URL#https://}" \
+  -p "127.0.0.1:${ONE_PORT}:8080" "$IMAGE" >/dev/null
 
 # Any other mise tool, added from the Toolchains page: found in mise's registry,
 # installed at an exact version into the global config, runnable from a login
@@ -1793,32 +1801,8 @@ rm -f "$SETUP_JAR"
 # setup page under its prefix with a session cookie scoped there, and T3's
 # WebSocket opened with a session.
 printf '\nOne port\n'
-ONE_PORT="${SMOKE_ONE_PORT:-13780}"
-ONE_URL="http://127.0.0.1:${ONE_PORT}"
-ONE_JAR="$(mktemp)"
-docker rm -f "${NAME}-one" >/dev/null 2>&1 || true
-# Without T3_PUBLIC_URL, and with the variable Railway sets: the public URL
-# checks below run against this container too.
-ONE_PLATFORM_URL="https://t3-smoke.up.railway.app"
-# No T3_SETUP_KEY either: the key checks below need the generated one.
-docker run -d --name "${NAME}-one" -e T3_PREINSTALL=none \
-  -e T3_SINGLE_PORT=8080 -e "RAILWAY_PUBLIC_DOMAIN=${ONE_PLATFORM_URL#https://}" \
-  -p "127.0.0.1:${ONE_PORT}:8080" "$IMAGE" >/dev/null
-one_up=0
-for _ in $(seq 1 40); do
-  if curl -fsS --noproxy '*' --max-time 3 "${ONE_URL}/.well-known/t3/environment" >/dev/null 2>&1; then
-    one_up=1
-    break
-  fi
-  [ "$(docker inspect -f '{{.State.Running}}' "${NAME}-one" 2>/dev/null)" = true ] || break
-  sleep 3
-done
-if [ "$one_up" = 1 ]; then
-  ok "T3 Code answers through the one port"
-else
-  no "T3 Code answers through the one port"
-  docker logs "${NAME}-one" 2>&1 | tail -15
-fi
+check_startup "${NAME}-one" "T3 Code answers through the one port" \
+  curl -fsS --noproxy '*' --max-time 3 "${ONE_URL}/.well-known/t3/environment"
 
 # Without T3_SETUP_KEY, the first start generates a key and keeps it on the
 # volume, where t3-expose and the page's later starts find it.
@@ -1884,17 +1868,7 @@ check "the log says where everything is" \
   "output_has 'docker logs ${NAME}-one' 'listening on .*:8080: T3 Code (port 3773) at /, the setup page (port 3774) at /__setup'"
 # Asked through the one port, so this also proves the router stayed up long
 # enough for Docker to see it.
-one_healthy() {
-  local status=""
-  for _ in $(seq 1 30); do
-    status="$(docker inspect --format '{{.State.Health.Status}}' "${NAME}-one" 2>/dev/null || true)"
-    [ "$status" = healthy ] && return 0
-    [ "$status" = unhealthy ] && return 1
-    sleep 5
-  done
-  return 1
-}
-check "the docker healthcheck asks through it and reports healthy" one_healthy
+check "the docker healthcheck asks through it and reports healthy" 'wait_healthy "${NAME}-one" 30'
 check "the healthcheck defaults an empty Setup flag as boot does" \
   "docker exec -e T3_SETUP_ENABLED= ${NAME}-one /usr/local/bin/node /opt/t3-router/healthcheck.mjs"
 check "the healthcheck normalizes the setup prefix as the router does" \
@@ -2079,21 +2053,11 @@ docker run -d --name "${NAME}-boot" -e T3_PREINSTALL=none \
   -e T3_PRINT_PAIRING_ON_START=1 \
   "${LEGACY_ENV[@]}" -e "PATH=${LEGACY_PATH}" \
   "$IMAGE" >/dev/null
-boot_ok=0
-for _ in $(seq 1 40); do
-  if docker logs "${NAME}-boot" 2>&1 | grep -q "Pairing URL: ${PUBLIC_URL}/pair#token="; then
-    boot_ok=1
-    break
-  fi
-  [ "$(docker inspect -f '{{.State.Running}}' "${NAME}-boot" 2>/dev/null)" = true ] || break
-  sleep 3
-done
-if [ "$boot_ok" = 1 ]; then
-  ok "T3_PRINT_PAIRING_ON_START logs a usable pairing link"
-else
-  no "T3_PRINT_PAIRING_ON_START logs a usable pairing link"
-  docker logs "${NAME}-boot" 2>&1 | tail -15
-fi
+pairing_logged() {
+  local logs
+  logs="$(docker logs "${NAME}-boot" 2>&1)" && [[ "$logs" == *"Pairing URL: ${PUBLIC_URL}/pair#token="* ]]
+}
+check_startup "${NAME}-boot" "T3_PRINT_PAIRING_ON_START logs a usable pairing link" pairing_logged
 check "an older image's PATH is reported and set aside" \
   "output_has 'docker logs ${NAME}-boot' 'ignoring settings left over from an older image: .*PATH'"
 check "and a helper run as root under it steps down and works" \

@@ -123,12 +123,18 @@ process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'
   await assert.rejects(inspectClaudeSkills({ executable, home: f.home, env: process.env, timeoutMs: 50 }), /timed out/);
 });
 
-test("OpenCode V1 metadata commands serialize access to shared provider initialization", async (t) => {
+test("OpenCode V1 serializes metadata reads and retries an incomplete response only once", async (t) => {
   const f = await fixture(t, "opencode"), executable = path.join(f.home, "fake-opencode");
   await fs.writeFile(executable, `#!/usr/bin/env node
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('1.19.2'); process.exit(0); }
+const calls = path.join(process.env.HOME, 'calls');
+fs.appendFileSync(calls, args[1] + ' ');
+if (args[1] === 'config' && (process.env.BROKEN || fs.readFileSync(calls, 'utf8') === 'skill config ')) {
+  process.stdout.write('{"permission":');
+  return;
+}
 const lock = path.join(process.env.HOME, 'metadata-initializing');
 try { fs.writeFileSync(lock, args.join(' '), {flag:'wx'}); }
 catch { process.stderr.write('Concurrent provider initialization'); process.exit(1); }
@@ -140,6 +146,11 @@ setTimeout(() => {
   const result = await inspectOpenCodeSkills({ executable, home: f.home, env: { ...process.env, HOME: f.home } });
   assert.equal(result.version, "1.19.2");
   assert.deepEqual(result.agent.permissions, [{ action: "skill", resource: "*", effect: "ask" }]);
+  const calls = path.join(f.home, "calls");
+  assert.equal(await fs.readFile(calls, "utf8"), "skill config config agent ");
+  await fs.writeFile(calls, "");
+  await assert.rejects(inspectOpenCodeSkills({ executable, home: f.home, env: { ...process.env, HOME: f.home, BROKEN: "1" } }), SyntaxError);
+  assert.equal(await fs.readFile(calls, "utf8"), "skill config config ");
   await assert.rejects(fs.stat(path.join(f.home, "metadata-initializing")), { code: "ENOENT" });
 });
 

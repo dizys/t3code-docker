@@ -38,10 +38,17 @@ export async function inspectOpenCodeSkills(options) {
   if (/^1\./.test(version)) {
     // These commands share provider state. In a fresh home concurrent startup
     // can race SQLite initialization/migrations, particularly on slower hosts.
-    const skills = await nativeCommand(options, ["debug", "skill", "--pure"]);
-    const config = await nativeCommand(options, ["debug", "config", "--pure"]);
-    const agent = await nativeCommand(options, ["debug", "agent", "build", "--pure"]);
-    const result = { version, major: 1, skills: JSON.parse(skills), config: JSON.parse(config), agent: JSON.parse(agent) };
+    const debug = async (...args) => {
+      const read = () => nativeCommand(options, ["debug", ...args, "--pure"]);
+      const output = await read();
+      try { return JSON.parse(output); }
+      catch (error) {
+        // OpenCode 1.19.6 can exit successfully with incomplete JSON.
+        if (error.message !== "Unexpected end of JSON input") throw error;
+        return JSON.parse(await read());
+      }
+    };
+    const result = { version, major: 1, skills: await debug("skill"), config: await debug("config"), agent: await debug("agent", "build") };
     if (!Array.isArray(result.skills) || !result.config || !result.agent) throw new Error("OpenCode returned an invalid native inventory.");
     result.agent.permissions = (result.agent.permission || []).map((rule) => ({ action: rule.permission, resource: rule.pattern, effect: rule.action }));
     return result;

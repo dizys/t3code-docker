@@ -9,6 +9,7 @@ export const codexConfigPath = (home, env) => path.join(path.resolve(home, env.C
 
 export async function configSnapshot(file, io, includeContent = false) {
   let handle;
+  const conflict = () => Object.assign(new Error("Native settings changed while being read. Refresh the list."), { code: "conflict" });
   const limit = 1024 * 1024;
   const check = (stat) => {
     if (!stat.isFile() || stat.size > limit) throw new Error("Native settings are not a regular file within the 1 MiB limit.");
@@ -20,18 +21,19 @@ export async function configSnapshot(file, io, includeContent = false) {
     const before = await handle.stat(); check(before);
     const { content, bytes, raw } = await readHandleCapped(handle, limit);
     if (bytes > limit || stamp(before) !== stamp(await handle.stat()) || stamp(before) !== stamp(await io.stat(file)) || resolved !== await io.realpath(file)) {
-      throw Object.assign(new Error("Native settings changed while being read. Refresh the list."), { code: "conflict" });
+      throw conflict();
     }
     const revision = digest(JSON.stringify([file, resolved, stamp(before), digest(raw)]));
     return includeContent ? { revision, content, resolvedPath: resolved, mode: before.mode & 0o777, exists: true } : revision;
   } catch (error) {
     if (error.code === "conflict") throw error;
     if (error.code === "ENOENT" && !handle) {
-      // A dangling settings link must not be mistaken for an absent file.
-      try { await io.lstat(file); } catch (missing) { if (missing.code === "ENOENT") {
+      const entry = await io.lstat(file).catch(missing => missing.code === "ENOENT" ? null : undefined);
+      if (entry?.isFile()) throw conflict();
+      if (entry === null) {
         const revision = digest(file + "\0missing");
         return includeContent ? { revision, content: "{}\n", resolvedPath: file, mode: 0o600, exists: false } : revision;
-      } }
+      }
     }
     throw new Error("Native settings could not be checked. " + (error.code ? "Refresh after checking file access." : error.message));
   } finally { await handle?.close(); }

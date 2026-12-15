@@ -184,6 +184,22 @@ test('an unsupported Muse settings schema disables MCP controls as well as write
   assert.equal(await fs.readFile(file, 'utf8'), original);
 });
 
+test('Muse reports a conflict when settings appear during a skill update', async t => {
+  const f = await fixture(t, 'muse'), root = path.join(f.home, '.config/muse');
+  const file = path.join(root, 'settings.json');
+  await put(path.join(root, 'skills/probe/SKILL.md'), markdown('probe'));
+  const [row] = (await createSkillsService(f).list('muse')).skills;
+  const skills = createSkillsService({ ...f, io: { ...fs, async stat(target) {
+    try { return await fs.stat(target); }
+    catch (error) {
+      if (target === file && error.code === 'ENOENT') await fs.writeFile(file, '{}', { flag: 'wx' });
+      throw error;
+    }
+  } } });
+  await assert.rejects(skills.setState('muse', row.id, row.stateRevision, undefined, 'off'), { code: 'conflict' });
+  assert.equal(await fs.readFile(file, 'utf8'), '{}');
+});
+
 for (const provider of ['grok', 'muse', 'pi']) test(`${provider} serializes concurrent skill and MCP writes through a shared native file`, async t => {
   const f = await fixture(t, provider), root = provider === 'muse' ? path.join(f.home, '.config/muse') : f.root;
   await put(path.join(root, 'skills/probe/SKILL.md'), markdown('probe'));

@@ -148,7 +148,9 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
   const policies = createSkillPolicies({ home, env, io, getHarness, inspectClaude, inspectOpenCode, invalidate: () => cache.clear() });
   const placement = createSkillPlacement({ io, readSkillFile, invalidate: () => cache.clear() });
   const additionalPolicies = createAdditionalSkillPolicies({ home, env, io, invalidate: () => cache.clear(), onNativeChange });
-  const load = async (provider) => {
+  const policyFor = provider => ["claude", "opencode"].includes(provider) ? policies
+    : ["grok", "muse", "pi"].includes(provider) ? additionalPolicies : null;
+  const load = async (provider, { updating = false } = {}) => {
     const scanned = await scanSkillFiles(provider, { home, env, io, limits });
     let coverage = "files", nativeError = null, config = null;
     if (provider === "codex") {
@@ -188,17 +190,16 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
         } catch (error) { scanned.warnings.push(summaryError(error)); }
       }
     }
-    if (["claude", "opencode"].includes(provider)) {
+    const nativePolicy = policyFor(provider);
+    if (nativePolicy) {
       try {
-        const result = await policies.inspect(provider, scanned.skills);
-        scanned.skills = result.skills; coverage = "policy";
-      } catch (error) { nativeError = summaryError(error); }
-    }
-    if (["grok", "muse", "pi"].includes(provider)) {
-      try {
-        const result = await additionalPolicies.inspect(provider, scanned.skills);
-        scanned.skills = result.skills; coverage = "settings";
-      } catch (error) { nativeError = summaryError(error); }
+        const result = await nativePolicy.inspect(provider, scanned.skills);
+        scanned.skills = result.skills;
+        coverage = nativePolicy === policies ? "policy" : "settings";
+      } catch (error) {
+        if (updating && error.code === "conflict") throw error;
+        nativeError = summaryError(error);
+      }
     }
     const policy = await fileManager.policyFor(provider);
     if (placementProviders.includes(provider)) {
@@ -235,8 +236,8 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
   const setState = async (provider, id, revision, enabled, state) => {
     if (!Object.hasOwn(PROVIDERS, provider) || typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id)) throw problem("invalid", "Expected a provider and skill identifier.");
     if (placementProviders.includes(provider)) return placement.set(provider, () => load(provider), id, revision, enabled);
-    if (["grok", "muse", "pi"].includes(provider)) return additionalPolicies.set(provider, () => load(provider), id, revision, state);
-    if (["claude", "opencode"].includes(provider)) return policies.set(provider, () => load(provider), id, revision, state);
+    const nativePolicy = policyFor(provider);
+    if (nativePolicy) return nativePolicy.set(provider, () => load(provider, { updating: true }), id, revision, state);
     if (typeof enabled !== "boolean") throw problem("invalid", "Expected a boolean enabled value.");
     if (provider !== "codex") throw problem("unsupported", "Native availability controls are currently supported for Codex.");
     if (typeof revision !== "string" || !/^[a-f0-9]{64}$/.test(revision)) throw problem("conflict", "Refresh the inventory before changing availability.");

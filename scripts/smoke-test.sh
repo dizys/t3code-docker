@@ -790,6 +790,61 @@ optional_agents_install() {
 optional_agents_install >>"$UI_AUDIT_LOG" 2>&1 &
 optional_pid=$!
 
+native_probe() {
+  local script=$1
+  shift
+  printf 'Checking %s for %s\n' "$script" "$id"
+  docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs \
+    -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs \
+    -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs \
+    "$NAME" node "/tmp/$script-smoke.mjs" "$@" "$executable" || failed=1
+}
+
+native_agents() {
+  local id executable agent_status import_pid failed=0
+  agent_status="$(status_json)" || return 1
+  for id in "$@"; do
+    if ! executable="$(jq -er --arg id "$id" '.harnesses[] | select(.id == $id) | .executable | select(type == "string" and length > 0)' <<<"$agent_status")"; then
+      printf 'No managed executable returned for %s\n' "$id"
+      failed=1
+      continue
+    fi
+    case "$id" in
+      opencode)
+        # Separate disposable homes allow parallel probes while each CLI serializes its own metadata reads.
+        (native_probe skills-import "$id"; exit "$failed") &
+        import_pid=$!
+        native_probe skills-policy "$id"
+        wait "$import_pid" || failed=1
+        native_probe opencode-auth
+        native_probe opencode-config ;;
+      claude) native_probe skills-policy "$id"; native_probe skills-import "$id" ;;
+      codex) native_probe skills-native; native_probe skills-import "$id"; native_probe skills-hooks ;;
+      pi) native_probe agent-resources-native "$id"; native_probe pi-auth ;;
+      grok|muse) native_probe agent-resources-native "$id" ;;
+    esac
+    native_probe mcp-native "$id"
+    case "$id" in
+      claude|codex|opencode|pi|grok) native_probe gateways-native "$id" ;;
+    esac
+  done
+  return "$failed"
+}
+
+stage_native_probes() {
+  tar -C "$SCRIPT_DIR" -cf - {pi-auth,skills-{native,policy,import,hooks},opencode-{auth,config},agent-resources-native,mcp-native,gateways-native}-smoke.mjs |
+    docker exec -i "$NAME" tar --no-same-owner -xf - -C /tmp || return 1
+  docker exec -u t3 "$NAME" bash -lc '
+    test -n "$OPENCODE_CONFIG_DIR" &&
+    test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
+    test -d "$OPENCODE_CONFIG_DIR" && test ! -L "$OPENCODE_CONFIG_DIR"
+  '
+}
+
+check "native probes use the managed OpenCode configuration directory" stage_native_probes
+native_agents opencode >>"$UI_AUDIT_LOG" 2>&1 &
+opencode_pid=$!
+
 audit_root=/tmp/t3-console-audits
 setup_bridge_works() {
   local credential
@@ -1044,63 +1099,6 @@ env_token_reads_as_signed_in() {
 }
 env_token_reads_as_signed_in >>"$UI_AUDIT_LOG" 2>&1 &
 env_pid=$!
-
-native_probe() {
-  local script=$1
-  shift
-  printf 'Checking %s for %s\n' "$script" "$id"
-  docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs \
-    -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_SETUP_MODULE=/opt/t3-setup/mcp.mjs \
-    -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs \
-    "$NAME" node "/tmp/$script-smoke.mjs" "$@" "$executable" || failed=1
-}
-
-native_agents() {
-  local id executable agent_status import_pid failed=0
-  agent_status="$(status_json)" || return 1
-  for id in "$@"; do
-    if ! executable="$(jq -er --arg id "$id" '.harnesses[] | select(.id == $id) | .executable | select(type == "string" and length > 0)' <<<"$agent_status")"; then
-      printf 'No managed executable returned for %s\n' "$id"
-      failed=1
-      continue
-    fi
-    case "$id" in
-      opencode)
-        # Separate disposable homes allow parallel probes while each CLI serializes its own metadata reads.
-        (native_probe skills-import "$id"; exit "$failed") &
-        import_pid=$!
-        native_probe skills-policy "$id"
-        wait "$import_pid" || failed=1
-        native_probe opencode-auth
-        native_probe opencode-config ;;
-      claude) native_probe skills-policy "$id"; native_probe skills-import "$id" ;;
-      codex) native_probe skills-native; native_probe skills-import "$id"; native_probe skills-hooks ;;
-      pi) native_probe agent-resources-native "$id"; native_probe pi-auth ;;
-      grok|muse) native_probe agent-resources-native "$id" ;;
-    esac
-    native_probe mcp-native "$id"
-    case "$id" in
-      claude|codex|opencode|pi|grok) native_probe gateways-native "$id" ;;
-    esac
-  done
-  return "$failed"
-}
-
-stage_native_probes() {
-  local script
-  for script in pi-auth skills-{native,policy,import,hooks} opencode-{auth,config} agent-resources-native mcp-native gateways-native; do
-    docker cp "$SCRIPT_DIR/$script-smoke.mjs" "$NAME:/tmp/$script-smoke.mjs" || return 1
-  done
-  docker exec -u t3 "$NAME" bash -lc '
-    test -n "$OPENCODE_CONFIG_DIR" &&
-    test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
-    test -d "$OPENCODE_CONFIG_DIR" && test ! -L "$OPENCODE_CONFIG_DIR"
-  '
-}
-
-check "native probes use the managed OpenCode configuration directory" stage_native_probes
-native_agents opencode >>"$UI_AUDIT_LOG" 2>&1 &
-opencode_pid=$!
 
 check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" "wait $optional_pid"
 

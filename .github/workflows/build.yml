@@ -258,7 +258,9 @@ jobs:
             SUITE=${{ matrix.suite }}
             IMAGE_VERSION=${{ github.ref_name }}@${{ github.sha }}
             IMAGE_VARIANT=${{ env.VARIANT }}
-          cache-from: type=gha,scope=${{ env.VARIANT }}-${{ matrix.platform }}
+          cache-from: &image-cache |
+            type=gha,scope=core-${{ matrix.platform }}
+            type=gha,scope=browser-${{ matrix.platform }}
       - name: Agent lifecycle on a dedicated runner
         if: startsWith(matrix.suite, 'lifecycle-')
         env:
@@ -391,7 +393,7 @@ jobs:
           build-args: |
             IMAGE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('{0}@{1}', github.ref_name, github.sha) }}
             IMAGE_VARIANT=${{ matrix.target }}
-          cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
+          cache-from: *image-cache
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
 
       # buildx pushes an index when it attaches provenance, so the digest above

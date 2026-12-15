@@ -811,13 +811,12 @@ native_agents() {
     fi
     case "$id" in
       opencode)
-        # Separate disposable homes allow parallel probes while each CLI serializes its own metadata reads.
+        native_probe skills-policy "$id"
         (native_probe skills-import "$id"; exit "$failed") &
         import_pid=$!
-        native_probe skills-policy "$id"
-        wait "$import_pid" || failed=1
         native_probe opencode-auth
-        native_probe opencode-config ;;
+        native_probe opencode-config
+        wait "$import_pid" || failed=1 ;;
       claude) native_probe skills-policy "$id"; native_probe skills-import "$id" ;;
       codex) native_probe skills-native; native_probe skills-import "$id"; native_probe skills-hooks ;;
       pi) native_probe agent-resources-native "$id"; native_probe pi-auth ;;

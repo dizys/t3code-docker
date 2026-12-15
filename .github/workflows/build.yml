@@ -72,6 +72,8 @@ jobs:
       - name: Shell scripts parse and pass shellcheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck zip unzip
+          node --test tests/*.test.mjs &
+          source_tests=$!
           for f in docker/entrypoint.sh docker/run-t3.sh docker/bin/* scripts/*.sh scripts/lib/*.sh tests/*.test.sh; do
             bash -n "$f"
             shellcheck -S warning "$f"
@@ -90,7 +92,7 @@ jobs:
           for f in docker/setup/app.js docker/setup/client/*.js docker/setup/credentials.mjs docker/setup/credentials/*.mjs docker/setup/plugins.mjs docker/setup/plugins/*.mjs docker/setup/design/ui.js docker/router/*.mjs docker/runtime/*.mjs; do
             node --check "$f"
           done
-          node --test tests/*.test.mjs
+          wait "$source_tests"
           node scripts/harness-ui-audit.js
           scripts/generate-mise-idiomatic.sh --check
       - name: Compose file is valid
@@ -171,18 +173,21 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  browser-audits:
-    name: ${{ matrix.suite }} (${{ matrix.platform }})
+  pr-images:
+    name: PR ${{ matrix.suite }} (${{ matrix.platform }})
     needs: scope
     if: needs.scope.outputs.reuse == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 180
+    env:
+      VARIANT: ${{ matrix.suite == 'core' && 'core' || 'browser' }}
+      TEST_IMAGE: t3code:${{ matrix.suite == 'core' && 'core' || 'browser' }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        suite: [skills, settings, files]
+        suite: [skills, settings, files, core, browser]
         platform: [amd64, arm64]
         include: &runners
           - platform: amd64
@@ -192,6 +197,18 @@ jobs:
     steps:
       - *checkout
       - *node
+      # Docker builds and agent lifecycle installs need the same runner disk.
+      # These host SDKs are unused: all product tools run inside the image.
+      - name: Free unused hosted-runner SDKs
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux' && (matrix.suite == 'core' || matrix.suite == 'browser')
+        run: &free-space |
+          set -euo pipefail
+          df -h /
+          df -i /
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
+          df -h /
+          df -i /
+
       - name: Stage the verified pinned runtime
         run: node scripts/pr-runtime.mjs stage
       - uses: docker/setup-buildx-action@v3
@@ -199,15 +216,16 @@ jobs:
         with:
           context: .
           build-contexts: t3-native-build=./native-context
-          target: browser
+          target: ${{ env.VARIANT }}
           platforms: linux/${{ matrix.platform }}
           load: true
-          tags: t3code:browser
+          tags: ${{ env.TEST_IMAGE }}
           build-args: |
-            IMAGE_VERSION=${{ github.sha }}
-            IMAGE_VARIANT=browser
-          cache-from: type=gha,scope=browser-${{ matrix.platform }}
+            IMAGE_VERSION=${{ github.ref_name }}@${{ github.sha }}
+            IMAGE_VARIANT=${{ env.VARIANT }}
+          cache-from: type=gha,scope=${{ env.VARIANT }}-${{ matrix.platform }}
       - name: Run every layout in the native browser image
+        if: matrix.suite != 'core' && matrix.suite != 'browser'
         env:
           SUITE: ${{ matrix.suite }}
         run: |
@@ -216,6 +234,27 @@ jobs:
           scripts/console-audits.sh stage audit
           docker exec audit curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/
           scripts/console-audits.sh run audit "$SUITE" fixture
+
+      - name: Smoke, services and lifecycle in isolated containers
+        if: matrix.suite == 'core' || matrix.suite == 'browser'
+        env:
+          T3_SPLIT_AUDITS: 'true'
+          T3_NIGHTLY_STAGED: 'true'
+          GITHUB_TOKEN: ${{ github.token }}
+          PLATFORM: ${{ matrix.platform }}
+        run: &test-image |
+          scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
+          smoke=$!
+          status=0
+          scripts/test-services-e2e.sh "$TEST_IMAGE" || status=1
+          if [[ "$VARIANT" == core ]]; then
+            scripts/test-services-tailscale-e2e.sh "$TEST_IMAGE" || status=1
+          fi
+          if [[ "$PLATFORM" == amd64 ]]; then
+            scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE" || status=1
+          fi
+          wait "$smoke" || status=1
+          exit "$status"
 
   build:
     name: ${{ matrix.target }} (${{ matrix.platform }})
@@ -240,17 +279,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Docker builds and agent lifecycle installs need the same runner disk.
-      # These host SDKs are unused: all product tools run inside the image.
       - name: Free unused hosted-runner SDKs
-        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          df -h /
-          df -i /
-          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
-          df -h /
-          df -i /
+        if: needs.scope.outputs.reuse != 'true' && runner.environment == 'github-hosted' && runner.os == 'Linux'
+        run: *free-space
 
       - name: Lowercase the image path
         id: image
@@ -328,31 +359,33 @@ jobs:
             "${REGISTRY}/${{ steps.image.outputs.slug }}@${INDEX_DIGEST}")"
           digest="$(printf '%s' "$raw" | jq -r --arg arch "$ARCH" \
             '.manifests[] | select((.platform.os // "") == "linux" and (.platform.architecture // "") == $arch) | .digest' | head -1)"
-          [ -n "$digest" ] && [ "$digest" != "null" ] \
-            || { echo "no linux/$ARCH member in $INDEX_DIGEST" >&2; exit 1; }
+          if [[ -z "$digest" || "$digest" == null ]]; then
+            echo "no linux/$ARCH member in $INDEX_DIGEST" >&2
+            exit 1
+          fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@$digest" >> "$GITHUB_ENV"
 
-      - name: Smoke, services and lifecycle in isolated containers
+      - name: Stage the tested nightly in the native image
         env:
-          T3_SPLIT_AUDITS: ${{ needs.scope.outputs.reuse }}
-          T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
-          T3_NATIVE_SMOKE_VERSION: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}
-          GITHUB_TOKEN: ${{ github.token }}
-          PLATFORM: ${{ matrix.platform }}
+          T3_RUNTIME_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
+          T3_RUNTIME_SMOKE_VERSION: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}
         run: |
-          scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
-          smoke=$!
-          status=0
-          scripts/test-services-e2e.sh "$TEST_IMAGE" || status=1
-          if [[ "$VARIANT" == core ]]; then
-            scripts/test-services-tailscale-e2e.sh "$TEST_IMAGE" || status=1
-          fi
-          if [[ "$PLATFORM" == amd64 ]]; then
-            scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE" || status=1
-          fi
-          wait "$smoke" || status=1
-          exit "$status"
+          docker run -d --name nightly -e T3_PREINSTALL=none -e T3_SETUP_KEY=fixture \
+            -v "$T3_RUNTIME_SMOKE_ARCHIVE:/tmp/nightly.tar.gz:ro" \
+            "$TEST_IMAGE"
+          trap 'docker rm -f nightly' EXIT
+          docker exec nightly curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/
+          docker exec -i --user t3 -e T3_RUNTIME_SMOKE_ARCHIVE=/tmp/nightly.tar.gz -e T3_RUNTIME_SMOKE_VERSION \
+            nightly node --input-type=module < scripts/t3-runtime-smoke.mjs
+
+      - name: Smoke, services and lifecycle in isolated containers
+        if: needs.scope.outputs.reuse != 'true'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          GITHUB_TOKEN: ${{ github.token }}
+          T3_NIGHTLY_STAGED: 'true'
+        run: *test-image
 
       - name: Measure the tested artifact (native amd64, release only)
         if: github.ref_type == 'tag' && matrix.platform == 'amd64'

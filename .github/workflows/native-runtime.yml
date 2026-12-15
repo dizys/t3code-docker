@@ -80,8 +80,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Fetch the exact published archive when available
+        if: github.event_name == 'pull_request'
+        id: archive
+        run: node scripts/pr-runtime.mjs archive "${{ matrix.version }}"
       - uses: docker/setup-buildx-action@v3
+        if: steps.archive.outputs.reuse != 'true'
       - uses: docker/build-push-action@v6
+        if: steps.archive.outputs.reuse != 'true'
         with:
           context: .
           target: t3-runtime-artifact
@@ -92,7 +98,7 @@ jobs:
             T3_BUILD_NODE_IMAGE=${{ matrix.buildNodeImage }}
           cache-from: type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=native-${{ matrix.version }}-${{ matrix.arch }}
-      - name: Verify the native project API
+      - name: Verify native projects, crash recovery and successful upgrade
         env:
           NATIVE_VERSION: ${{ matrix.version }}
           NATIVE_ARCH: ${{ matrix.nodeArch }}
@@ -100,8 +106,12 @@ jobs:
           set -euo pipefail
           archive="native-output/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz"
           (cd native-output && sha256sum -c SHA256SUMS)
-          mkdir native-output/runtime
-          tar -xzf "$archive" --strip-components=1 -C native-output/runtime
+          if [[ -d native-output/contents ]]; then
+            mv native-output/contents native-output/runtime
+          else
+            mkdir native-output/runtime
+            tar -xzf "$archive" --strip-components=1 -C native-output/runtime
+          fi
           node scripts/t3-projects-smoke.mjs native-output/runtime/t3 &
           projects=$!
           node scripts/t3-integration-smoke.mjs native-output/runtime/t3 "$archive" &

@@ -55,6 +55,17 @@ missing history and paths outside the allowlist run the full matrix.
 New PR pushes cancel that PR's superseded run without cancelling main or
 release runs. Smoke checks print elapsed times.
 
+For a published pin with the exact patch revision, PRs start image smoke,
+services and lifecycle tests alongside native verification. CI also boots
+both image variants on each architecture to stage the tested Nightly archive.
+Unpublished runtimes still build from source.
+
+Before publication, each native integration test activates the candidate in
+a disposable home, writes a SQLite marker and kills the candidate. Rollback
+must remove that write and recover the original session, project and identity.
+A second upgrade must then survive the full health window. This exercises
+upstream and patched binaries of the same version.
+
 ## Browser checks
 
 Start with the [console guide](console.md), then choose the matching command

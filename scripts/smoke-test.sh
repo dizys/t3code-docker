@@ -713,22 +713,10 @@ t3_update_access_is_gated() {
 }
 check "T3 Code upgrades require sign-in, same-site access and a public channel" t3_update_access_is_gated
 
-# Catch a frozen release source or a changed upstream archive layout on each
-# native architecture. This only stages a nightly in /tmp; the live server,
-# selected release and its database are never changed.
-t3_native_archive_stages() {
-  local result=0
-  if [ -n "${T3_NATIVE_SMOKE_ARCHIVE:-}" ]; then
-    docker cp "$T3_NATIVE_SMOKE_ARCHIVE" "$NAME:/tmp/t3-native-smoke.tar.gz"
-    docker exec -i --user t3 -e T3_RUNTIME_SMOKE_ARCHIVE=/tmp/t3-native-smoke.tar.gz \
-      -e "T3_RUNTIME_SMOKE_VERSION=$T3_NATIVE_SMOKE_VERSION" "$NAME" node --input-type=module \
-      < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1 || result=$?
-    docker exec "$NAME" rm -f /tmp/t3-native-smoke.tar.gz
-    return "$result"
-  fi
-  docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1
-}
-check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
+if [ "${T3_NIGHTLY_STAGED:-false}" != true ]; then
+  check "a maintained Nightly stages with Setup and supervisor compatibility" \
+    'docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1'
+fi
 
 native_projects() {
   docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"

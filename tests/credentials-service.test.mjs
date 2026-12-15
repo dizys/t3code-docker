@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createCredentialStore } from '../docker/setup/credentials.mjs';
 import { createCredentialIO } from '../docker/setup/credentials/io.mjs';
-import { createHostKeys, parseKey, reachHost } from '../docker/setup/credentials/hostkeys.mjs';
+import { createHostKeys, parseKey } from '../docker/setup/credentials/hostkeys.mjs';
 import { createCredentialsService } from '../docker/setup/credentials/service.mjs';
 import { publicTypes } from '../docker/setup/credentials/types.mjs';
 import { apiRequest, sshRequest } from '../docker/setup/credentials/run.mjs';
@@ -370,10 +370,4 @@ test('discovery classifies network failures without a preflight', async t => {
   assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'timeout');
   f.failNet(null); f.offered(null);
   assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'scan-failed');
-});
-
-test('reachHost reports what happened without throwing', async () => {
-  assert.equal((await reachHost({ host: '127.0.0.1', port: 1 }, { connect: () => { throw new Error('fixture'); } })).code, 'unreachable');
-  const stopped = new AbortController(); stopped.abort();
-  assert.equal((await reachHost({ host: '127.0.0.1', port: 1 }, { signal: stopped.signal })).code, 'timeout');
 });

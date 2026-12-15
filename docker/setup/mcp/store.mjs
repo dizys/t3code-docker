@@ -65,7 +65,6 @@ export function validateMcpServer(input) {
   return { ok: true, server: out };
 }
 
-const canonicalServer = (server) => JSON.stringify(server);
 export const mcpRevision = (servers) => createHash("sha256").update(JSON.stringify([...servers].sort((a, b) => a.name.localeCompare(b.name)))).digest("hex");
 
 async function readStoreFile(fs, file) {
@@ -220,7 +219,3 @@ export async function adoptMcpServer(fs, baseDir, name, revision, source, replac
     return { ok: true, server: redactMcpServer(checked.server), revision: mcpRevision(servers), dropped: loaded.dropped };
   });
 }
-
-// Fingerprint of the translated provider entry, so link state is derived by
-// comparison instead of a new manifest format.
-export const mcpFingerprint = (value) => createHash("sha256").update(canonicalServer(value)).digest("hex");

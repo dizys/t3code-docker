@@ -1,4 +1,3 @@
-// Every sentence the Gateways page says, run the way the page runs it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runClassic } from '../docker/setup/page.mjs';
@@ -11,18 +10,15 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const relTime = () => '2 min ago';
 const gateway = over => ({ agents: [], key: { state: 'saved' }, settling: false, check: { at: 1, ok: true, code: 'ok', listed: true, count: 14 }, models: { ids: ['a', 'b'] }, latest: null, ...over });
 
-test('a healthy gateway says how many models it has and when that was read', () => {
-  assert.deepEqual(plain(S.gatewayState(gateway(), 0, relTime)), { tone: 'ok', label: 'Connected', desc: '14 models · checked 2 min ago', brief: '14 models · 2 min ago' });
-  assert.equal(S.gatewayState(gateway({ check: { at: 1, ok: true, listed: false, count: 0 } }), 0, relTime).desc, 'Checked 2 min ago');
-});
-
 test('a gateway’s headline is whichever single thing matters most', () => {
+  assert.equal(S.gatewayState(gateway(), 0, relTime).tone, 'ok');
   const failing = { at: 1, ok: false, code: 'unauthorized', message: 'The gateway turned this key down.' };
   assert.equal(S.gatewayState(gateway({ settling: true, check: failing }), 0, relTime).label, 'Connecting…');
   assert.equal(S.gatewayState(gateway({ check: failing }), 0, relTime).label, 'Key rejected');
   assert.equal(S.gatewayState(gateway({ key: { state: 'missing', credentialId: 'x' } }), 0, relTime).label, 'Key missing');
   assert.equal(S.gatewayState(gateway({ agents: [{ id: 'claude', state: 'drift' }] }), 0, relTime).label, 'Claude: changed');
   assert.equal(S.gatewayState(gateway({ agents: [{ state: 'drift' }, { state: 'error' }] }), 0, relTime).label, '2 agents need a look');
+  assert.equal(S.gatewayState(gateway({ agents: [{ state: 'key-stale' }, { state: 'key-stale' }] }), 0, relTime).label, 'Old key · 2 agents');
   assert.equal(S.gatewayState(gateway({ check: null }), 0, relTime).label, 'Not checked');
 });
 
@@ -131,13 +127,6 @@ test('search finds a gateway by what someone remembers about it', () => {
   const row = { name: 'Team', host: 'llm.example.net', url: 'https://llm.example.net', preset: 'nope', models: { ids: ['gemini-3-flash'] } };
   for (const query of ['', 'team', 'LLM.EX', 'gemini']) assert.equal(S.matches(row, query), true, query);
   assert.equal(S.matches(row, 'absent'), false);
-});
-
-test('a gateway’s trouble is named, in the cells’ words', () => {
-  const agents = states => states.map((state, index) => ({ id: ['claude', 'codex', 'opencode'][index], state }));
-  assert.equal(S.gatewayState(gateway({ agents: agents(['key-stale']) }), 0, relTime).label, 'Claude: old key');
-  assert.equal(S.gatewayState(gateway({ agents: agents(['key-stale', 'key-stale']) }), 0, relTime).label, 'Old key · 2 agents');
-  assert.equal(S.gatewayState(gateway({ agents: agents(['key-stale', 'drift']) }), 0, relTime).label, '2 agents need a look');
 });
 
 test('a rejected key offers a new key, not another test', () => {

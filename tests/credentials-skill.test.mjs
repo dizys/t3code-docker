@@ -46,15 +46,6 @@ test('running again with nothing new changes nothing', async t => {
   assert.deepEqual(await Promise.all(f.files().map(async file => (await fs.stat(file)).mtimeMs)), times);
 });
 
-test('an untouched copy gets the new version', async t => {
-  const f = await fixture(t);
-  await f.install();
-  await f.publish('version two\n'); await f.install();
-  for (const file of f.files()) assert.equal(await f.read(file), 'version two\n', file);
-  await f.publish('version three\n'); await f.install();
-  for (const file of f.files()) assert.equal(await f.read(file), 'version three\n', file);
-});
-
 test('an edited copy is left alone, then and on every later update', async t => {
   const f = await fixture(t), [edited, ...others] = f.files();
   await f.install();

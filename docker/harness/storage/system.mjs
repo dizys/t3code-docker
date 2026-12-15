@@ -33,8 +33,6 @@ export function mountSource(target, mountinfo) {
   return { kind: volume && /^[0-9a-f]{64}$/.test(volume[1]) ? "anonymous" : "durable", volume: volume ? volume[1] : null };
 }
 
-export const mountKind = (target, mountinfo) => mountSource(target, mountinfo).kind;
-
 export async function countProjects(workspace) {
   const isRepo = async (directory) => fs.stat(path.join(directory, ".git")).then(() => true, () => false);
   if (await isRepo(workspace)) return 1;

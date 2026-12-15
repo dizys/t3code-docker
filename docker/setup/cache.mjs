@@ -11,10 +11,6 @@
 // every dependency injectable so the unit tests can drive exact timing
 // without a container or a network.
 
-/** Per-request bound for the offline endpoints, which should answer within five
-// seconds; keep headroom for HTTP framing and the local reads that share it. */
-export const STATUS_BUDGET_MS = 4500;
-
 /**
  * Race `work` against `ms` milliseconds. Never rejects: slow or failing work
  * resolves `{ ok: false, error }` while the underlying promise keeps running
@@ -44,7 +40,7 @@ export async function withTimeout(work, ms) {
  * can never crash the process. Read-path only: this coalesces cache fills,
  * it is not a writer mutex (cache entries are replaced, never mutated).
  */
-export function createCoalescer() {
+function createCoalescer() {
   let inflight = null;
   return {
     get pending() {
@@ -64,7 +60,7 @@ export function createCoalescer() {
 }
 
 /** True when there is no timestamp or it is older than `ttlMs`. */
-export function isStale(at, now, ttlMs) {
+function isStale(at, now, ttlMs) {
   if (at === null || at === undefined) return true;
   return now - at >= ttlMs;
 }

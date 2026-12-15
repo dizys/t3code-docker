@@ -10,7 +10,6 @@ import {
   isIdle,
   checkDue,
   busyReason,
-  describeKind,
   dueUpdates,
   checkSoftwareUpdates,
 } from "../docker/setup/auto-update.mjs";
@@ -215,10 +214,6 @@ describe("auto-update scheduling", () => {
     assert.match(busyReason({ setupRunning: true }), /First-start/);
   });
 
-  it("describes each kind for the UI", () => {
-    assert.equal(describeKind({ enabled: false }), "Off");
-    assert.equal(describeKind({ enabled: true, checkMinutes: 180, idleMinutes: 30 }), "On · every 3h · after 30m idle");
-  });
 });
 
 describe("auto-update due selection", () => {

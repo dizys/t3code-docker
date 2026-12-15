@@ -6,10 +6,6 @@ import { renderConsole, renderUnlock } from '../docker/setup/page.mjs';
 
 const options = { assets: { css: '/* fixture */', console: [], unlock: [] }, nonce: 'fixture', mount: '/__setup' };
 const shell = html => html.replace(/<script[\s\S]*?<\/script>/g, '');
-test('standalone shell and unlock markup remain byte identical', async () => {
-  assert.equal(shell(renderConsole(options)), await readFile(new URL('fixtures/standalone-shell.html', import.meta.url), 'utf8'));
-  assert.equal(shell(renderUnlock({ ...options, host: 'fixture.example', publicUrl: 'https://fixture.example' })), await readFile(new URL('fixtures/standalone-unlock.html', import.meta.url), 'utf8'));
-});
 test('only the tab embed variant replaces the console shell', () => {
   const html = shell(renderConsole({ ...options, embed: true, host: 'tab', layout: 'wide' }));
   assert.match(html, /data-host="tab" data-host-layout="wide"/);

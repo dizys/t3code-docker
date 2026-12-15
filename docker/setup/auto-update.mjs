@@ -175,9 +175,6 @@ export async function checkT3Updates({ policy, state, check, persist, now = Date
   if (!result.error && !result.warning) await persist({ lastT3CheckAt: now() });
 }
 
-/** Minutes since `at`, or null when never. */
-export const minutesSince = (at, now) => (Number.isFinite(at) && at > 0 ? Math.max(0, (now - at) / 60_000) : null);
-
 /** True when nobody has been active for at least `idleMinutes`. */
 export function isIdle({ idleMinutes, lastActivityAt, now = Date.now(), busy = false }) {
   if (busy) return false;
@@ -267,12 +264,4 @@ export function dueUpdates({ harnesses = [], toolchains = null, latestFor, isNew
     }
   }
   return jobs;
-}
-
-/** Short human summary for the UI, e.g. "On · every 3h · after 30m idle". */
-export function describeKind(kind) {
-  if (!kind?.enabled) return "Off";
-  const every = kind.checkMinutes >= 60 && kind.checkMinutes % 60 === 0
-    ? `every ${kind.checkMinutes / 60}h` : `every ${kind.checkMinutes}m`;
-  return `On · ${every} · after ${kind.idleMinutes}m idle`;
 }

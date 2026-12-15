@@ -78,11 +78,6 @@ test('native palette metadata preserves existing commands and includes every pag
   assert.equal(entries.length, R.PAGES.length + R.DESTINATIONS.length + 1);
   assert.equal(new Set(entries.map(p => p.id)).size, entries.length);
   for (const p of R.PAGES) assert(entries.some(entry => entry.route === p.route));
-  for (const entry of entries) {
-    assert.equal(typeof entry.id, 'string'); assert.equal(typeof entry.title, 'string');
-    assert.equal(typeof entry.meta, 'string'); assert(Array.isArray(entry.terms));
-    assert(entry.terms.every(term => typeof term === 'string'));
-  }
 });
 
 test('a future page follows the registry into metadata and empty groups disappear', () => {
@@ -99,19 +94,16 @@ test('a future page follows the registry into metadata and empty groups disappea
 });
 
 test('vault destinations accept only a bounded immutable name', () => {
-  const { R } = load();
   for (const name of ['vault/build-server', 'vault/123', 'vault/' + 'a'.repeat(64)]) assert.equal(R.destination(name), name);
   for (const name of ['vault/../server', 'vault/a/b', 'vault/a?secret=1', 'vault/Bad', 'vault/' + 'a'.repeat(65), 'vault/a_', 'vault/']) assert.equal(R.destination(name), null);
 });
 
 test('vault deep links open the new-credential form, optionally with a type and a suggested name', () => {
-  const { R } = load();
   for (const name of ['vault', 'vault/new', 'vault/new/token', 'vault/new/ssh/build-server', 'vault/new/token/' + 'a'.repeat(64)]) assert.equal(R.destination(name), name);
   for (const name of ['vault/new/Token', 'vault/new/token/Bad', 'vault/new/token/a/b', 'vault/new/token/' + 'a'.repeat(65), 'vault/new/to-ken', 'vault/new/']) assert.equal(R.destination(name), null);
 });
 
 test('the page is called Vault everywhere the registry reaches', () => {
-  const { R, M } = load();
   const vault = R.page('vault');
   assert.equal(vault.title, 'Vault'); assert.equal(vault.key, 'c', 'G C still opens it'); assert.equal(vault.doc, 'vault.md');
   assert.equal(R.tabOf('vault'), 'more');

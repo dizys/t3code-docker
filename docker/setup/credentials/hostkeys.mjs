@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createConnection, isIP } from 'node:net';
+import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { CredentialError, validId, validText } from './errors.mjs';
@@ -37,20 +37,6 @@ const networkCode = text => {
   if (/Could not resolve|Name or service not known|Connection refused|No route to host|Network is unreachable/i.test(text)) return 'unreachable';
   return null;
 };
-
-export const reachHost = ({ host, port }, { signal, connect = createConnection } = {}) => new Promise(resolve => {
-  if (signal?.aborted) return resolve(result('timeout'));
-  let socket, settled = false;
-  const finish = value => { if (settled) return; settled = true; signal?.removeEventListener('abort', abort); socket?.destroy(); resolve(value); };
-  const abort = () => finish(result('timeout'));
-  try {
-    socket = connect({ host, port });
-    socket.once('connect', () => finish({ ok: true }));
-    socket.once('error', error => finish(result(error.code === 'ETIMEDOUT' ? 'timeout' : 'unreachable')));
-    socket.setTimeout(5000, () => finish(result('timeout')));
-    signal?.addEventListener('abort', abort, { once: true });
-  } catch { finish(result('unreachable')); }
-});
 
 export function createHostKeys({ io, run = execute, home = process.env.HOME || '/home/t3', clock = () => new Date().toISOString() }) {
   const validate = profile => {

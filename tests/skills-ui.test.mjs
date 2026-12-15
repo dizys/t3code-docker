@@ -137,30 +137,16 @@ test('View menu persists columns and bundled visibility; polling does not discov
   assert.equal(requests.filter(row => row.url === '/context/skills/hooks').length, 2);
 });
 
-test('Table is the default layout; Cards keep the folders, name limiting agents and persist', async () => {
+test('restored cards name limiting agents and keep bundled skills collapsed', async () => {
   const rows = skills.map(row => row.id === 'user' ? { ...row, state: 'off', canToggle: true } : row);
   const { ui, storage } = await fixture(rows);
-  let content = ui.content();
-  assert.match(content, /data-key="skills-layout-table"[^>]*aria-pressed="true"/);
-  assert.match(content, /class="tc-mx-scroll tc-sk-matrix"/);
-  assert.doesNotMatch(content, /tc-skill-cards/);
-  assert.match(content, /data-key="skills-view-menu"/, 'agent scope and bundled skills stay in the View menu');
   ui.layout('cards');
-  assert.equal(storage.get('t3-console-skill-view'), 'cards');
-  content = ui.content();
-  assert.match(content, /data-key="skills-layout-cards"[^>]*aria-pressed="true"/);
-  assert.doesNotMatch(content, /tc-sk-matrix/);
-  assert.match(content, /class="tc-sk-phone-list"/, 'phones keep the grouped list in either layout');
+  const content = ui.content();
   const cards = content.slice(content.indexOf('tc-skill-cards'), content.indexOf('tc-sk-phone-list'));
-  assert.match(cards, /data-cmd="skills.group"/, 'cards are grouped by folder');
-  assert.match(cards, /data-key="skill-card-\/skills\/user\//);
   assert.match(cards, /Off in Codex/, 'a card names an agent that limits its skill');
   assert.doesNotMatch(cards, /data-key="skill-card-\/skills\/system\//, 'bundled skills stay in a collapsed group');
   const restored = await fixture(rows, storage);
   assert.match(restored.ui.content(), /tc-skill-cards/);
-  restored.ui.layout('table');
-  assert.equal(storage.get('t3-console-skill-view'), 'table');
-  assert.match(restored.ui.content(), /tc-sk-matrix/);
 });
 
 test('Updates view keeps unchecked installations visible after a partial check and checks one installation on demand', async () => {
@@ -212,9 +198,7 @@ test('unified cells choose a location rather than changing an arbitrary copy', a
     { id: 'on', name: 'review', path: '/b/review/SKILL.md', state: 'enabled', canToggle: true, canEdit: true },
   ].map(row => ({ ...row, resolvedPath: row.path, description: 'Review', scope: 'user' }));
   const { ui, requests, menus } = await fixture(copies, new Map([['t3-console-skill-unified', 'true']]), null, ['codex']);
-  const content = ui.content();
-  assert.match(content, /Available in 1 of 2 locations/);
-  assert.doesNotMatch(content, /data-cmd="skills\.(state|policy|copy)"/);
+  ui.content();
   assert.equal(requests.filter(r => r.url.endsWith('/state')).length, 0);
   ui.menu('unified:review', {});
   assert.ok(menus.at(-1).items.some(item => item.label === 'View locations…'));

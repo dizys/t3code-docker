@@ -20,6 +20,4 @@ export const DOCUMENT_LIMIT = 4 * 1024 * 1024;
 
 // Registry blob digest ("sha256:…") used in manifests and blob URLs.
 export const isSha256Digest = (value) => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
-// Download integrity ("sha256-…") carried on a resolved release.
-export const isSha256Integrity = (value) => typeof value === "string" && /^sha256-[a-f0-9]{64}$/.test(value);
 export const digestOfText = (text) => "sha256:" + createHash("sha256").update(text).digest("hex");

@@ -27,11 +27,13 @@ test("a missing Nightly artifact does not block a successful Stable check", asyn
   assert.match(results[1].reason.message, /HTTP 404/);
 });
 
-test("image indexes, other patch revisions, wrong channels and duplicate platforms are rejected", async () => {
+test("image indexes, other patch revisions, wrong channels, malformed digests and duplicate platforms are rejected", async () => {
   for (const [mutate, error] of [
     [(index) => { delete index.artifactType; }, /invalid integration metadata/],
     [(index) => { index.annotations['io.t3code.runtime.patch'] = 'b'.repeat(64); }, /unexpected integration patch revision/],
     [(index) => { index.annotations['io.t3code.runtime.version'] = version; }, /different release channel/],
+    [(index) => { index.manifests[0].digest = 'sha256:' + 'a'.repeat(63); }, /exactly one/],
+    [(index) => { index.manifests[0].digest = 'sha256:' + 'A'.repeat(64); }, /exactly one/],
     [(index) => { index.manifests.push(index.manifests.find((entry) => entry.platform.architecture === 'arm64')); }, /exactly one/],
   ]) {
     const world = nativeRegistry({ stable: '0.1.2' });

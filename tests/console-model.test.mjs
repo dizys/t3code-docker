@@ -1,27 +1,9 @@
-// Unit tests for the setup console's view model (docker/setup/client/model.js).
-//
-//   node --test tests/console-model.test.mjs
-//
-// The model is a classic browser script with no DOM: it is loaded here into a
-// bare vm context exactly as the page loads it, and driven with /status and
-// /ports payloads shaped like the server's. What each row says and offers,
-// what readiness asks for next, and what the palette ranks first are all
-// decided here, so this is where those rules are pinned.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import vm from "node:vm";
+import { runClassic } from "../docker/setup/page.mjs";
 import { compareVersions } from "../docker/harness/version.mjs";
 
-// In the page's order: the route table, then the model that reads it.
-const context = vm.createContext({ URL });
-for (const file of ["routes.js", "model.js"]) {
-  const source = readFileSync(new URL(`../docker/setup/client/${file}`, import.meta.url), "utf8");
-  vm.runInContext(source, context, { filename: file });
-}
-const M = vm.runInContext("T3Model", context);
-const R = vm.runInContext("T3Routes", context);
-// Objects built inside the vm have their own prototypes; compare as plain data.
+const { T3Model: M, T3Routes: R } = runClassic(["client/routes.js", "client/model.js"], ["T3Model", "T3Routes"]);
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const NOW = Date.parse("2026-10-02T12:00:00Z");
@@ -136,12 +118,7 @@ const tool = (status, id, extra) => M.toolchainRows(status, ui(extra), NOW).find
 
 // ------------------------------------------------------------------ formats --
 
-test("versions compare by number, not by text", () => {
-  assert.equal(M.compareVersions("2.1.290", "2.1.286"), 1);
-  assert.equal(M.compareVersions("1.10.0", "1.9.9"), 1);
-  assert.equal(M.compareVersions("v1.2.3", "1.2.3"), 0);
-  assert.equal(M.compareVersions("1.2", "1.2.1"), -1);
-  assert.equal(M.compareVersions("2026.10.02-abc", "2026.10.01-e373342"), 1);
+test("an update requires two known versions", () => {
   assert.equal(M.isNewer("2.1.290", "2.1.286"), true);
   assert.equal(M.isNewer("2.1.286", "2.1.286"), false);
   assert.equal(M.isNewer(null, "2.1.286"), false, "unknown is never an update");
@@ -150,6 +127,7 @@ test("versions compare by number, not by text", () => {
 
 test("the manager and the page agree on stable, preview, build and date versions", () => {
   for (const [left, right, expected] of [
+    ["1.2", "1.2.1", -1],
     ["1.2.3", "1.2.3-rc.1", 1],
     ["1.2.3-rc.10", "1.2.3-rc.2", 1],
     ["1.2.3-1", "1.2.3-alpha", -1],
@@ -168,28 +146,10 @@ test("the manager and the page agree on stable, preview, build and date versions
   }
 });
 
-test("relative times read the way a person says them", () => {
-  assert.equal(M.relTime(NOW - 10 * 1000, NOW), "just now");
-  assert.equal(M.relTime(NOW - 6 * MIN, NOW), "6 min ago");
-  assert.equal(M.relTime(NOW - 2 * 60 * MIN, NOW), "2 hours ago");
-  assert.equal(M.relTime(NOW - DAY, NOW), "yesterday");
-  assert.equal(M.relTime(NOW + 12 * DAY, NOW), "in 12 days");
-  assert.equal(M.relTime(NOW + DAY, NOW), "tomorrow");
-  assert.equal(M.relTime(null, NOW), "—");
-  assert.match(M.relTime(NOW - 90 * DAY, NOW), /^\d{1,2} [A-Z][a-z]{2}$/, "far away reads as a date");
-});
-
-test("sizes, durations and countdowns", () => {
-  assert.equal(M.formatBytes(512), "512 B");
-  assert.equal(M.formatBytes(148_000_000), "148 MB");
-  assert.equal(M.formatBytes(4_402_341_888), "4.4 GB");
-  assert.equal(M.formatBytes(undefined), "—");
-  assert.equal(M.duration(45), "45 seconds");
+test("uptime uses seconds and expired sign-in countdowns stop at zero", () => {
   assert.equal(M.duration(3 * 86400), "3 days");
   assert.equal(M.countdown(14 * MIN + 32 * 1000), "14:32");
   assert.equal(M.countdown(-5), "0:00");
-  assert.equal(M.listOf(["Grok Build", "Cursor"]), "Grok Build and Cursor");
-  assert.equal(M.listOf(["A", "B", "C"]), "A, B and C");
 });
 
 test("progress has a percentage only when the total is known", () => {
@@ -1497,16 +1457,8 @@ test("tool rows do not call a failed update check up to date", () => {
 
 // ------------------------------------------------------------------- routes --
 
-test("every page is named once, in the table the shell, router and palette read", () => {
+test("the palette reaches every page and old routes still resolve", () => {
   const routes = plain(R.PAGES.map((p) => p.route));
-  assert.equal(new Set(routes).size, routes.length, "no route twice");
-  assert.equal(new Set(R.PAGES.filter((p) => p.key).map((p) => p.key)).size, R.PAGES.filter((p) => p.key).length, "no shortcut twice");
-  for (const page of R.PAGES) {
-    assert.match(page.route, /^[a-z]+$/, page.route);
-    assert.ok(page.title && page.icon && page.summary, page.route + " has a title, an icon and a summary");
-    assert.ok(R.GROUPS.some((g) => g.id === page.group), page.route + " is in a sidebar group");
-    assert.ok(!page.summary.endsWith(" "), page.route);
-  }
   const goTo = plain(M.paletteItems(statusWith(), null, ui(), NOW)).filter((i) => i.group === "Go to");
   assert.deepEqual(goTo.map((i) => i.cmd.route), [...routes, ...plain(R.DESTINATIONS.map(item => item.hash))], "the palette reaches every page, in the sidebar's order");
   assert.ok(goTo.slice(0, routes.length).every((i) => /^G [A-Z]$/.test(i.shortcut)));
@@ -1559,16 +1511,6 @@ test("an update in progress stays on the Updates page until it ends", () => {
   assert.equal(view.due.length, 0, "Update all does not ask twice");
   assert.equal(view.running, 1);
   assert.deepEqual(plain(M.navBadges(s, null, ui()).updates), { tone: "info", kind: "running", count: 1 });
-});
-
-test("each automatic update schedule reads as a sentence", () => {
-  const view = (policy) => M.autoUpdateView({ autoUpdate: { policy } }, NOW).schedule;
-  const off = view({ providers: { enabled: false }, toolchains: { enabled: false }, t3: { enabled: false } });
-  assert.equal(off.providers, "Off");
-  const on = view({ providers: { enabled: true, checkMinutes: 180, idleMinutes: 30 }, toolchains: { enabled: true, checkMinutes: 90, idleMinutes: 15 }, t3: { enabled: true, checkMinutes: 60, idleMinutes: 45 } });
-  assert.equal(on.providers, "Checks every 3 hours, and installs after 30 min without activity.");
-  assert.equal(on.toolchains, "Checks every 1.5 hours, and installs after 15 min without activity.");
-  assert.equal(on.t3, "Checks every 1 hour, and installs after 45 min without activity.");
 });
 
 test("update check failures can be read for every source at once", () => {

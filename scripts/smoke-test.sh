@@ -43,6 +43,13 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$IMAGE" ] || IMAGE="t3code:browser"
 
+if [[ -n ${T3_NATIVE_SMOKE_ARCHIVE:-} || -n ${T3_NATIVE_SMOKE_VERSION:-} ]]; then
+  if [[ ! -f ${T3_NATIVE_SMOKE_ARCHIVE:-} || -z ${T3_NATIVE_SMOKE_VERSION:-} ]]; then
+    echo "Set T3_NATIVE_SMOKE_ARCHIVE to a file and T3_NATIVE_SMOKE_VERSION to its exact version." >&2
+    exit 2
+  fi
+fi
+
 t3_image_profile_resolve "smoke-test.sh" "$IMAGE" "$VARIANT"
 NAME="t3code-smoke-$$"
 PORT="${SMOKE_PORT:-13773}"
@@ -712,9 +719,24 @@ t3_update_access_is_gated() {
 }
 check "T3 Code upgrades require sign-in, same-site access and a public channel" t3_update_access_is_gated
 
-if [ "${T3_NIGHTLY_STAGED:-false}" != true ]; then
-  check "a maintained Nightly stages with Setup and supervisor compatibility" \
-    'docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1'
+t3_native_archive_stages() {
+  local archive status=0
+  local args=()
+  if [[ -n ${T3_NATIVE_SMOKE_ARCHIVE:-} ]]; then
+    archive="$(docker exec -i --user t3 "$NAME" sh -ec '
+      file=$(mktemp)
+      cat > "$file"
+      echo "$file"
+    ' < "$T3_NATIVE_SMOKE_ARCHIVE")" || return 1
+    args=(-e "T3_RUNTIME_SMOKE_ARCHIVE=$archive" -e "T3_RUNTIME_SMOKE_VERSION=$T3_NATIVE_SMOKE_VERSION")
+  fi
+  docker exec -i --user t3 "${args[@]}" "$NAME" node --input-type=module \
+    < "$SCRIPT_DIR/t3-runtime-smoke.mjs" || status=$?
+  if [[ -n ${archive:-} ]]; then docker exec --user t3 "$NAME" rm -f "$archive" || return 1; fi
+  return "$status"
+}
+if [[ -n ${T3_NATIVE_SMOKE_ARCHIVE:-} || ${T3_NIGHTLY_STAGED:-false} != true ]]; then
+  check "a maintained Nightly stages with Setup and supervisor compatibility" 't3_native_archive_stages >>"$UI_AUDIT_LOG" 2>&1'
 fi
 
 # The image ships no agent CLI and no language runtime. The first start puts
@@ -1075,11 +1097,8 @@ check "the image build is stamped and reported ($VARIANT)" version_is_stamped
 # This container exercises a separate first-start plan while the main one installs optional agents.
 env_token_reads_as_signed_in() {
   local name="${NAME}-env" snapshot deadline=$((SECONDS + 260))
-  docker run -d --name "$name" -e T3_PREINSTALL=claude \
-    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" bash -ec '
-      /usr/local/bin/node /opt/t3-harness/preinstall.mjs
-      exec env T3_SETUP_KEY=envkey /usr/local/bin/node /opt/t3-setup/server.mjs
-    ' >/dev/null || return 1
+  docker run -d --name "$name" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
+    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null || return 1
   while (( SECONDS < deadline )); do
     if snapshot="$(docker exec "$name" curl -fsS --max-time 20 -H 'x-t3-setup-key: envkey' http://127.0.0.1:3774/status 2>/dev/null)"; then
       jq -e '

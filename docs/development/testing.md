@@ -32,8 +32,10 @@ docker build --target browser -t t3code:browser .
 image and checks what users would notice if it broke. Most checks were added
 after a regression. Test the `core` target too when your change affects both.
 
-The archive check stages a real current Nightly in a disposable home. It
-verifies its checksum, Setup bridge, launcher protocol and native auth probes,
+The archive check stages the current Nightly in a disposable home by default.
+To test a local build, set `T3_NATIVE_SMOKE_ARCHIVE` to the archive path and
+`T3_NATIVE_SMOKE_VERSION` to its exact version when running `scripts/smoke-test.sh`.
+The check verifies the checksum, Setup bridge, launcher protocol and native auth probes,
 then deletes it without selecting or starting it. To run it directly:
 
 ```bash

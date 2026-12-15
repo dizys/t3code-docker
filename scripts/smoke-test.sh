@@ -984,8 +984,11 @@ fi
 # This container exercises a separate first-start plan while the main one installs optional agents.
 env_token_reads_as_signed_in() {
   local name="${NAME}-env" snapshot deadline=$((SECONDS + 260))
-  docker run -d --name "$name" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
-    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null || return 1
+  docker run -d --name "$name" -e T3_PREINSTALL=claude \
+    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" bash -ec '
+      /usr/local/bin/node /opt/t3-harness/preinstall.mjs
+      exec env T3_SETUP_KEY=envkey /usr/local/bin/node /opt/t3-setup/server.mjs
+    ' >/dev/null || return 1
   while (( SECONDS < deadline )); do
     if snapshot="$(docker exec "$name" curl -fsS --max-time 20 -H 'x-t3-setup-key: envkey' http://127.0.0.1:3774/status 2>/dev/null)"; then
       jq -e '
@@ -993,13 +996,13 @@ env_token_reads_as_signed_in() {
         (.harnesses | INDEX(.id) | .claude.signedIn == true and
           ([.codex, .grok, .cursor] | all(.installed == false and has("signedIn") and .signedIn == null)))
       ' <<<"$snapshot" >/dev/null && return 0
-      jq -e '.setup.items[]? | select(.state == "failed")' <<<"$snapshot" >/dev/null && break
     elif [[ $(docker inspect -f '{{.State.Running}}' "$name") != true ]]; then
       break
     fi
     sleep 2
   done
   docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$name"
+  docker logs --tail 30 "$name"
   jq '{state: .setup.state, items: [.setup.items[]? | {id,state}], agents: [.harnesses[]? | {id,installed,signedIn}]}' <<<"$snapshot"
   return 1
 }

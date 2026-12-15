@@ -1086,6 +1086,27 @@ agents_runnable() {
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
 
+setup_bridge_works() {
+  local credential
+  credential="$(docker exec "$NAME" node -e '
+    const { execFileSync } = require("node:child_process");
+    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
+  ')" || return 1
+  { printf '\nsetup-bridge-audit:\n'
+    docker exec \
+      -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e CHROME_PATH=/usr/bin/chromium \
+      -e T3_PAIR_CREDENTIAL="$credential" \
+      -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
+      "$NAME" node "$audit_root/scripts/setup-bridge-audit.js" 2>&1
+  } >>"$UI_AUDIT_LOG"
+}
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  setup_bridge_works &
+  bridge_pid=$!
+fi
+
 # T3 learns about each agent through its settings file, as soon as the agent
 # lands. Read it the way T3 does: each points at the agent's launcher, which
 # runs the managed executable (and hands T3's own Update to the manager).
@@ -1503,6 +1524,26 @@ codex_pid=$!
 native_agents claude muse grok cursor >>"$UI_AUDIT_LOG" 2>&1 &
 claude_pid=$!
 
+# Give the live Ports page a real listener before measuring it.
+docker exec -d -u t3 "$NAME" sh -c \
+  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
+
+ports_api() {
+  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
+    "http://127.0.0.1:3774/ports"
+}
+port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
+port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
+check "a listening port is discovered" "retry 3 port_3000_listed"
+check "and named for what it runs" port_3000_named
+
+if [ "$HAS_BROWSER" -eq 1 ]; then
+  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
+      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
+  layout_pid=$!
+fi
+
 # Any other mise tool, added from the Toolchains page: found in mise's registry,
 # installed at an exact version into the global config, runnable from a login
 # shell, listed by the CLI, refused under an agent's name, and removed again.
@@ -1633,38 +1674,13 @@ else
   no "cloudflared is ${CF_HAVE:-?}, T3 Code downloads ${CF_WANT:-?}"
 fi
 
-# A dev server in the container is unreachable from a phone, which is the one
-# device this project assumes you have. These assert the plumbing that fixes
-# that; they deliberately do not open a tunnel, since CI should not depend on
-# reaching Cloudflare's edge.
-# As t3, like a dev server started from a T3 Code terminal: the setup service
-# runs as t3 too, and can name only processes it is allowed to see.
-docker exec -d -u t3 "$NAME" sh -c \
-  'cd /tmp && python3 -m http.server 3000 --bind 127.0.0.1 >/dev/null 2>&1' || true
-sleep 2
-
-# Nesting quotes through bash -> docker exec -> sh -c -> curl is how you get a
-# test that passes for the wrong reason, so these go through functions.
-# Uses the header the in-container CLIs authenticate with, which is the same
-# key and the same check the page's cookie goes through.
-ports_api() {
-  docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
-    "http://127.0.0.1:3774/ports"
-}
 expose_api() {
   docker exec "$NAME" curl -sS -H "x-t3-setup-key: $SETUP_KEY" \
     -H "content-type: application/json" \
     -d "{\"port\":$1}" "http://127.0.0.1:3774/ports/expose"
 }
-port_3000_listed() { ports_api | tr -d " " | grep -q "\"listening\":\[3000"; }
-# The page names what listens: the command line says http.server where ss
-# would only say python3.
-port_3000_named() { ports_api | tr -d " " | grep -q '"port":3000,"process":"http.server"'; }
 reserved_port_refused() { expose_api 3774 | grep -q "T3 Code itself"; }
 bad_port_refused() { expose_api 99999 | grep -q "between 1 and 65535"; }
-
-check "a listening port is discovered" port_3000_listed
-check "and named for what it runs" port_3000_named
 
 # T3 Code's own agent probes open short-lived listeners on kernel-assigned
 # ports. Listing them made the panel churn every few seconds and buried the dev
@@ -1693,31 +1709,6 @@ check "t3-expose reports what the API reports" \
   "docker exec $NAME t3-expose | grep -q '^3000'"
 check "cloudflared's own metrics port is not offered as a user port" \
   "docker exec $NAME t3-expose | grep -cq 'not published'"
-
-setup_bridge_works() {
-  local credential
-  credential="$(docker exec "$NAME" node -e '
-    const { execFileSync } = require("node:child_process");
-    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
-  ')" || return 1
-  { printf '\nsetup-bridge-audit:\n'
-    docker exec \
-      -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e CHROME_PATH=/usr/bin/chromium \
-      -e T3_PAIR_CREDENTIAL="$credential" \
-      -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
-      "$NAME" node "$audit_root/scripts/setup-bridge-audit.js" 2>&1
-  } >>"$UI_AUDIT_LOG"
-}
-if [ "$HAS_BROWSER" -eq 1 ]; then
-  setup_bridge_works &
-  bridge_pid=$!
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
-      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
-  layout_pid=$!
-fi
 
 check "the browser gets the client script verbatim" client_script_is_verbatim
 check "and those scripts parse" \

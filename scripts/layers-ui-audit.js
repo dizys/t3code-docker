@@ -4,15 +4,14 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
+const { withBrowser } = require('./lib/browser-audit-cases.cjs');
 const setup = process.env.T3_SETUP_DIR || path.join(__dirname, '../docker/setup');
 const css = ['design/tokens.css', 'design/components.css', 'console.css'].map(file => fs.readFileSync(path.join(setup, file), 'utf8')).join('\n');
 const kit = fs.readFileSync(path.join(setup, 'client/kit.js'), 'utf8');
 const variants = [['desktop', 1280, false], ['phone', 390, false], ['settings-wide', 704, true], ['settings-compact', 480, true]];
 const panels = [['center', 'tc-dialog'], ['sheet', 'tc-sheet tc-skill-inspector'], ['sheet', 'tc-sheet tc-sheet--editor tc-files-editor'], ['center', 'tc-fdlg'], ['bottom', 'tc-sheet tc-sheet--bottom'], ['palette', 'tc-palette']];
 
-(async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
+withBrowser(async browser => {
   const watchdog = setTimeout(() => { console.error('Overlay motion audit timed out'); process.exitCode = 1; void browser.close(); }, 120000);
   let checks = 0;
   try {
@@ -172,5 +171,5 @@ const panels = [['center', 'tc-dialog'], ['sheet', 'tc-sheet tc-skill-inspector'
       await page.close(); console.log(`${name} ${theme}: closing motion, modality, focus and nested layers passed`);
     }
     console.log(`${checks} overlay motion checks passed`);
-  } finally { clearTimeout(watchdog); await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+  } finally { clearTimeout(watchdog); }
+}).catch(error => { console.error(error); process.exitCode = 1; });

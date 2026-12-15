@@ -1043,7 +1043,7 @@ native_agents() {
 }
 
 native_controls() {
-  local script agent_status first result=0
+  local script agent_status first second result=0
   docker exec -u t3 "$NAME" bash -lc '
     test -n "$OPENCODE_CONFIG_DIR" &&
     test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
@@ -1054,10 +1054,13 @@ native_controls() {
   done
   agent_status="$(status_json)" || return 1
   # Each probe owns its home and ports. Keep one agent's CLI invocations serial.
-  native_agents opencode claude muse &
+  native_agents opencode &
   first=$!
-  native_agents codex pi grok cursor || result=1
+  native_agents codex pi &
+  second=$!
+  native_agents claude muse grok cursor || result=1
   wait "$first" || result=1
+  wait "$second" || result=1
   return "$result"
 }
 
@@ -1714,10 +1717,10 @@ setup_bridge_works() {
 if [ "$HAS_BROWSER" -eq 1 ]; then
   setup_bridge_works &
   bridge_pid=$!
-  check "the console has no layout defects" \
-    'docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
       -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
-      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
+      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1 &
+  layout_pid=$!
 fi
 
 check "the browser gets the client script verbatim" client_script_is_verbatim
@@ -2104,6 +2107,7 @@ check "and a helper run as root under it steps down and works" \
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 
 if [ "$HAS_BROWSER" -eq 1 ]; then
+  check "the console has no layout defects" "wait $layout_pid"
   check "T3 Code reaches the console through Settings" "wait $bridge_pid"
 fi
 check "native auth, skills, resources, MCP and gateways across seven agents" "wait $native_pid"

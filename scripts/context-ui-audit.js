@@ -2,18 +2,14 @@
 // Global instruction editor regression checks against a disposable console.
 // node scripts/context-ui-audit.js http://127.0.0.1:23780/__setup/ dev
 // Read/save responses are fixtures; this audit never changes instructions.
-let chromium;
-try { ({ chromium } = require('playwright')); }
-catch { ({ chromium } = require('playwright-core')); }
+const { withBrowser } = require('./lib/browser-audit-cases.cjs');
 const base = process.argv[2] || 'http://127.0.0.1:23780/__setup/';
 const key = process.argv[3] || 'dev';
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const output = process.env.T3_CONTEXT_UI_OUTPUT || '/tmp/t3-context-ui-audit';
 fs.mkdirSync(output, {recursive:true});
-(async () => {
- const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/usr/bin/chromium', args:['--no-sandbox']});
- try {
+withBrowser(async browser => {
  for (const theme of ['light', 'dark']) {
  for (const [width, height, embedded] of [[360, 720], [390, 844], [820, 900], [1280, 900], [1198, 878, true]]) {
  const page = await browser.newPage({viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'});
@@ -307,5 +303,4 @@ fs.mkdirSync(output, {recursive:true});
  await page.close();
  }
  }
- } finally {await browser.close()}
-})().catch(e=>{console.error(e);process.exit(1)});
+}).catch(e=>{console.error(e);process.exit(1)});

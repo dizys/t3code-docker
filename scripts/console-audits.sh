@@ -24,7 +24,7 @@ esac
 skills=(skills skills-update)
 settings=(auto-update mcp gateways console-editor)
 files=(files files-change files-space skills-hooks)
-forms=(context layers row form-drafts credentials)
+forms=(credentials context layers row form-drafts)
 case "${1:-}" in
   forms) audits=("${forms[@]}") ;;
   skills) audits=("${skills[@]}") ;;
@@ -36,12 +36,18 @@ esac
 
 export T3_UI_AUDIT_SCREENSHOTS=failures T3_CREDENTIALS_UI_WIDTHS=390,640,1280
 status=0
+vault_pid=
 for audit in "${audits[@]}"; do
+  if [[ $audit == credentials ]]; then
+    # Vault owns a separate Setup server and temporary home.
+    node credentials-ui-audit.mjs &
+    vault_pid=$!
+    continue
+  fi
   # Native keyboard scrolling needs an idle browser during Skills update review.
   workers=3
   if [[ "$audit" == skills-update ]]; then workers=1; fi
-  script="$audit-ui-audit.js"
-  if [[ "$audit" == credentials ]]; then script="$audit-ui-audit.mjs"; fi
-  T3_UI_AUDIT_WORKERS=$workers node "$script" http://127.0.0.1:3774/ "${2:?missing key}" || status=1
+  T3_UI_AUDIT_WORKERS=$workers node "$audit-ui-audit.js" http://127.0.0.1:3774/ "${2:?missing key}" || status=1
 done
+if [[ -n $vault_pid ]]; then wait "$vault_pid" || status=1; fi
 exit "$status"

@@ -3,8 +3,7 @@
 // responses are intercepted; this audit never creates a real pairing link.
 // Usage: node scripts/form-drafts-ui-audit.js <console-url> <setup-key>
 const assert = require('node:assert/strict');
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
+const { withBrowser } = require('./lib/browser-audit-cases.cjs');
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:23780/__setup/');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -24,8 +23,7 @@ const runs = [
   const initial = await fetch(new URL('status', base), { headers: { 'x-t3-setup-key': key } });
   assert.equal(initial.status, 200, 'console must accept the supplied setup key');
   const fixture = await initial.json();
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
-  try {
+  await withBrowser(async browser => {
     for (const run of runs) {
       const page = await browser.newPage({ viewport: { width: run.width, height: 900 } });
       page.setDefaultTimeout(20000);
@@ -193,5 +191,5 @@ const runs = [
       console.log(`PASS: ${run.width}px${run.embedded ? ' embedded' : ''}${run.fallback ? ' insertBefore fallback' : ''}: drafts, focus, selection, failed refresh, retry and all Access tabs`);
       await page.close();
     }
-  } finally { await browser.close(); }
+  });
 })().catch(error => { console.error(error); process.exitCode = 1; });

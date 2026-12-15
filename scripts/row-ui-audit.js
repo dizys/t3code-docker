@@ -5,8 +5,7 @@
 // No scripts or API mutations run in the fixture document.
 // Usage: node scripts/row-ui-audit.js <console-url> <setup-key>
 const assert = require("node:assert/strict");
-let chromium;
-try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require("playwright-core")); }
+const { withBrowser } = require('./lib/browser-audit-cases.cjs');
 const base = process.argv[2] || "http://127.0.0.1:23780/__setup/";
 const key = process.argv[3] || "dev";
 
@@ -81,9 +80,8 @@ const geometry = () => {
   assert.ok(document.includes('id="page-agents"'), "console must accept the supplied setup key");
   const styles = [...document.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join("\n");
   assert.ok(styles.includes(".tc-row--plain"), "use the console's actual row styles");
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/chromium", args: ["--no-sandbox"] });
   const failures = [];
-  try {
+  await withBrowser(async browser => {
     const runs = [[360,800,false],[390,844,false],[639,900,false],[640,900,false],[820,1180,false],[1100,1000,false],[1440,900,false],[390,844,true],[1198,878,true]];
     for (const [width, height, embedded] of runs) for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: "reduce" });
@@ -102,6 +100,6 @@ const geometry = () => {
       else console.log(`PASS ${tag}: icon/text alignment, action placement, containment (9 row variants), balanced switch thumbs (8 variants)`);
       await context.close();
     }
-  } finally { await browser.close(); }
+  });
   assert.deepEqual(failures, [], "row layout regressions");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

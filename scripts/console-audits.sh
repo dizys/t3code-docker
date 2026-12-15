@@ -22,22 +22,26 @@ case "${1:-}" in
 esac
 
 skills=(skills skills-hooks skills-update)
-settings=(auto-update mcp gateways)
-files=(files files-change files-space console-editor)
+settings=(auto-update mcp gateways console-editor)
+files=(files files-change files-space)
+forms=(context layers row form-drafts credentials)
 case "${1:-}" in
+  forms) audits=("${forms[@]}") ;;
   skills) audits=("${skills[@]}") ;;
   settings) audits=("${settings[@]}") ;;
   files) audits=("${files[@]}") ;;
-  all) audits=("${skills[@]}" "${settings[@]}" "${files[@]}") ;;
+  all) audits=("${skills[@]}" "${settings[@]}" "${files[@]}" "${forms[@]}") ;;
   *) exit 2 ;;
 esac
 
-export T3_UI_AUDIT_SCREENSHOTS=failures
+export T3_UI_AUDIT_SCREENSHOTS=failures T3_CREDENTIALS_UI_WIDTHS=390,640,1280
 status=0
 for audit in "${audits[@]}"; do
   # Native keyboard scrolling needs an idle browser during Skills update review.
   workers=2
   if [[ "$audit" == skills-update ]]; then workers=1; fi
-  T3_UI_AUDIT_WORKERS=$workers node "$audit-ui-audit.js" http://127.0.0.1:3774/ "${2:?missing key}" || status=1
+  script="$audit-ui-audit.js"
+  if [[ "$audit" == credentials ]]; then script="$audit-ui-audit.mjs"; fi
+  T3_UI_AUDIT_WORKERS=$workers node "$script" http://127.0.0.1:3774/ "${2:?missing key}" || status=1
 done
 exit "$status"

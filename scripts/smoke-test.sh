@@ -861,19 +861,6 @@ PY
 check "a paired browser can rename its label and restore it without losing access" paired_device_labels
 
 audit_root=/tmp/t3-console-audits
-browser_audit() {
-  docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
-    -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" -e T3_CREDENTIALS_UI_WIDTHS=390,640,1280 \
-    "$NAME" node "$audit_root/scripts/$1" "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
-}
-if [ "$HAS_BROWSER" -eq 1 ]; then
-  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
-  check "Context draft recovery" "browser_audit context-ui-audit.js"
-  check "overlay motion and focus" "browser_audit layers-ui-audit.js"
-  check "row alignment and wrapping" "browser_audit row-ui-audit.js"
-  check "drafts, focus and selection across refresh" "browser_audit form-drafts-ui-audit.js"
-fi
-
 context_instructions_work() {
   docker cp scripts/context-api-audit.mjs "$NAME:/tmp/context-api-audit.mjs" >/dev/null 2>&1 || return 1
   docker exec "$NAME" node /tmp/context-api-audit.mjs "http://127.0.0.1:3774/" "$SETUP_KEY"
@@ -895,13 +882,11 @@ assert {'claude', 'codex', 'opencode'} <= providers, providers
 }
 check "shared MCP servers list without secrets" mcp_servers_list_without_secrets
 
-console_audits() {
-  "$SCRIPT_DIR/console-audits.sh" run "$NAME" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1
-}
 if [ "$HAS_BROWSER" -eq 1 ]; then
-  check "Vault drafts, host trust, conflicts and recovery" "browser_audit credentials-ui-audit.mjs"
+  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
   if [ "${T3_SPLIT_AUDITS:-false}" != true ]; then
-    check "Skills, Settings and Files browser scenarios" console_audits
+    check "Skills, Settings, Files, Context and Vault browser scenarios" \
+      '"$SCRIPT_DIR/console-audits.sh" run "$NAME" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
   fi
 fi
 
@@ -1726,7 +1711,10 @@ setup_bridge_works() {
   } >>"$UI_AUDIT_LOG"
 }
 if [ "$HAS_BROWSER" -eq 1 ]; then
-  check "the console has no layout defects" "browser_audit ui-audit.js"
+  check "the console has no layout defects" \
+    'docker exec -e CHROME_PATH=/usr/bin/chromium -e NODE_PATH=/opt/t3-mcp/node_modules \
+      -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" "$NAME" node "$audit_root/scripts/ui-audit.js" \
+      "http://127.0.0.1:3774/" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
   check "T3 Code reaches the console through Settings" setup_bridge_works
 fi
 

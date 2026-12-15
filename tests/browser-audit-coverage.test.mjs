@@ -47,7 +47,7 @@ require(entry);
 
 // Fourteen sequential browser-stub spawns: seconds under Node, longer under
 // Bun's slower startup, and over Bun's five-second default test timeout.
-test('all ten audit entrypoints retain every original theme, viewport and embed scenario', { timeout: 120_000 }, async t => {
+test('all browser suites propagate failures and queued scenarios retain their original layouts', { timeout: 120_000 }, async t => {
   const output = await testDirectory(t, 't3-audit-coverage-');
   const archive = execFileSync('bash', ['scripts/console-audits.sh', 'archive'], { maxBuffer: 8 << 20 });
   execFileSync('tar', ['-xf', '-', '-C', output], { input: archive });
@@ -58,9 +58,11 @@ test('all ten audit entrypoints retain every original theme, viewport and embed 
     env: { ...process.env, PATH: output + ':' + process.env.PATH, FAIL }, encoding: 'utf8',
   });
   const entries = result => result.stdout.trim().split('\n').sort();
-  const expected = Object.keys(matrices).sort();
-  assert.deepEqual(['skills', 'settings', 'files'].flatMap(suite => entries(run(suite))).sort(), expected);
+  const expected = [...Object.keys(matrices), 'context-ui-audit.js', 'layers-ui-audit.js', 'row-ui-audit.js',
+    'form-drafts-ui-audit.js', 'credentials-ui-audit.mjs'].sort();
+  assert.deepEqual(['skills', 'settings', 'files', 'forms'].flatMap(suite => entries(run(suite))).sort(), expected);
   assert.equal(run('all').status, 0);
+  for (const entry of expected) await fs.access(path.join(scripts, entry));
   for (const entry of expected) {
     const result = run('all', entry);
     assert.equal(result.status, 1, entry);

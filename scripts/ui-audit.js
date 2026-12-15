@@ -338,13 +338,10 @@ const audit = () => {
   };
 
   const settle = async (page) => {
-    // Text metrics decide the boxes this audit compares, so wait for fonts,
-    // then let the browser render two frames of the settled layout.
     await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => new Promise((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(resolve));
-    }));
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.getAnimations().every(animation =>
+      animation.playState !== "running" || animation.effect?.getComputedTiming().endTime === Infinity));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   };
   // Renaming is in a device's menu: a popover at a desk, a bottom sheet on a phone.
   const openRename = async (page) => {

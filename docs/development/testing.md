@@ -86,8 +86,11 @@ For local scenario concurrency, set `T3_UI_AUDIT_WORKERS=2`. CI uses two workers
 for Skills library/hooks, Files, the shared editor, Updates, MCP and Gateways.
 Each scenario owns its context, fixtures and cleanup. ZIP downloads have a
 separate HTTP fixture. A PR with a published matching runtime runs Skills,
-Settings and Files on separate browser runners on each architecture. Each
-architecture runs all 122 scenarios. Other builds run them inside smoke.
+Settings (including the shared editor), Files and forms on separate browser
+runners on each architecture. The forms job covers Context, overlay motion,
+rows, drafts and Vault in addition to the 122 queued scenarios across the
+other three jobs. Other builds run them inside smoke. Layout and pairing
+checks stay with the installed agents and live device session.
 Image runs capture failures. Direct audit commands keep routine screenshots.
 
 The ten Skills update-review scenarios stay serial: their native phone

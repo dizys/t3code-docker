@@ -200,7 +200,7 @@ RUN set -eux; \
 
 FROM apt-config AS t3-native-build
 RUN apt-get -o Acquire::Retries=8 update && \
-    apt-get install -y --no-install-recommends ca-certificates git git-lfs curl python3 binutils libatomic1 && \
+    apt-get install -y --no-install-recommends ca-certificates git git-lfs curl python3 binutils libatomic1 xz-utils && \
     update-ca-certificates && git lfs install --system && rm -rf /var/lib/apt/lists/*
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 COPY --from=t3-build-node /usr/local/bin/node /usr/local/bin/node

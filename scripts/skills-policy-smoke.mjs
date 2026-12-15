@@ -31,7 +31,9 @@ try {
     else assert.match(row.effectiveStateText, new RegExp(state === "ask" ? "Ask" : state === "deny" ? "Denied" : "Allowed"));
     await assert.rejects(service.setState(provider, row.id, old.stateRevision, undefined, states[0]), { code: "conflict" });
     service = createSkillsService(options); inventory = await service.list(provider);
-    row = inventory.skills.find((skill) => skill.id === row.id); assert.equal(row.state, state, "Native user policy survives a fresh service and provider process");
+    assert.equal(inventory.coverage, "policy", inventory.nativeError);
+    row = inventory.skills.find((skill) => skill.id === row.id);
+    assert.equal(row.state, state, "Native user policy survives a fresh service and provider process");
   }
   if (provider === "opencode") assert.match(await fs.readFile(config, "utf8"), /Preserve this comment/);
   assert.match(await fs.readFile(config, "utf8"), /T3_SKILLS_FIXTURE/);

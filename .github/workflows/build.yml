@@ -180,14 +180,17 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     env:
-      VARIANT: ${{ matrix.suite == 'core' && 'core' || 'browser' }}
-      TEST_IMAGE: t3code:${{ matrix.suite == 'core' && 'core' || 'browser' }}
+      VARIANT: ${{ endsWith(matrix.suite, 'core') && 'core' || 'browser' }}
+      TEST_IMAGE: t3code:${{ endsWith(matrix.suite, 'core') && 'core' || 'browser' }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        suite: [skills, settings, files, forms, core, browser]
+        suite: [skills, settings, files, forms, core, browser, lifecycle-core, lifecycle-browser]
+        exclude:
+          - {suite: lifecycle-core, platform: arm64}
+          - {suite: lifecycle-browser, platform: arm64}
         platform: [amd64, arm64]
         include: &runners
           - platform: amd64
@@ -200,7 +203,7 @@ jobs:
       # Docker builds and agent lifecycle installs need the same runner disk.
       # These host SDKs are unused: all product tools run inside the image.
       - name: Free unused hosted-runner SDKs
-        if: runner.environment == 'github-hosted' && runner.os == 'Linux' && (matrix.suite == 'core' || matrix.suite == 'browser')
+        if: runner.environment == 'github-hosted' && runner.os == 'Linux' && (matrix.suite == 'core' || matrix.suite == 'browser' || startsWith(matrix.suite, 'lifecycle-'))
         run: &free-space |
           set -euo pipefail
           df -h /
@@ -230,7 +233,7 @@ jobs:
             IMAGE_VARIANT=${{ env.VARIANT }}
           cache-from: type=gha,scope=${{ env.VARIANT }}-${{ matrix.platform }}
       - name: Run every layout in the native browser image
-        if: matrix.suite != 'core' && matrix.suite != 'browser'
+        if: matrix.suite != 'core' && matrix.suite != 'browser' && !startsWith(matrix.suite, 'lifecycle-')
         env:
           SUITE: ${{ matrix.suite }}
         run: |
@@ -242,13 +245,18 @@ jobs:
           docker exec audit curl --retry 45 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:3774/hello
           scripts/console-audits.sh run audit "$SUITE" fixture
 
-      - name: Smoke, services and lifecycle in isolated containers
+      - name: Agent lifecycle on a dedicated runner
+        if: startsWith(matrix.suite, 'lifecycle-')
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE"
+
+      - name: Smoke and services
         if: matrix.suite == 'core' || matrix.suite == 'browser'
         env:
           T3_SPLIT_AUDITS: 'true'
           T3_NIGHTLY_STAGED: 'true'
           GITHUB_TOKEN: ${{ github.token }}
-          PLATFORM: ${{ matrix.platform }}
         run: &test-image |
           scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
           smoke=$!
@@ -257,7 +265,7 @@ jobs:
           if [[ "$VARIANT" == core ]]; then
             scripts/test-services-tailscale-e2e.sh "$TEST_IMAGE" || status=1
           fi
-          if [[ "$PLATFORM" == amd64 ]]; then
+          if [[ "${RUN_LIFECYCLE:-false}" == true ]]; then
             scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE" || status=1
           fi
           wait "$smoke" || status=1
@@ -390,7 +398,7 @@ jobs:
       - name: Smoke, services and lifecycle in isolated containers
         if: needs.scope.outputs.reuse != 'true'
         env:
-          PLATFORM: ${{ matrix.platform }}
+          RUN_LIFECYCLE: ${{ matrix.platform == 'amd64' }}
           GITHUB_TOKEN: ${{ github.token }}
           T3_NIGHTLY_STAGED: 'true'
         run: *test-image

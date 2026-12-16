@@ -5,9 +5,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-const moduleUrl = new URL(process.env.T3_SKILLS_MODULE || "../docker/setup/skills.mjs", import.meta.url);
-const { createSkillsService } = await import(moduleUrl);
-const { inspectOpenCodeSkills } = await import(new URL("./skills/native.mjs", moduleUrl));
+import { createSmokeSkillsService } from "./skills-smoke.mjs";
 const [provider, executable] = process.argv.slice(2);
 if (!["claude", "opencode"].includes(provider) || !path.isAbsolute(executable || "")) throw new Error("Pass claude|opencode and an absolute executable path.");
 const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skills-policy-"));
@@ -21,15 +19,7 @@ try {
   await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, content);
   await fs.writeFile(config, provider === "claude" ? '{\n  "env": {"T3_SKILLS_FIXTURE": "keep"}\n}\n' : '{\n // Preserve this comment\n "username": "T3_SKILLS_FIXTURE"\n}\n'); await fs.chmod(config, 0o640);
   const options = { home, env, getHarness: async (id) => id === provider ? { runnable: true, executable } : null };
-  options.inspectOpenCode = async (input) => {
-    const start = Date.now();
-    try { return await inspectOpenCodeSkills(input); }
-    catch (error) {
-      console.error("OpenCode inventory failed after %dms (%s)", Date.now() - start, error.name);
-      throw error;
-    }
-  };
-  let service = createSkillsService(options), inventory = await service.list(provider);
+  let service = createSmokeSkillsService(options), inventory = await service.list(provider);
   assert.equal(inventory.coverage, "policy", inventory.nativeError);
   let row = inventory.skills.find((row) => row.path === file); assert.ok(row.canSetState, row.stateReadOnlyReason);
   const states = provider === "claude" ? ["name-only", "user-invocable-only", "off", "on"] : ["ask", "deny", "allow"];
@@ -41,7 +31,7 @@ try {
     if (provider === "claude") assert.match(row.effectiveStateText, state === "off" ? /hidden/ : /listed/);
     else assert.match(row.effectiveStateText, new RegExp(state === "ask" ? "Ask" : state === "deny" ? "Denied" : "Allowed"));
     await assert.rejects(service.setState(provider, row.id, old.stateRevision, undefined, states[0]), { code: "conflict" });
-    service = createSkillsService(options); inventory = await service.list(provider);
+    service = createSmokeSkillsService(options); inventory = await service.list(provider);
     assert.equal(inventory.coverage, "policy", inventory.nativeError);
     row = inventory.skills.find((skill) => skill.id === row.id);
     assert.equal(row.state, state, "Native user policy survives a fresh service and provider process");

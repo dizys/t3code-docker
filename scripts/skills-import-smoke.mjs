@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-const { createSkillsService } = await import(process.env.T3_SKILLS_MODULE || new URL("../docker/setup/skills.mjs", import.meta.url));
+import { createSmokeSkillsService } from "./skills-smoke.mjs";
 const [provider, executable] = process.argv.slice(2);
 if (!["claude", "codex", "opencode"].includes(provider) || !path.isAbsolute(executable || "")) throw new Error("Pass claude|codex|opencode and an absolute executable path.");
 const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skills-import-native-"));
@@ -25,7 +25,7 @@ try {
   // Local copies of repository installs must not inherit their tracking metadata.
   await fs.writeFile(path.join(source, ".t3-skill-source.json"), '{"version":1,"source":"example/skills"}\n');
   const options = { home, env, getHarness: async (id) => id === provider ? { runnable: true, executable } : null };
-  let service = createSkillsService(options);
+  let service = createSmokeSkillsService(options);
   const importSkill = async (replace = false) => {
     const preview = await service.previewSource(source), plan = await service.planImport(preview.previewId, ["import-check"], [provider]);
     assert.equal(plan.canInstall, true, JSON.stringify(plan.destinations));
@@ -57,7 +57,7 @@ try {
   // Only repository discovery is synthetic; inventories/settings use the real
   // provider in this disposable home. No model turn or source script is run.
   const trackedSource = "example/native-skill-fixture";
-  const tracked = createSkillsService({ ...options, resolveSource: async () => {
+  const tracked = createSmokeSkillsService({ ...options, resolveSource: async () => {
     const content = await fs.readFile(path.join(published, "SKILL.md"), "utf8");
     return { source: trackedSource, sourceType: "git", warnings: [], skills: [{ name: "import-check", content, files: [
       { name: "SKILL.md", data: Buffer.from(content), mode: 0o600 },
@@ -76,7 +76,7 @@ try {
   assert.equal((await tracked.installUpdate(update.previewId, update.planId, true)).results[0].status, "installed");
   assert.equal(await fs.readFile(config, "utf8"), savedConfig, "Reviewed updates preserve native policies byte for byte");
   assert.equal(await fs.readFile(path.join(directory, "SKILL.md"), "utf8"), markdown(3));
-  service = createSkillsService(options); row = await inventory();
+  service = createSmokeSkillsService(options); row = await inventory();
   assert.equal(row.state, provider === "codex" ? "disabled" : provider === "claude" ? "off" : "deny");
   const detail = await service.read(provider, row.id); assert.equal(detail.canRemove, true);
   await service.remove(provider, row.id, detail.revision, detail.removalRevision);

@@ -874,7 +874,7 @@ native_agents() {
 }
 
 stage_native_probes() {
-  tar -C "$SCRIPT_DIR" -cf - {pi-auth,skills-{native,policy,import,hooks},opencode-{auth,config},agent-resources-native,mcp-native,gateways-native}-smoke.mjs |
+  tar -C "$SCRIPT_DIR" -cf - {pi-auth,skills,skills-{native,policy,import,hooks},opencode-{auth,config},agent-resources-native,mcp-native,gateways-native}-smoke.mjs |
     docker exec -i "$NAME" tar --no-same-owner -xf - -C /tmp || return 1
   docker exec -u t3 "$NAME" bash -lc '
     test -n "$OPENCODE_CONFIG_DIR" &&
@@ -1096,11 +1096,13 @@ check "the image build is stamped and reported ($VARIANT)" version_is_stamped
 
 # This container exercises a separate first-start plan while the main one installs optional agents.
 env_token_reads_as_signed_in() {
-  local name="${NAME}-env" snapshot deadline=$((SECONDS + 260))
+  local name="${NAME}-env" snapshot="" deadline=$((SECONDS + 260))
   docker run -d --name "$name" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
     -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null || return 1
   while (( SECONDS < deadline )); do
-    if snapshot="$(docker exec "$name" curl -fsS --max-time 20 -H 'x-t3-setup-key: envkey' http://127.0.0.1:3774/status 2>/dev/null)"; then
+    # Setup status runs t3 auth commands that can claim the database before serve.
+    if docker exec "$name" curl -fsS --max-time 5 http://127.0.0.1:3773/.well-known/t3/environment >/dev/null 2>&1 &&
+      snapshot="$(docker exec "$name" curl -fsS --max-time 20 -H 'x-t3-setup-key: envkey' http://127.0.0.1:3774/status 2>/dev/null)"; then
       jq -e '
         .setup.state == "finished" and [.setup.items[].id] == ["claude"] and
         (.harnesses | INDEX(.id) | .claude.signedIn == true and

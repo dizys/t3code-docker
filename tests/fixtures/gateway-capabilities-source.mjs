@@ -106,7 +106,7 @@ export function normalizeClaudeCatalogEffort(
   if (!effortMap || !Object.prototype.hasOwnProperty.call(effortMap, effort)) return effort;
   return effortMap[effort] ?? undefined;
 }`,
-  'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts': `import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
+  'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts': `import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
 export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTurnStartParams")(
   function* (input: {
     readonly nativeThreadId: string;
@@ -226,7 +226,7 @@ export const stableSource = {
 // codexReasoningEffort and added a models list to the turn input.
 export const nightlySource = {
   ...source,
-  'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts': `import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
+  'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts': `import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
 // Without an explicit effort Codex falls back to config.toml, which may name one the model rejects.
 function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
@@ -325,4 +325,9 @@ function threadCallSite() {
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
 }
 `,
+};
+
+export const legacyAdapterSource = fixture => {
+  const { 'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts': adapter, ...rest } = fixture;
+  return { ...rest, 'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts': adapter };
 };

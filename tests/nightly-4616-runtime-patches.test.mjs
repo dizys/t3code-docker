@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
-import { files as claudeFiles, patchGatewayContext } from '../docker/runtime/patches/gateway-context.mjs';
+import { files as claudeFiles, optionalFiles as claudeOptionalFiles, patchGatewayContext } from '../docker/runtime/patches/gateway-context.mjs';
+import { files as capabilityFiles, optionalFiles as capabilityOptionalFiles } from '../docker/runtime/patches/gateway-capabilities.mjs';
+import { files as runtimeFiles, optionalFiles as runtimeOptionalFiles } from '../docker/runtime/patches/index.mjs';
 import { files as opencodeFiles, patchOpenCodeSkills } from '../docker/runtime/patches/opencode-skills.mjs';
 import { source as stableSource } from './fixtures/opencode-workspace-source.mjs';
 import { normalizedSource } from './fixtures/opencode-workspace-normalized-source.mjs';
@@ -10,11 +12,12 @@ import { settledSource } from './fixtures/opencode-workspace-settled-source.mjs'
 import { environmentSource } from './fixtures/opencode-workspace-environment-source.mjs';
 
 const settingsFixture = readFileSync(new URL('./fixtures/claude-query-settings-nightly-4616.ts', import.meta.url), 'utf8');
+const [claudeAdapter, legacyClaudeAdapter] = claudeOptionalFiles;
 const adapter = (settings) => `import * as DocumentText from "../../provider/DocumentText.ts";\n${settings}\n            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&\n            nextCondition`;
 const claudeSource = {
-  [claudeFiles[0]]: adapter(settingsFixture),
-  [claudeFiles[1]]: '  threadFind: Schema.optionalKey(Schema.Boolean),',
-  [claudeFiles[2]]: '          threadFind: true,',
+  [claudeAdapter]: adapter(settingsFixture),
+  [claudeFiles[0]]: '  threadFind: Schema.optionalKey(Schema.Boolean),',
+  [claudeFiles[1]]: '          threadFind: true,',
 };
 const helper = readFileSync(new URL('../docker/runtime/patches/gateway-context.ts', import.meta.url), 'utf8');
 const apply = new Function(stripTypeScriptTypes(helper.replaceAll('export ', '')) + '\nreturn applyClaudeGatewayContext;')();
@@ -24,9 +27,9 @@ function settingsFunction(source) {
   return new Function('applyClaudeGatewayContext', 'input', 'compiledSelection', 'querySettings', 'CLAUDE_CODE_MODEL_ALIASES',
     stripTypeScriptTypes(source.slice(start, end)) + '\nreturn effectiveQuerySettings;');
 }
-const upstreamSettings = settingsFunction(claudeSource[claudeFiles[0]]);
+const upstreamSettings = settingsFunction(claudeSource[claudeAdapter]);
 const patchedClaude = patchGatewayContext(claudeSource);
-const patchedSettings = settingsFunction(patchedClaude[claudeFiles[0]]);
+const patchedSettings = settingsFunction(patchedClaude[claudeAdapter]);
 const aliases = new Set(['sonnet', 'opus', 'haiku']);
 const evaluate = (fn, input = {}, sdkSettings, model = 'ordinary') => fn(apply, input, { apiModelId: model }, sdkSettings, aliases);
 const gatewayEnvironment = { T3_GATEWAY_MODEL_LIMITS: JSON.stringify({ sonnet: { context: 1048576, output: 65536 } }) };
@@ -78,7 +81,7 @@ test('Nightly 4616 rejects unknown, duplicate or ambiguous Claude compaction ini
     settingsFixture.replace('autoCompactWindow === undefined) ||', 'autoCompactWindow == null) ||'),
     settingsFixture + settingsFixture,
     settingsFixture + oldSettings,
-  ]) assert.throws(() => patchGatewayContext({ ...claudeSource, [claudeFiles[0]]: adapter(settings) }), /no longer matches/);
+  ]) assert.throws(() => patchGatewayContext({ ...claudeSource, [claudeAdapter]: adapter(settings) }), /no longer matches/);
   assert.deepEqual(claudeSource, before);
   assert.throws(() => patchGatewayContext(patchedClaude), /no longer matches/);
 });
@@ -188,4 +191,21 @@ test('Nightly 4616 repair retains all three previously supported OpenCode source
     assert.match(result[opencodeFiles[1]], /yield\* scanned\.pipe\(Effect\.timeout\("10 seconds"\)\)/);
     assert.doesNotMatch(result[opencodeFiles[1]], /wasLoaded|first\.commands|timeoutOption/);
   }
+});
+
+test('Nightly 4616 patches the Claude adapter under its legacy V2 path and leaves no renamed key behind', () => {
+  const { [claudeAdapter]: adapterSource, ...rest } = claudeSource;
+  const legacy = patchGatewayContext({ ...rest, [legacyClaudeAdapter]: adapterSource });
+  assert.equal(legacy[legacyClaudeAdapter], patchedClaude[claudeAdapter]);
+  assert.ok(!Object.hasOwn(legacy, claudeAdapter));
+});
+
+test('the runtime registry treats every renamed and legacy adapter path as optional', () => {
+  const adapters = [...capabilityOptionalFiles, ...claudeOptionalFiles];
+  assert.equal(adapters.length, 4);
+  for (const file of adapters) {
+    assert.ok(runtimeOptionalFiles.includes(file));
+    assert.ok(!runtimeFiles.includes(file));
+  }
+  for (const file of [...capabilityFiles, ...claudeFiles]) assert.ok(runtimeFiles.includes(file));
 });

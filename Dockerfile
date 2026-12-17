@@ -355,7 +355,7 @@ FROM runtime AS browser
 
 # Browser automation over MCP. T3 Code's own preview tools are hosted by the
 # web/desktop client, so a phone-only setup has no eyes without this.
-ARG CHROME_DEVTOOLS_MCP_VERSION=1.16.0
+ARG CHROME_DEVTOOLS_MCP_VERSION=1.17.0
 ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 
 RUN set -eux; \

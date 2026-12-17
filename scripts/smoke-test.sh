@@ -1054,6 +1054,8 @@ assert {'claude', 'codex', 'opencode'} <= providers, providers
 check "shared MCP servers list without secrets" mcp_servers_list_without_secrets
 
 if [ "$HAS_BROWSER" -eq 1 ]; then
+  # Keep the timed Settings navigation clear of other Chromium audits and the second boot.
+  check "T3 Code reaches the console through Settings" "wait $bridge_pid"
   if [ "${T3_SPLIT_AUDITS:-false}" != true ]; then
     check "Skills, Settings, Files, Context and Vault browser scenarios" \
       '"$SCRIPT_DIR/console-audits.sh" run "$NAME" all "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
@@ -2076,7 +2078,6 @@ docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 
 if [ "$HAS_BROWSER" -eq 1 ]; then
   check "the console has no layout defects" "wait $layout_pid"
-  check "T3 Code reaches the console through Settings" "wait $bridge_pid"
 fi
 check "OpenCode native policy, skills, auth, config, MCP and gateways" "wait $opencode_pid"
 check "Codex and Pi native controls" "wait $codex_pid"

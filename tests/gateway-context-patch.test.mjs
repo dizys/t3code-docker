@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
 import test from 'node:test';
-import { assets, creates, files, patchGatewayContext } from '../docker/runtime/patches/gateway-context.mjs';
+import { assets, creates, files, optionalFiles, patchGatewayContext } from '../docker/runtime/patches/gateway-context.mjs';
 import { patches } from '../docker/runtime/patches/index.mjs';
 
 const js = stripTypeScriptTypes(readFileSync(assets[0], 'utf8').replaceAll('export ', ''));
@@ -58,9 +58,11 @@ test('malformed, inherited, and unreasonable gateway metadata cannot change Clau
   assert.equal(apply(env, 'x').env.CLAUDE_CODE_MAX_OUTPUT_TOKENS, undefined);
 });
 
+const [adapterFile, legacyAdapterFile] = optionalFiles;
+
 // Exact query construction and live-switch guards retained in upstream v0.1.9.
 const source = {
-  [files[0]]: `import * as DocumentText from "../../provider/DocumentText.ts";
+  [adapterFile]: `import * as DocumentText from "../../provider/DocumentText.ts";
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
     input.toolSearchOverride === undefined || typeof compactQuerySettings === "string"
@@ -71,23 +73,23 @@ const source = {
         } as ClaudeSdkSettings);
             canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
             nextCondition`,
-  [files[1]]: '  threadFind: Schema.optionalKey(Schema.Boolean),',
-  [files[2]]: '          threadFind: true,',
+  [files[0]]: '  threadFind: Schema.optionalKey(Schema.Boolean),',
+  [files[1]]: '          threadFind: true,',
 };
 test('the runtime contract includes the helper, initial settings, and switch guard and rejects upstream drift', () => {
   const result = patchGatewayContext(source);
-  assert.match(result[files[0]], /input\.environment, compiledSelection\.apiModelId, compactQuerySettings/);
-  assert.match(result[files[0]], /claudeGatewayContextKey\(adapterOptions\.environment, existing\.selection\.apiModelId\)/);
-  assert.match(result[files[1]], /gatewayModelLimits: Schema.optionalKey\(Schema.Boolean\)/);
-  assert.match(result[files[2]], /gatewayModelLimits: true/);
+  assert.match(result[adapterFile], /input\.environment, compiledSelection\.apiModelId, compactQuerySettings/);
+  assert.match(result[adapterFile], /claudeGatewayContextKey\(adapterOptions\.environment, existing\.selection\.apiModelId\)/);
+  assert.match(result[files[0]], /gatewayModelLimits: Schema.optionalKey\(Schema.Boolean\)/);
+  assert.match(result[files[1]], /gatewayModelLimits: true/);
   assert.equal(result[creates[0]], readFileSync(assets[0], 'utf8'));
   assert.ok(patches.some(patch => patch.name === 'gateway-context' && patch.assets.includes(assets[0])));
-  for (const file of files) assert.throws(() => patchGatewayContext({ ...source, [file]: '' }), /no longer matches/);
+  for (const file of [...files, adapterFile]) assert.throws(() => patchGatewayContext({ ...source, [file]: '' }), /no longer matches/);
 });
 
 const nightlySettings = readFileSync(new URL('./fixtures/claude-query-settings-nightly.ts', import.meta.url), 'utf8');
-const nightlySource = { ...source, [files[0]]: `import * as DocumentText from "../../provider/DocumentText.ts";\n${nightlySettings}\n            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&\n            nextCondition` };
-const patchedNightly = patchGatewayContext(nightlySource)[files[0]];
+const nightlySource = { ...source, [adapterFile]: `import * as DocumentText from "../../provider/DocumentText.ts";\n${nightlySettings}\n            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&\n            nextCondition` };
+const patchedNightly = patchGatewayContext(nightlySource)[adapterFile];
 const queryBlock = patchedNightly.slice(patchedNightly.indexOf('  const compactQuerySettings ='), patchedNightly.indexOf('\n            canApplyClaudeSelectionLive'));
 const querySettings = new Function('applyClaudeGatewayContext', 'input', 'compiledSelection', 'querySettings', 'CLAUDE_CODE_MODEL_ALIASES', stripTypeScriptTypes(queryBlock) + '\nreturn effectiveQuerySettings;');
 const makeSettings = ({ model = 'sonnet', environment, sdkSettings, settings, toolSearchOverride } = {}) => querySettings(apply, { environment, settings, toolSearchOverride }, { apiModelId: model }, sdkSettings, new Set(['sonnet', 'opus', 'haiku']));
@@ -121,9 +123,28 @@ test('current Nightly preserves native settings paths, manual compaction and rou
 
 test('unknown, duplicate and ambiguous Nightly settings layouts still fail the source guard', () => {
   for (const value of [
-    nightlySource[files[0]].replace('...aliasOverrideEnv,', '...unreviewedAliasSettings,'),
-    nightlySource[files[0]].replace(nightlySettings, nightlySettings + nightlySettings),
-    nightlySource[files[0]] + '\n' + source[files[0]].slice(source[files[0]].indexOf('  // A settings file path')),
-    nightlySource[files[0]] + nightlySettings + '\n' + source[files[0]].slice(source[files[0]].indexOf('  // A settings file path')),
-  ]) assert.throws(() => patchGatewayContext({ ...nightlySource, [files[0]]: value }), /no longer matches/);
+    nightlySource[adapterFile].replace('...aliasOverrideEnv,', '...unreviewedAliasSettings,'),
+    nightlySource[adapterFile].replace(nightlySettings, nightlySettings + nightlySettings),
+    nightlySource[adapterFile] + '\n' + source[adapterFile].slice(source[adapterFile].indexOf('  // A settings file path')),
+    nightlySource[adapterFile] + nightlySettings + '\n' + source[adapterFile].slice(source[adapterFile].indexOf('  // A settings file path')),
+  ]) assert.throws(() => patchGatewayContext({ ...nightlySource, [adapterFile]: value }), /no longer matches/);
+});
+
+test('the Claude adapter is optional under its renamed and legacy paths', () => {
+  assert.deepEqual(optionalFiles, ['apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts', 'apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts']);
+  const { [adapterFile]: adapter, ...rest } = source;
+  const renamed = patchGatewayContext(source), legacy = patchGatewayContext({ ...rest, [legacyAdapterFile]: adapter });
+  assert.ok(Object.hasOwn(renamed, adapterFile) && !Object.hasOwn(renamed, legacyAdapterFile));
+  assert.ok(Object.hasOwn(legacy, legacyAdapterFile) && !Object.hasOwn(legacy, adapterFile));
+  assert.equal(legacy[legacyAdapterFile], renamed[adapterFile]);
+  const patch = patches.find(patch => patch.name === 'gateway-context');
+  assert.deepEqual(patch.optionalFiles, optionalFiles);
+  for (const file of optionalFiles) assert.ok(!patch.files.includes(file));
+});
+
+test('the Claude adapter patch fails closed unless exactly one adapter path is present', () => {
+  const { [adapterFile]: adapter, ...withoutAdapter } = source;
+  assert.throws(() => patchGatewayContext(withoutAdapter), /no longer matches/);
+  assert.throws(() => patchGatewayContext({ ...source, [legacyAdapterFile]: adapter }), /no longer matches/);
+  assert.throws(() => patchGatewayContext({ ...withoutAdapter, [legacyAdapterFile]: '' }), /no longer matches/);
 });

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
 import test from 'node:test';
-import { nightlySource, source, stableSource } from './fixtures/gateway-capabilities-source.mjs';
-import { files, patchGatewayCapabilities } from '../docker/runtime/patches/gateway-capabilities.mjs';
+import { legacyAdapterSource, nightlySource, source, stableSource } from './fixtures/gateway-capabilities-source.mjs';
+import { files, optionalFiles, patchGatewayCapabilities } from '../docker/runtime/patches/gateway-capabilities.mjs';
 import { patches } from '../docker/runtime/patches/index.mjs';
+
+const [adapterFile, legacyAdapterFile] = optionalFiles;
 
 // The upstream reader normalizes absent capabilities to null, not undefined.
 const readCustomModelEntries = values => values.map(raw => typeof raw === 'string'
@@ -63,7 +65,7 @@ test('Claude runtime overrides remove built-in remapping, defaults, aliases and 
 });
 
 test('Codex forwards exact effort into both native turn fields and suppresses name defaults only for explicit capabilities', () => {
-  const text = patchGatewayCapabilities(source)[files[2]].split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
+  const text = patchGatewayCapabilities(source)[adapterFile].split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
   const decoded = [];
   const identity = function* (value) { return value; };
   const dependencies = {
@@ -98,9 +100,9 @@ test('Codex forwards exact effort into both native turn fields and suppresses na
     assert.equal(result.collaborationMode.settings.reasoning_effort, effort);
     assert.equal(decoded.at(-1), effort);
   }
-  assert.match(patchGatewayCapabilities(source)[files[2]], /customModels: adapterOptions\.settings\.customModels/);
-  const nightlyText = patchGatewayCapabilities(nightlySource)[files[2]].split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
-  const nightlyPatched = patchGatewayCapabilities(nightlySource)[files[2]];
+  assert.match(patchGatewayCapabilities(source)[adapterFile], /customModels: adapterOptions\.settings\.customModels/);
+  const nightlyText = patchGatewayCapabilities(nightlySource)[adapterFile].split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
+  const nightlyPatched = patchGatewayCapabilities(nightlySource)[adapterFile];
   assert.match(nightlyPatched, /customModels: adapterOptions\.settings\.customModels/);
   assert.match(nightlyPatched, /codexReasoningEffort\(input\.models \?\? \[\], input\.modelSelection, input\.customModels\)/);
   const { buildCodexTurnStartParams: buildNightly } = load(nightlyText, ['buildCodexTurnStartParams'], dependencies);
@@ -118,7 +120,7 @@ test('Codex forwards exact effort into both native turn fields and suppresses na
   const bundled = { optionDescriptors: [{ id: 'reasoningEffort', type: 'select', currentValue: 'high', options: [] }] };
   assert.equal(buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }] }).effort, 'high', 'nightly bundled descriptor default still applies');
   assert.ok(!('effort' in buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }], customModels })), 'explicit capabilities win over the bundled descriptor');
-  const auxiliaryText = patchGatewayCapabilities(source)[files[5]].replace(/import \{[\s\S]*?from "@t3tools\/shared\/model";\n/, '');
+  const auxiliaryText = patchGatewayCapabilities(source)[files[4]].replace(/import \{[\s\S]*?from "@t3tools\/shared\/model";\n/, '');
   const { auxiliary } = load(auxiliaryText, ['auxiliary'], { ...dependencies, DEFAULT_TEXT_GENERATION_REASONING_EFFORT: 'low' });
   assert.deepEqual(auxiliary({ customModels: [] }, 'gpt-6-astra', base.modelSelection, false), ['--config', 'model_reasoning_effort="low"']);
   assert.deepEqual(auxiliary({ customModels }, 'gpt-6-astra', base.modelSelection, false), []);
@@ -127,7 +129,7 @@ test('Codex forwards exact effort into both native turn fields and suppresses na
   const selection = { model: 'gpt-6-astra', options: [{ id: 'reasoningEffort', value: 'ultra' }] };
   assert.deepEqual(auxiliary(config, 'gpt-6-astra', selection, false), ['--config', 'model_reasoning_effort="ultra"']);
   assert.deepEqual(auxiliary(config, 'gpt-6-astra', selection, true), [], 'fallback models do not inherit choices for the requested model');
-  const stableText = patchGatewayCapabilities(stableSource)[files[5]].replace(/import \{[\s\S]*?from "@t3tools\/shared\/model";\n/, '');
+  const stableText = patchGatewayCapabilities(stableSource)[files[4]].replace(/import \{[\s\S]*?from "@t3tools\/shared\/model";\n/, '');
   const { auxiliary: stableAuxiliary } = load(stableText, ['auxiliary'], { ...dependencies, DEFAULT_TEXT_GENERATION_REASONING_EFFORT: 'low' });
   assert.doesNotMatch(stableText, /fellBack \?/);
   assert.deepEqual(stableAuxiliary({ customModels: [] }, 'gpt-6-astra', base.modelSelection, false), ['--config', 'model_reasoning_effort="low"']);
@@ -138,17 +140,37 @@ test('Codex forwards exact effort into both native turn fields and suppresses na
 test('runtime advertises the complete override contract and fails closed on source drift', () => {
   const before = structuredClone(source), patched = patchGatewayCapabilities(source);
   assert.ok(patches.some(patch => patch.name === 'gateway-capabilities'));
-  assert.match(patched[files[3]], /customModelCapabilityOverrides: Schema\.optionalKey\(Schema.Boolean\)/);
-  assert.match(patched[files[4]], /customModelCapabilityOverrides: true/);
+  assert.match(patched[files[2]], /customModelCapabilityOverrides: Schema\.optionalKey\(Schema.Boolean\)/);
+  assert.match(patched[files[3]], /customModelCapabilityOverrides: true/);
   assert.deepEqual(source, before);
-  for (const fixture of [source, stableSource, nightlySource]) for (const file of files) for (const repeated of [false, true]) {
+  for (const fixture of [source, stableSource, nightlySource]) for (const file of [...files, adapterFile]) for (const repeated of [false, true]) {
     const input = { ...fixture, [file]: repeated ? fixture[file] + fixture[file] : 'changed' };
     const original = structuredClone(input);
     assert.throws(() => patchGatewayCapabilities(input), /no longer matches/);
     assert.deepEqual(input, original);
   }
   assert.throws(() => patchGatewayCapabilities(patched), /no longer matches/);
-  const file = files[5];
+  const file = files[4];
   const mixed = { ...stableSource, [file]: stableSource[file].replace('        getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??', '        (fellBack ? undefined : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??') };
   assert.throws(() => patchGatewayCapabilities(mixed), /no longer matches/);
+});
+
+test('the Codex adapter is optional under its renamed and legacy paths', () => {
+  assert.deepEqual(optionalFiles, ['apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts', 'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts']);
+  const patch = patches.find(patch => patch.name === 'gateway-capabilities');
+  assert.deepEqual(patch.optionalFiles, optionalFiles);
+  for (const file of optionalFiles) assert.ok(!patch.files.includes(file));
+  for (const fixture of [source, stableSource, nightlySource]) {
+    const renamed = patchGatewayCapabilities(fixture), legacy = patchGatewayCapabilities(legacyAdapterSource(fixture));
+    assert.ok(Object.hasOwn(renamed, adapterFile) && !Object.hasOwn(renamed, legacyAdapterFile));
+    assert.ok(Object.hasOwn(legacy, legacyAdapterFile) && !Object.hasOwn(legacy, adapterFile));
+    assert.deepEqual(legacyAdapterSource(renamed), legacy);
+  }
+});
+
+test('the Codex adapter patch fails closed unless exactly one adapter path is present', () => {
+  const { [adapterFile]: adapter, ...withoutAdapter } = source;
+  assert.throws(() => patchGatewayCapabilities(withoutAdapter), /no longer matches/);
+  assert.throws(() => patchGatewayCapabilities({ ...source, [legacyAdapterFile]: adapter }), /no longer matches/);
+  assert.throws(() => patchGatewayCapabilities({ ...legacyAdapterSource(source), [legacyAdapterFile]: 'changed' }), /no longer matches/);
 });

@@ -3,11 +3,11 @@
 export const files = [
   'packages/provider-core/src/server/snapshotProbe.ts',
   'apps/server/src/provider/ClaudeModelCatalog.ts',
-  'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts',
   'packages/contracts/src/server.ts',
   'apps/server/src/ws.ts',
   'apps/server/src/textGeneration/CodexTextGeneration.ts',
 ];
+export const optionalFiles = ['apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts', 'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts'];
 
 function replaceOnce(text, before, after, file) {
   if (typeof text !== 'string' || text.split(before).length !== 2) throw new Error(`The gateway-capabilities patch no longer matches ${file}. Review the upstream source before publishing this runtime.`);
@@ -15,6 +15,9 @@ function replaceOnce(text, before, after, file) {
 }
 
 export function patchGatewayCapabilities(source) {
+  const adapterFiles = optionalFiles.filter(file => Object.hasOwn(source, file));
+  if (adapterFiles.length !== 1) throw new Error(`The gateway-capabilities patch no longer matches ${optionalFiles[0]}. Review the upstream source before publishing this runtime.`);
+  const [adapterFile] = adapterFiles;
   const next = { ...source };
   const change = (file, before, after) => { next[file] = replaceOnce(next[file], before, after, file); };
   change(files[0], `  const nameOverrides = new Map(
@@ -55,15 +58,15 @@ export function patchGatewayCapabilities(source) {
       compatibility: {},
     };
     if (!entry.model.aliases?.some((alias) => customAliases.has(alias.toLowerCase()))) {`);
-  change(files[2], 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
+  change(adapterFile, 'import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";',
     'import { getModelSelectionStringOptionValue, getProviderOptionCurrentValue, getProviderOptionDescriptors, modelSelectionsEqual, readCustomModelEntries } from "@t3tools/shared/model";');
   // Stable resolves the effort inline; Nightly 0.1.14 moved it into
   // codexReasoningEffort with a per-model descriptor fallback. Keep each exact
   // source shape paired with its own effort block, rather than guessing drift.
-  if (next[files[2]]?.includes('function codexReasoningEffort(')) {
-    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
+  if (next[adapterFile]?.includes('function codexReasoningEffort(')) {
+    change(adapterFile, '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
       '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly customModels?: CodexSettings["customModels"];');
-    change(files[2], `function codexReasoningEffort(
+    change(adapterFile, `function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
   modelSelection: ModelSelection,
 ): string | undefined {
@@ -87,14 +90,14 @@ export function patchGatewayCapabilities(source) {
     return typeof explicitEffort === "string" ? explicitEffort : undefined;
   }
   const descriptor = models`);
-    change(files[2], '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
+    change(adapterFile, '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
       '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection, input.customModels);');
-    change(files[2], '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',
+    change(adapterFile, '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',
       '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection, adapterOptions.settings.customModels),');
   } else {
-    change(files[2], '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
+    change(adapterFile, '    readonly modelSelection: ModelSelection;\n    readonly hasT3Mcp?: boolean;',
       '    readonly modelSelection: ModelSelection;\n    readonly customModels?: CodexSettings["customModels"];\n    readonly hasT3Mcp?: boolean;');
-    change(files[2], `    const selectedEffort =
+    change(adapterFile, `    const selectedEffort =
       getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
       codexDefaultReasoningEffortOverride(input.modelSelection.model);`, `    const explicitCapabilities = readCustomModelEntries(input.customModels ?? []).find(
       (entry) => entry.slug === input.modelSelection.model && entry.capabilities !== null,
@@ -110,19 +113,19 @@ export function patchGatewayCapabilities(source) {
       : getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort") ??
         codexDefaultReasoningEffortOverride(input.modelSelection.model);`);
   }
-  change(files[2], '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
+  change(adapterFile, '              modelSelection: turnInput.modelSelection,\n              hasT3Mcp:',
     '              modelSelection: turnInput.modelSelection,\n              customModels: adapterOptions.settings.customModels,\n              hasT3Mcp:');
-  change(files[3], 'export const ServerConfig = Schema.Struct({', `export const ServerConfig = Schema.Struct({
+  change(files[2], 'export const ServerConfig = Schema.Struct({', `export const ServerConfig = Schema.Struct({
   /** Explicit per-instance model capabilities override bundled picker and runtime facts. */
   customModelCapabilityOverrides: Schema.optionalKey(Schema.Boolean),`);
-  change(files[4], '          secretProviderSettings: true,', '          customModelCapabilityOverrides: true,\n          secretProviderSettings: true,');
+  change(files[3], '          secretProviderSettings: true,', '          customModelCapabilityOverrides: true,\n          secretProviderSettings: true,');
   // Stable 0.1.7 predates Nightly's auxiliary-model fallback. Keep each exact
   // source shape paired with its own effort block, rather than guessing drift.
   const stableImport = 'import { codexModelFamily, getModelSelectionStringOptionValue } from "@t3tools/shared/model";';
-  const stable = next[files[5]]?.includes(stableImport);
-  if (stable) change(files[5], stableImport,
+  const stable = next[files[4]]?.includes(stableImport);
+  if (stable) change(files[4], stableImport,
     'import { codexModelFamily, getModelSelectionStringOptionValue, getProviderOptionCurrentValue, getProviderOptionDescriptors, readCustomModelEntries } from "@t3tools/shared/model";');
-  else change(files[5], '  getModelSelectionStringOptionValue,\n  readCustomModelEntries,',
+  else change(files[4], '  getModelSelectionStringOptionValue,\n  readCustomModelEntries,',
     '  getModelSelectionStringOptionValue,\n  getProviderOptionCurrentValue,\n  getProviderOptionDescriptors,\n  readCustomModelEntries,');
   const beforeEffort = stable ? `      const reasoningEffort =
         getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
@@ -131,7 +134,7 @@ export function patchGatewayCapabilities(source) {
           ? undefined
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;`;
-  change(files[5], beforeEffort, `      const explicitCapabilities = readCustomModelEntries(codexConfig.customModels).find(
+  change(files[4], beforeEffort, `      const explicitCapabilities = readCustomModelEntries(codexConfig.customModels).find(
         (entry) => entry.slug === model && entry.capabilities !== null,
       )?.capabilities;
       const explicitEffort = explicitCapabilities ? getProviderOptionCurrentValue(
@@ -144,7 +147,7 @@ export function patchGatewayCapabilities(source) {
         ? (typeof explicitEffort === "string" ? explicitEffort : undefined)
         : ${stable ? 'getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")' : '(fellBack\n            ? undefined\n            : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort"))'} ??
           DEFAULT_TEXT_GENERATION_REASONING_EFFORT;`);
-  change(files[5], '          "--config",\n          `model_reasoning_effort="${reasoningEffort}"`,',
+  change(files[4], '          "--config",\n          `model_reasoning_effort="${reasoningEffort}"`,',
     '          ...(reasoningEffort === undefined ? [] : ["--config", `model_reasoning_effort="${reasoningEffort}"`]),');
   return next;
 }

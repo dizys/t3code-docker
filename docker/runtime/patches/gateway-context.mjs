@@ -1,19 +1,22 @@
 export const files = [
-  'apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts',
   'packages/contracts/src/server.ts',
   'apps/server/src/ws.ts',
 ];
+export const optionalFiles = ['apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts', 'apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts'];
 export const creates = ['apps/server/src/provider/GatewayModelContext.ts'];
 export const assets = [new URL('./gateway-context.ts', import.meta.url)];
 import { readFileSync } from 'node:fs';
 
 export function patchGatewayContext(source) {
+  const adapterFiles = optionalFiles.filter(file => Object.hasOwn(source, file));
+  if (adapterFiles.length !== 1) throw new Error(`The gateway-context patch no longer matches ${optionalFiles[0]}. Review the upstream source before publishing this runtime.`);
+  const [adapterFile] = adapterFiles;
   const next = { ...source };
   const change = (file, before, after) => {
     if (typeof next[file] !== 'string' || next[file].split(before).length !== 2) throw new Error(`The gateway-context patch no longer matches ${file}. Review the upstream source before publishing this runtime.`);
     next[file] = next[file].replace(before, after);
   };
-  change(files[0], 'import * as DocumentText from "../../provider/DocumentText.ts";',
+  change(adapterFile, 'import * as DocumentText from "../../provider/DocumentText.ts";',
     'import { applyClaudeGatewayContext, claudeGatewayContextKey } from "../../provider/GatewayModelContext.ts";\nimport * as DocumentText from "../../provider/DocumentText.ts";');
   // Stable and Nightly differ in alias and explicit-compaction environment flags.
   // Match one complete reviewed initializer, retaining its flag precedence.
@@ -62,22 +65,22 @@ export function patchGatewayContext(source) {
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
         } as ClaudeSdkSettings);`];
-  const matching = settingsVariants.filter(before => next[files[0]].includes(before));
-  if (matching.length !== 1) throw new Error(`The gateway-context patch no longer matches ${files[0]}. Review the upstream source before publishing this runtime.`);
+  const matching = settingsVariants.filter(before => next[adapterFile].includes(before));
+  if (matching.length !== 1) throw new Error(`The gateway-context patch no longer matches ${adapterFile}. Review the upstream source before publishing this runtime.`);
   const before = matching[0];
-  change(files[0], before, `  const gatewayQuerySettings = applyClaudeGatewayContext(
+  change(adapterFile, before, `  const gatewayQuerySettings = applyClaudeGatewayContext(
     input.environment, compiledSelection.apiModelId, compactQuerySettings,
   ) as typeof compactQuerySettings;
 ` + before.replaceAll('compactQuerySettings', 'gatewayQuerySettings'));
-  change(files[0], '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
+  change(adapterFile, '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
     `            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
             claudeGatewayContextKey(adapterOptions.environment, existing.selection.apiModelId) ===
               claudeGatewayContextKey(adapterOptions.environment, compiledSelection.apiModelId) &&`);
   // Reviewed against v0.1.11 (59651c1761f6c63e9b6056839067066968e6a406) and
   // 0.1.12-nightly.20261121.5038: upstream dropped customModelCapabilityOverrides.
-  change(files[1], '  threadFind: Schema.optionalKey(Schema.Boolean),',
+  change(files[0], '  threadFind: Schema.optionalKey(Schema.Boolean),',
     '  threadFind: Schema.optionalKey(Schema.Boolean),\n  gatewayModelLimits: Schema.optionalKey(Schema.Boolean),');
-  change(files[2], '          threadFind: true,',
+  change(files[1], '          threadFind: true,',
     '          threadFind: true,\n          gatewayModelLimits: true,');
   next[creates[0]] = readFileSync(assets[0], 'utf8');
   return next;

@@ -93,3 +93,23 @@ test('failure logs expose the original assertion beneath the scenario summaries'
   }, { workers: 1, log: message => messages.push(message) }));
   assert.ok(messages.some(message => message.includes('Original locator failure with its call log')));
 });
+
+test('failure-only captures skip routine PNGs and keep diagnostics before cleanup', async t => {
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-audit-shots-'));
+  t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const events = [];
+  const page = { screenshot: async options => events.push(path.basename(options.path)) };
+  const browser = { newContext: async () => ({ pages: () => [page], close: async () => events.push('closed') }) };
+  const work = async (value, scope) => {
+    await scope.context(browser);
+    await scope.screenshot(page, { path: path.join(output, 'step.png') });
+    if (value === 'bad') throw new Error('Synthetic failure');
+  };
+  await runCases(['good'], work, { ...quiet, output, screenshots: 'all' });
+  assert.deepEqual(events, ['step.png', 'closed']);
+  events.length = 0;
+  await assert.rejects(runCases(['good', 'bad'], work, {
+    ...quiet, output, screenshots: 'failures', workers: 1,
+  }), /1\/2 scenarios failed/);
+  assert.deepEqual(events, ['closed', 'failure-case-2-page-1.png', 'closed']);
+});

@@ -46,7 +46,7 @@ node scripts/t3-runtime-smoke.mjs docker/runtime docker/t3-client/setup-bridge.j
 | Change or event | Validation |
 | --- | --- |
 | Image, source, tests or workflow change | Lint, source tests, native runtime builds, core/browser smoke tests on amd64/arm64, agent lifecycle on amd64 |
-| Documentation only | Lint, all source tests, Compose validation and the lint job's browser checks; image matrix skipped |
+| Documentation only | Lint, all source tests, Compose validation and Services and Access browser checks. Image matrix skipped |
 | Tag, scheduled run or manual dispatch | Full matrix regardless of changed paths |
 
 The documentation allowlist in `scripts/lib/ci-scope.mjs` covers root
@@ -65,12 +65,24 @@ through `CHROME_PATH`.
 For local scenario concurrency, set `T3_UI_AUDIT_WORKERS=2`. CI uses two workers
 for Skills library/hooks, Files, the shared editor, Updates, MCP and Gateways.
 Each scenario owns its context, fixtures and cleanup; ZIP downloads have a
-separate HTTP fixture. Suites run sequentially, keeping total browser
-concurrency at two.
+separate HTTP fixture.
+
+On full PRs, native builds start alongside lint and the Services and Access
+checks. Once both native archives pass, each architecture runs six groups of
+console audits in independent browser builds. The audit stage always executes
+and never exports an image. The four image smoke jobs still check the real
+server, pairing and Settings bridge. Each amd64 variant has a lifecycle job.
+
+Run `GITHUB_EVENT_NAME=pull_request node scripts/ci-images.mjs` to inspect the
+matrix. Local smoke tests and non-PR builds run all groups sequentially in the
+browser image. Release checks use the platform digest that will be promoted.
+
+The Files and shared editor smoke tests use `T3_UI_AUDIT_SCREENSHOTS=failures`
+to skip routine PNGs in the disposable container. Run the individual scripts
+without that setting to capture each step locally.
 
 The ten Skills update-review scenarios stay serial: their native phone
-keyboard-scroll assertion has failed under concurrency on amd64. Vault,
-native integration and lifecycle checks also remain serial. All selected
+keyboard-scroll assertion has failed under concurrency on amd64. Vault runs its own isolated server. All selected
 scenarios run even after a failure, with timings and failure screenshots.
 Invalid worker counts and empty selections fail.
 

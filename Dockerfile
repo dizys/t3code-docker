@@ -17,7 +17,7 @@
 # See README.md for the runtime contract.
 
 ARG NODE_IMAGE=node:24-trixie-slim
-ARG T3_BUILD_NODE_IMAGE=node:26.13.1-trixie-slim
+ARG T3_BUILD_NODE_IMAGE=node:26.14.0-trixie-slim
 
 FROM ${T3_BUILD_NODE_IMAGE} AS t3-build-node
 
@@ -208,7 +208,7 @@ COPY docker/runtime/ /src/docker/runtime/
 COPY docker/harness/version.mjs /src/docker/harness/version.mjs
 COPY scripts/build-t3-runtime.mjs /src/scripts/build-t3-runtime.mjs
 # The one bundled version pin; scripts/bump-versions.sh refreshes it.
-ARG T3_VERSION=0.1.16
+ARG T3_VERSION=0.1.17
 ARG TARGETARCH
 ENV npm_config_store_dir=/var/cache/pnpm
 RUN --mount=type=cache,target=/var/cache/pnpm set -eux; \
@@ -224,7 +224,7 @@ RUN --mount=type=cache,target=/var/cache/pnpm set -eux; \
 FROM scratch AS t3-runtime-artifact
 COPY --from=t3-native-build /out/*.tar.gz /out/SHA256SUMS /
 
-FROM base AS core
+FROM base AS runtime
 
 # The non-browser union: everything the old full target installed via apt except
 # Chromium, fonts, and the baked toolchains. Browser-only packages live in the
@@ -337,6 +337,11 @@ EXPOSE 3773 3774 2222
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
     CMD ["/usr/local/bin/node", "/opt/t3-router/healthcheck.mjs"]
 
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
+CMD ["t3-serve"]
+
+# Keep the per-commit stamp out of the browser dependency layers.
+FROM runtime AS core
 # Stamped last so a version change reuses every layer above it. IMAGE_VERSION is
 # the release tag in CI and "dev" for a local build; the setup page shows both so
 # you can tell at a glance which image is actually running.
@@ -350,19 +355,16 @@ ENV T3_IMAGE_VERSION=${IMAGE_VERSION} \
 RUN printf 'version=%s\nvariant=%s\n' "$IMAGE_VERSION" "$IMAGE_VARIANT" > /etc/t3code-image
 LABEL org.opencontainers.image.version="${IMAGE_VERSION}"
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
-CMD ["t3-serve"]
-
 # ---------------------------------------------------------------------------
 # browser - core + Chromium, fonts, and both MCP servers. No baked harnesses,
 # no baked language runtimes.
 # ---------------------------------------------------------------------------
-FROM core AS browser
+FROM runtime AS browser
 
 # Browser automation over MCP. T3 Code's own preview tools are hosted by the
 # web/desktop client, so a phone-only setup has no eyes without this.
-ARG CHROME_DEVTOOLS_MCP_VERSION=1.16.0
-ARG PLAYWRIGHT_MCP_VERSION=0.0.87
+ARG CHROME_DEVTOOLS_MCP_VERSION=1.17.0
+ARG PLAYWRIGHT_MCP_VERSION=0.0.88
 
 RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \

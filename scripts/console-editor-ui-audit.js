@@ -103,7 +103,7 @@ assert(selected.length,'Select at least one editor audit layout.');
           await page.keyboard.press('Escape');checks++;
         }
       }
-      await page.screenshot({path:path.join(output,`${name}-${theme}-selection.png`),fullPage:!embedded});
+      await scope.screenshot(page, {path:path.join(output,`${name}-${theme}-selection.png`),fullPage:!embedded});
       await target.evaluate(()=>location.hash='files/projects/acme-web/apps/web');
       const config=target.locator('[data-path$="next.config.mjs"][data-files-row]');await config.waitFor();
       if(width<1024){await config.click();await target.getByRole('button',{name:'Edit',exact:true}).click();}else await config.dblclick();
@@ -125,7 +125,7 @@ assert(selected.length,'Select at least one editor audit layout.');
       assert.equal(await target.locator('[data-source-matches]').textContent(),'1 of 1');
       await target.locator('#cx-input-find').press('Escape');assert.equal(await target.locator('.tc-source-find').isVisible(),false);checks+=2;
       await target.waitForFunction(()=>{const input=document.querySelector('#cx-input'),cur=document.querySelector('[data-source-editor="cx-input"] [data-cur] i');return Number(cur?.textContent)===input.value.slice(0,input.selectionStart).split('\n').length;});
-      await page.screenshot({path:path.join(output,`${name}-${theme}-instructions.png`),fullPage:false});
+      await scope.screenshot(page, {path:path.join(output,`${name}-${theme}-instructions.png`),fullPage:false});
       await alignment(field,name+' '+theme+' Instructions');
       // Large documents and long lines remain scrollable without an enormous DOM.
       const huge=Array.from({length:4000},(_,i)=>i===3990?'const last = "'+ 'x'.repeat(12000)+'";':'# Line '+i).join('\n');
@@ -147,7 +147,7 @@ assert(selected.length,'Select at least one editor audit layout.');
       await target.locator('[data-inspect-edit]').click();await target.locator('#skill-content').fill(draft);
       await target.locator('[data-source-editor="skill-content"] .h').filter({hasText:'# Instructions'}).waitFor();
       await alignment(target.locator('#skill-content'),name+' '+theme+' Skills');
-      await page.screenshot({path:path.join(output,`${name}-${theme}-skill.png`),fullPage:false});
+      await scope.screenshot(page, {path:path.join(output,`${name}-${theme}-skill.png`),fullPage:false});
       assert.deepEqual(errors,[],name+' '+theme+' has no browser errors');checks++;
       console.log(name+' '+theme+': editor and selection passed');
     },{name:'Shared editor',output});

@@ -112,10 +112,12 @@ exec "$T3_INFRA_NODE" "$@"
   const existing = await api.call("projects.createNew", { name: "Existing project" });
   const identityBefore = await (await fetch(`http://127.0.0.1:${port}/.well-known/t3/environment`)).json();
 
-  const stem = archiveStem(version), archive = path.join(root, "patched.tar.gz");
-  await fs.symlink(path.dirname(binary), path.join(root, stem), "dir");
-  // This is a disposable local fixture, so favor fast compression over size.
-  await execute("tar", ["-h", "--use-compress-program=gzip -1", "-cf", archive, "-C", root, stem], { timeout: 60_000 });
+  const archive = process.argv[3] || path.join(root, "patched.tar.gz");
+  if (!process.argv[3]) {
+    const stem = archiveStem(version);
+    await fs.symlink(path.dirname(binary), path.join(root, stem), "dir");
+    await execute("tar", ["-h", "--use-compress-program=gzip -1", "-cf", archive, "-C", root, stem], { timeout: 60_000 });
+  }
   const bytes = await fs.readFile(archive), hash = createHash("sha256").update(bytes).digest("hex");
   const registry = nativeRegistry({ stable: version.includes("nightly") ? null : version, nightly: version.includes("nightly") ? version : null, layerDigest: `sha256:${hash}`, layerSize: bytes.length });
   const fetcher = (url, options) => url === distributionBlob(`sha256:${hash}`) ? Promise.resolve(new Response(bytes, { headers: { "content-length": String(bytes.length) } })) : registry.fetcher(url, options);

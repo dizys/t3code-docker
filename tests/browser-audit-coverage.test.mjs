@@ -3,7 +3,7 @@
 // boundary so omitted/duplicated viewports cannot hide behind green workers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -50,11 +50,14 @@ require(entry);
 test('all ten audit entrypoints retain every original theme, viewport and embed scenario', { timeout: 120_000 }, async t => {
   const output = await fs.mkdtemp(path.join(os.tmpdir(), 't3-audit-coverage-'));
   t.after(() => fs.rm(output, { recursive: true, force: true }));
+  const archive = execFileSync('scripts/console-audits.sh', ['archive'], { maxBuffer: 8 << 20 });
+  execFileSync('tar', ['-xf', '-', '-C', output], { input: archive });
+  await fs.symlink(path.resolve('docker'), path.join(output, 'docker'));
   const capture = (entry, extra = {}) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^T3_.*UI/.test(key)));
     for (const prefix of ['FILES','EDITOR','SKILLS','HOOKS','SKILL_UPDATE','AUTO_UPDATE','GATEWAYS','MCP']) env[`T3_${prefix}_UI_OUTPUT`] = output;
     const result = spawnSync(nodeBinary(), ['-e', loader], {
-      env: { ...env, ...extra, AUDIT_ENTRY: new URL('../scripts/' + entry, import.meta.url).pathname },
+      env: { ...env, ...extra, AUDIT_ENTRY: path.join(output, 'scripts', entry) },
       encoding: 'utf8', timeout: 30000,
     });
     assert.ifError(result.error);

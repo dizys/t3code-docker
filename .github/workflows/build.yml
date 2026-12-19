@@ -22,11 +22,11 @@ env:
   IMAGE: ${{ github.repository }}
 
 jobs:
-  lint:
+  scope:
     runs-on: ubuntu-latest
     outputs:
       full: ${{ steps.scope.outputs.full }}
-    # Two minutes of work. A test file that never exits would otherwise hold up every job for six hours.
+      images: ${{ steps.images.outputs.matrix }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,22 @@ jobs:
       - name: Classify the complete change range
         id: scope
         run: node scripts/ci-scope.mjs
+      - id: images
+        run: |
+          matrix=$(node scripts/ci-images.mjs)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Shell scripts parse and pass shellcheck
         run: |
           sudo apt-get update && sudo apt-get install -y shellcheck zip unzip
@@ -67,6 +83,15 @@ jobs:
         run: |
           docker compose config >/dev/null
           docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
+
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Services and Access browser regression
         env:
           CHROME_PATH: /usr/bin/google-chrome
@@ -85,11 +110,21 @@ jobs:
             /tmp/t3-access-ui-audit
           if-no-files-found: ignore
 
+  pr-native:
+    permissions:
+      contents: read
+      packages: write
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.full == 'true'
+    uses: ./.github/workflows/native-runtime.yml
+    with:
+      bundled: true
+
   native-runtime:
-    needs: lint
+    needs: [scope, lint, console]
     # Keep the workflow and lint check present on every PR. A skipped whole
     # workflow can leave required checks pending indefinitely.
-    if: needs.lint.outputs.full == 'true'
+    if: github.event_name != 'pull_request' && needs.scope.outputs.full == 'true'
     permissions:
       contents: read
       packages: write
@@ -131,35 +166,37 @@ jobs:
   # digest and `merge` stitches the tested digests into the release tags, so
   # nothing is rebuilt between test and publish.
   build:
-    name: ${{ matrix.target }} (${{ matrix.platform }})
+    name: ${{ matrix.name }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    needs: [lint, native-runtime]
+    needs: [scope, pr-native, native-runtime]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' &&
+      (needs.pr-native.result == 'success' || needs.native-runtime.result == 'success')
+    env:
+      BUNDLED: ${{ needs.pr-native.outputs.bundled || needs.native-runtime.outputs.bundled }}
+      NIGHTLY: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}
+      VARIANT: ${{ matrix.target }}
+      TEST_IMAGE: t3code:${{ matrix.target }}
     timeout-minutes: 180
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
-      matrix:
-        target: [core, browser]
-        platform: [amd64, arm64]
-        include:
-          - platform: amd64
-            runner: ubuntu-latest
-          - platform: arm64
-            runner: ubuntu-24.04-arm
+      matrix: ${{ fromJSON(needs.scope.outputs.images) }}
     steps:
-      - uses: actions/checkout@v4
-
+      - *checkout
       # Docker builds and agent lifecycle installs need the same runner disk.
       # These host SDKs are unused: all product tools run inside the image.
       - name: Free unused hosted-runner SDKs
-        if: runner.environment == 'github-hosted' && runner.os == 'Linux'
+        if: (matrix.suite == 'smoke' || matrix.suite == 'lifecycle') && runner.environment == 'github-hosted' && runner.os == 'Linux'
         run: |
           set -euo pipefail
           df -h /
           df -i /
-          sudo du -sh /usr/local/lib/android /usr/share/dotnet 2>/dev/null || true
+          if (( $(df --output=avail -k / | tail -1) >= 60 * 1024 * 1024 && $(df --output=iavail / | tail -1) >= 5000000 )); then
+            exit 0
+          fi
           sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet
           df -h /
           df -i /
@@ -172,26 +209,37 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: native-${{ needs.native-runtime.outputs.bundled }}-${{ matrix.platform }}
+          name: native-${{ env.BUNDLED }}-${{ matrix.platform }}
           path: native-bundled
       - uses: actions/download-artifact@v4
+        if: matrix.suite == 'smoke'
         with:
-          name: native-${{ needs.native-runtime.outputs.nightly }}-${{ matrix.platform }}
+          name: native-${{ env.NIGHTLY }}-${{ matrix.platform }}
           path: native-nightly
       - name: Prepare the tested native runtime context
         env:
-          NATIVE_VERSION: ${{ needs.native-runtime.outputs.bundled }}
+          NATIVE_VERSION: ${{ env.BUNDLED }}
           NATIVE_ARCH: ${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}
         run: |
           set -euo pipefail
-          cd native-bundled
-          sha256sum -c SHA256SUMS
-          cd ../native-nightly
-          sha256sum -c SHA256SUMS
-          cd ..
+          (cd native-bundled && sha256sum -c SHA256SUMS)
+          if [[ -d native-nightly ]]; then (cd native-nightly && sha256sum -c SHA256SUMS); fi
           mkdir -p native-context/out/runtime
           tar -xzf "native-bundled/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C native-context/out/runtime
 
+      - name: Run layout suites in the browser build without exporting the image
+        id: layouts
+        if: matrix.suite != 'smoke' && matrix.suite != 'lifecycle'
+        run: |
+          scripts/console-audits.sh archive > layouts.tar
+          cat >> Dockerfile <<'EOF'
+
+          FROM browser AS layouts
+          ADD layouts.tar /tmp/t3-console-audits/
+          ARG SUITE
+          RUN bash /tmp/t3-console-audits/scripts/console-audits.sh serve "$SUITE"
+          EOF
+          echo 'target=layouts' >> "$GITHUB_OUTPUT"
       - name: Log in to the registry
         if: github.ref_type == 'tag'
         uses: docker/login-action@v3
@@ -210,20 +258,22 @@ jobs:
         with:
           context: .
           build-contexts: t3-native-build=./native-context
-          target: ${{ matrix.target }}
+          target: ${{ steps.layouts.outputs.target || matrix.target }}
+          no-cache-filters: ${{ steps.layouts.outputs.target }}
           platforms: linux/${{ matrix.platform }}
           # Tag pushes go to the registry by digest so the checks below pull the
           # exact artifact that would be released; everything else stays local.
-          load: ${{ github.ref_type != 'tag' }}
-          outputs: ${{ github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || '' }}
+          load: ${{ github.ref_type != 'tag' && !steps.layouts.outputs.target }}
+          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || '' }}
           tags: ${{ github.ref_type != 'tag' && format('t3code:{0}', matrix.target) || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           # The setup page shows this, so a pull can be confirmed at a glance.
           build-args: |
+            SUITE=${{ matrix.suite }}
             IMAGE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('{0}@{1}', github.ref_name, github.sha) }}
             IMAGE_VARIANT=${{ matrix.target }}
           cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
-          cache-to: type=gha,mode=min,scope=${{ matrix.target }}-${{ matrix.platform }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
 
       # buildx pushes an index when it attaches provenance, so the digest above
       # refers to that index. Its platform member is the artifact the checks and
@@ -240,65 +290,34 @@ jobs:
             "${REGISTRY}/${{ steps.image.outputs.slug }}@${INDEX_DIGEST}")"
           digest="$(printf '%s' "$raw" | jq -r --arg arch "$ARCH" \
             '.manifests[] | select((.platform.os // "") == "linux" and (.platform.architecture // "") == $arch) | .digest' | head -1)"
-          [ -n "$digest" ] && [ "$digest" != "null" ] \
+          [[ -n "$digest" && "$digest" != null ]] \
             || { echo "no linux/$ARCH member in $INDEX_DIGEST" >&2; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@$digest" >> "$GITHUB_ENV"
 
-      - name: Smoke test
+      - name: Smoke and service checks in separate containers
+        if: matrix.suite == 'smoke'
         env:
-          T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ needs.native-runtime.outputs.nightly }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
-          T3_NATIVE_SMOKE_VERSION: ${{ needs.native-runtime.outputs.nightly }}
+          T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ env.NIGHTLY }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
+          T3_NATIVE_SMOKE_VERSION: ${{ env.NIGHTLY }}
+          T3_SPLIT_AUDITS: ${{ github.event_name == 'pull_request' }}
           GITHUB_TOKEN: ${{ github.token }}
-          VARIANT: ${{ matrix.target }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            scripts/smoke-test.sh --variant "$VARIANT" \
-              "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}"
-          else
-            scripts/smoke-test.sh --variant "$VARIANT" "t3code:${VARIANT}"
+          scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
+          smoke=$!
+          status=0
+          scripts/test-services-e2e.sh "$TEST_IMAGE" || status=1
+          if [[ $VARIANT == core ]]; then
+            scripts/test-services-tailscale-e2e.sh "$TEST_IMAGE" || status=1
           fi
+          wait "$smoke" || status=1
+          exit "$status"
 
-      - name: Managed services E2E (native architecture)
-        env:
-          VARIANT: ${{ matrix.target }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            scripts/test-services-e2e.sh "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}"
-          else
-            scripts/test-services-e2e.sh "t3code:${VARIANT}"
-          fi
-
-      - name: Tailscale full networking E2E (native architecture)
-        if: matrix.target == 'core'
-        env:
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            scripts/test-services-tailscale-e2e.sh "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}"
-          else
-            scripts/test-services-tailscale-e2e.sh "t3code:core"
-          fi
-
-      # The assembled product: install and launch all five managed harnesses
-      # through T3, survive recreation (including offline), and on `browser`
-      # drive real pages through the managed MCP registration. It installs
-      # mise's latest of each, so it runs on every build rather than first
-      # meeting a new upstream release on the day of a tag.
       - name: Harness lifecycle E2E (native amd64)
-        if: matrix.platform == 'amd64'
+        if: matrix.suite == 'lifecycle' || (github.event_name != 'pull_request' && matrix.platform == 'amd64')
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          VARIANT: ${{ matrix.target }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
-        run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            scripts/test-toolchain-e2e.sh --variant "$VARIANT" \
-              "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}"
-          else
-            scripts/test-toolchain-e2e.sh --variant "$VARIANT" "t3code:${VARIANT}"
-          fi
+        run: scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE"
 
       - name: Measure the tested artifact (native amd64, release only)
         if: github.ref_type == 'tag' && matrix.platform == 'amd64'
@@ -376,7 +395,7 @@ jobs:
   # manifest list is assembled from the digests the build jobs pushed, and
   # `verify-promoted-manifest.sh` asserts each release tag maps exactly those.
   merge:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     needs: build
     permissions:
@@ -482,7 +501,8 @@ jobs:
   # this job's token wouldn't start the mirror anyway. If the release was already
   # published, this job attaches the evidence and starts the mirror itself.
   release-evidence:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'dizys/t3code-docker'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'dizys/t3code-docker' && !cancelled() &&
+        needs.merge.result == 'success' && needs.versions.result == 'success'
     runs-on: ubuntu-latest
     needs: [lint, versions, native-runtime, build, merge]
     timeout-minutes: 15

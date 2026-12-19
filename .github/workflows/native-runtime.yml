@@ -91,7 +91,7 @@ jobs:
             T3_VERSION=${{ matrix.version }}
             T3_BUILD_NODE_IMAGE=${{ matrix.buildNodeImage }}
           cache-from: type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=native-${{ matrix.version }}-${{ matrix.arch }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=native-{0}-{1}', matrix.version, matrix.arch) || '' }}
       - name: Verify the native project API
         env:
           NATIVE_VERSION: ${{ matrix.version }}
@@ -103,8 +103,12 @@ jobs:
           mkdir runtime
           tar -xzf "t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C runtime
           cd ..
-          node scripts/t3-projects-smoke.mjs native-output/runtime/t3
-          node scripts/t3-integration-smoke.mjs native-output/runtime/t3
+          node scripts/t3-projects-smoke.mjs native-output/runtime/t3 &
+          projects=$!
+          status=0
+          node scripts/t3-integration-smoke.mjs native-output/runtime/t3 "native-output/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" || status=1
+          wait "$projects" || status=1
+          exit "$status"
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.version }}-${{ matrix.arch }}
@@ -112,6 +116,7 @@ jobs:
             native-output/*.tar.gz
             native-output/SHA256SUMS
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   publish:

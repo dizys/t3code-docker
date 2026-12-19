@@ -153,7 +153,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
     Object.assign(op, { state, phase: state, updatedAt: now(), finishedAt: now(), ...detail });
     store.transaction(() => { store.saveOperation(op); store.event(op.id, { phase: state, ...detail }); });
   };
-  const observe = async resource => {
+  const observe = async (resource, { starting = false } = {}) => {
     const state = await supervisor.observe(resource.id), run = store.meta("run:" + resource.id), exit = store.meta("exit:" + resource.id);
     let result = { state: "unknown", at: now(), process: state, run, exit, health: null, ...(resource.restart?.reason ? { reason: resource.restart.reason } : {}) };
     if (state.unavailable && resource.enabled) result.state = "unavailable";
@@ -161,7 +161,8 @@ export function createController({ store, supervisor, tools, secrets = async () 
     else if (!resource.enabled) result.state = "disabled";
     else if (resource.stoppedBoot === boot) result.state = "stopped";
     else if (state.up && run?.revision === resource.revision && run?.boot === boot && run?.payloadPid) {
-      const old = store.meta("observation:" + resource.id), interval = resource.config.health.intervalMs;
+      const old = store.meta("observation:" + resource.id);
+      const interval = starting && !old?.health?.ok ? 500 : resource.config.health.intervalMs;
       result.health = old?.run?.runId === run?.runId && now() - (old.health?.at || 0) < interval ? old.health : await health(resource.config.health, { ssh: resource.id === "openssh" && store.domain === "system" });
       const grace = now() - (run?.startedAt || now()) < resource.config.health.graceMs;
       result.state = result.health.ok ? resource.config.health.kind === "process" ? "running" : "ready" : grace ? "starting" : "unhealthy";
@@ -193,7 +194,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
     const deadline = now() + Math.max(4000, resource.config.health.graceMs + 2000);
     do {
       if (closed) throw new ServiceError("interrupted", "The controller is restarting; the operation will resume.");
-      const status = await observe(resource);
+      const status = await observe(resource, { starting: true });
       const networkReady = !status.networking || status.networking.mode !== 'kernel' || ['ready', 'needs-login', 'needs-approval'].includes(status.networking.state);
       if (["ready", "running"].includes(status.state) && networkReady && !['error', 'blocked'].includes(status.networking?.state) && now() - status.run.startedAt >= 300) return;
       if (status.exit?.revision === resource.revision && status.exit?.boot === boot && status.exit?.endedAt > (resource.activatedAt || 0)) {

@@ -213,3 +213,30 @@ test('the bridge stays the only owner of the profile MCP file on T3 0.1.14 and l
   early[files[0]] += '\nconst raw = ["config", "mcp_config.json"];';
   assert.throws(() => patchAgentResources(early), /no longer matches/);
 });
+
+test('Antigravity keeps the nightly skill directory fallback and filters the raw MCP link', () => {
+  const call = `  yield* linkAntigravityUserConfig({
+    profileDirectory: geminiHome,
+    userHome,
+    platform,
+    linkSkillDirectories: skillsSync !== "synced",
+  });`;
+  const auth = `import * as NodeFSP from "node:fs/promises";
+const antigravityUserConfigFiles = [
+  ["AGENTS.md"],
+  ["GEMINI.md"],
+  ["config", "mcp_config.json"],
+] as const;
+${call}`;
+  const patch = text => patchAgentResources({
+    [files[0]]: text,
+    [files[1]]: 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";\n.open({ ...input, options: { ...input.options, apiKey } })',
+  })[files[0]];
+  const result = patch(auth);
+  assert.ok(result.includes(call + '\n  yield* Effect.tryPromise({'));
+  assert.ok(result.includes('  ["GEMINI.md"],\n] as const;'));
+  assert.doesNotMatch(result, /mcp_config\.json/);
+  assert.throws(() => patch(auth.replace('!== "synced"', '=== "failed"')), /no longer matches/);
+  assert.throws(() => patch(auth + '\n' + call), /no longer matches/);
+  assert.throws(() => patch(auth + '\nconst extra = "mcp_config.json";'), /no longer matches/);
+});

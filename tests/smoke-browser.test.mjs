@@ -37,6 +37,9 @@ if (args[0] === 'cp') {
     const audit = inside(rest[0]), seen = new Set();
     const workers = path.basename(audit) === 'skills-update-ui-audit.js' ? 1 : 2;
     if (!environment.includes('T3_UI_AUDIT_WORKERS=' + workers)) throw new Error('Unexpected scenario worker count for ' + path.basename(audit));
+    if (path.dirname(audit).endsWith('/t3-files-audit') && !environment.includes('T3_UI_AUDIT_SCREENSHOTS=failures')) {
+      throw new Error('Files smoke tests should only capture failures');
+    }
     const inspect = file => {
       if (seen.has(file)) return;
       seen.add(file);

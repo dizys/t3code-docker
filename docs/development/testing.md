@@ -68,6 +68,10 @@ Each scenario owns its context, fixtures and cleanup; ZIP downloads have a
 separate HTTP fixture. Suites run sequentially, keeping total browser
 concurrency at two.
 
+The Files and shared editor smoke tests use `T3_UI_AUDIT_SCREENSHOTS=failures`
+to skip routine PNGs in the disposable container. Run the individual scripts
+without that setting to capture each step locally.
+
 The ten Skills update-review scenarios stay serial: their native phone
 keyboard-scroll assertion has failed under concurrency on amd64. Vault,
 native integration and lifecycle checks also remain serial. All selected

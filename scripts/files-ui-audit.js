@@ -53,7 +53,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    },{width:frameWidth,height:frameHeight,theme});
    if(!embedded)await page.goto(base,{waitUntil:'domcontentloaded'});await unlock(target,key);
    const visit=async hash=>{await target.evaluate(value=>{location.hash=value;},hash);await target.locator('#files-search').waitFor();try{await target.locator('#files-browser .tc-skel-row').first().waitFor({state:'detached',timeout:12000});}catch(error){console.error(hash,await target.locator('#files-browser').innerText(),requests.slice(-8));await page.screenshot({path:path.join(out,variant+'-'+theme+'-failure.png')});throw error;}};
-   const shot=async name=>{await page.screenshot({path:path.join(out,`${variant}-${theme}-${name}.png`),fullPage:!embedded&&await target.locator('.tc-layer').count()===0});};
+   const shot=async name=>{await scope.screenshot(page,{path:path.join(out,`${variant}-${theme}-${name}.png`),fullPage:!embedded&&await target.locator('.tc-layer').count()===0});};
    const fits=async()=>{
     assert.equal(await target.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'The page must fit the viewport');
     const bad=await target.locator('#files-browser .tc-bar').evaluateAll(bars=>bars.flatMap(bar=>[...bar.children].filter(span=>{const a=span.getBoundingClientRect(),b=bar.getBoundingClientRect();return a.height>0&&(a.top<b.top-1||a.bottom>b.bottom+1);}).map(span=>span.outerHTML)));

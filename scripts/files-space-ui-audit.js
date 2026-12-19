@@ -25,7 +25,12 @@ const variants=[['desktop',1440,900],['compact',1280,800],['tablet',834,1112],['
    if(result.body.etag&&result.body.etag===req.headers()['if-none-match'])return route.fulfill({status:304,headers:{etag:result.body.etag}});return route.fulfill({status:result.status||200,json:result.body});});
   const target=variant.startsWith('embedded')?await framed(page,base+'?embed=t3&theme='+theme):page;if(target===page)await page.goto(base);await unlock(target,key);await target.evaluate(()=>document.fonts.ready);
   const settle=()=>target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  const shot=async name=>{await settle();await page.screenshot({path:path.join(out,variant+'-'+theme+'-'+name+'.png')});};
+  const shot=async name=>{
+   await settle();
+   const options={path:path.join(out,variant+'-'+theme+'-'+name+'.png')};
+   if(name==='failure') await page.screenshot(options);
+   else await scope.screenshot(page,options);
+  };
   const fits=async()=>{const problems=await target.evaluate(()=>{const bad=[];for(const el of document.querySelectorAll('.tc-layer:not([hidden]) .tc-fdlg,.tc-layer:not([hidden]) .tc-files-conflicts')){const r=el.getBoundingClientRect();if(r.left<-.5||r.top<-.5||r.right>innerWidth+.5||r.bottom>innerHeight+.5)bad.push(el.className);}for(const el of document.querySelectorAll('.tc-files-clean-projects,.tc-files-delete .tc-risks,.tc-files-zip .tc-opts'))if(el.scrollHeight>el.clientHeight+2)bad.push('vertically clipped '+el.className);if(document.documentElement.scrollWidth>innerWidth+1)bad.push('page overflow');for(const el of document.querySelectorAll('.tc-files-clean-project-head,.tc-files-clean-item,.tc-files-delete .tc-risk,.tc-files-zip .tc-opt'))if(el.scrollWidth>el.clientWidth+2)bad.push('content overflow '+el.className);return bad;});assert.deepEqual(problems,[],variant+' '+theme+' geometry');checks++;};
   const visit=async hash=>{await target.evaluate(value=>{location.hash=value;},hash);await target.locator('#files-search').waitFor();await target.locator('#files-browser .tc-skel-row').first().waitFor({state:'detached'});};
   const item=value=>target.locator('[data-files-row][data-path='+JSON.stringify(value)+']');

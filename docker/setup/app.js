@@ -34,6 +34,30 @@
   const { html, raw, icon, cx, patch } = Kit;
   const $ = (id) => document.getElementById(id);
   const now = () => Date.now();
+  const displayNumber = value => T3I18n.number(value, { useGrouping: false });
+  // Counts previously rendered as digits without grouping, except in the registry and release picker.
+  const ungrouped = (count, message) => T3I18n.locale === 'en' && count >= 1000
+    ? message.replace(T3I18n.number(count), displayNumber(count)) : message;
+  const listOf = names => {
+    // Keep the original punctuation in English lists of three or more.
+    if (T3I18n.locale === 'en' && names.length > 2) return T3I18n.list([names.slice(0, -1).join(', '), names.at(-1)]);
+    return T3I18n.list(names);
+  };
+  // Let the list formatter place the separators while Kit escapes each code fragment.
+  const codeList = names => listOf(names.map((_, i) => '{' + i + '}')).split(/\{(\d+)\}/).map((part, i) =>
+    i % 2 ? html`<code>${names[Number(part)]}</code>` : part);
+  const joinParts = parts => parts.filter(Boolean).reduce((first, second) =>
+    first ? th('{first} · {second}', { first, second }) : second, null);
+  // Keep complete verb phrases so the operation can agree with its object.
+  const finishedText = (kind, name) => kind === 'install' ? t('Installed {name}', { name })
+    : kind === 'update' ? t('Updated {name}', { name }) : t('Uninstalled {name}', { name });
+  const failedText = (kind, name) => kind === 'install' ? t('Could not install {name}', { name })
+    : kind === 'update' ? t('Could not update {name}', { name }) : t('Could not uninstall {name}', { name });
+  const cancelledText = (kind, name) => kind === 'install' ? t('Cancelled: install {name}', { name })
+    : kind === 'update' ? t('Cancelled: update {name}', { name }) : t('Cancelled: uninstall {name}', { name });
+  const interruptedText = kind => kind === 'install' ? t('The setup service restarted during this install; the row shows where it ended up.')
+    : kind === 'update' ? t('The setup service restarted during this update; the row shows where it ended up.')
+    : t('The setup service restarted during this uninstall; the row shows where it ended up.');
   const access = T3AccessState.create();
   let accessNotice = null;
   const closeAccessNotice = () => { accessNotice?.close(); accessNotice = null; };
@@ -77,9 +101,9 @@
         xhr.upload.onprogress=event=>{arm();onProgress(event.loaded);};
         xhr.onprogress=arm;
         xhr.onload=()=>{cleanup();resolve({status:xhr.status,ok:xhr.status>=200&&xhr.status<300,json:async()=>JSON.parse(xhr.responseText)});};
-        xhr.onerror=()=>{cleanup();reject(new Error('The upload connection was interrupted.'));};
-        xhr.onabort=()=>{cleanup();reject(new DOMException('Upload paused or interrupted','AbortError'));};
-        if(signal?.aborted){reject(new DOMException('Aborted','AbortError'));return;}signal?.addEventListener('abort',abort,{once:true});arm();xhr.send(rawBody);
+        xhr.onerror=()=>{cleanup();reject(new Error(t('The upload connection was interrupted.')));};
+        xhr.onabort=()=>{cleanup();reject(new DOMException(t('Upload paused or interrupted'),'AbortError'));};
+        if(signal?.aborted){reject(new DOMException(t('Aborted'),'AbortError'));return;}signal?.addEventListener('abort',abort,{once:true});arm();xhr.send(rawBody);
       });else res = await fetch(BASE + path, {
         method: method || (body === undefined && rawBody === undefined ? 'GET' : 'POST'),
         headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
@@ -89,7 +113,7 @@
         credentials: 'same-origin',
       });
     } catch (error) {
-      return { ok: false, status: 0, data: {}, error: 'Could not reach the setup service (' + (error.message || error) + ')' };
+      return { ok: false, status: 0, data: {}, error: t('Could not reach the setup service ({error})', { error: error.message || error }) };
     }
     // The key changed (a recreated container generates a new one) or the
     // cookie expired. The page itself asks for the key again.
@@ -102,7 +126,7 @@
     if (res.status === 304) return { ok: true, status: 304, data: null, error: null };
     const data = await res.json().catch(() => ({}));
     const ok = res.ok && data.ok !== false;
-    return { ok, status: res.status, data, error: ok ? null : (data.error || 'HTTP ' + res.status) };
+    return { ok, status: res.status, data, error: ok ? null : (data.error || t('HTTP {status}', { status: res.status })) };
   };
 
   // ---------------------------------------------------------------- state --
@@ -148,7 +172,7 @@
   const harness = (id) => ((state.status && state.status.harnesses) || []).find((h) => h.id === id) || null;
   // A toolchain, or a source control CLI: both are run as toolchains.
   const toolchain = (id) => [...((state.status && state.status.toolchains) || []), ...((state.status && state.status.sourceControl) || [])]
-    .find((t) => t.id === id) || null;
+    .find((tool) => tool.id === id) || null;
   const addedTool = (id) => ((state.status && state.status.packages) || []).find((p) => p.id === id) || null;
   const nameOf = (target, id) => target === 'harness' ? (M.AGENTS[id] || {}).name || (harness(id) || {}).name || id
     : target === 'package' ? (addedTool(id) || {}).name || M.toolName(id)
@@ -198,7 +222,7 @@
     || pendingOps.size > 0
     || Object.values(s.operations || {}).some((op) => op.state === 'running' || op.state === 'queued')
     || (s.harnesses || []).some((h) => h.inProgress)
-    || (s.toolchains || []).some((t) => t.inProgress)
+    || (s.toolchains || []).some((tool) => tool.inProgress)
     || (s.packages || []).some((p) => p.inProgress)));
 
   // The address this page is open on can be offered as the public URL when it
@@ -326,7 +350,7 @@
         ui.providerNames = (res.data.configured || []).map((id) => names.get(id) || id);
       } else {
         state.providers = { ...(state.providers || {}), credentials: { ...(state.providers?.credentials || {}),
-          stale: true, refreshing: false, error: 'Saved sign-ins could not be checked. Try again.' } };
+          stale: true, refreshing: false, error: t('Saved sign-ins could not be checked. Try again.') } };
       }
       // Native account reads warm in the background. Follow their progress
       // without clearing drafts or starting another native process per poll.
@@ -365,7 +389,7 @@
         ui.piNames = ids.map((id) => names[id] || id).sort((a, b) => a.localeCompare(b));
         ui.piSaved = (credentials.saved || []).length;
       } else {
-        state.piProviders = { ...(state.piProviders || {}), credentials: { ...(state.piProviders?.credentials || {}), error: res.error || 'Pi’s saved sign-ins could not be read.' } };
+        state.piProviders = { ...(state.piProviders || {}), credentials: { ...(state.piProviders?.credentials || {}), error: res.error || t('{agent}’s saved sign-ins could not be read.', { agent: 'Pi' }) } };
       }
       return state.piProviders;
     })();
@@ -394,7 +418,7 @@
         const facts = target === 'harness' ? harness(id) : target === 'package' ? addedTool(id) : toolchain(id);
         if (now() - pending.at > 10000 && !(facts && facts.inProgress)) {
           pendingOps.delete(key);
-          notices.set(key, { tone: 'warn', text: 'The setup service restarted during this ' + pending.kind + '; the row shows where it ended up.' });
+          notices.set(key, { tone: 'warn', text: interruptedText(pending.kind) });
         }
         continue;
       }
@@ -403,18 +427,18 @@
       if (op.state === 'ok') {
         if (op.warning) notices.set(key, { tone: 'warn', text: op.warning });
         else notices.delete(key);
-        Kit.toast(op.message || M.DONE[op.kind] + ' ' + pending.name, op.changed === false ? { tone: 'info' } : {});
+        Kit.toast(op.message || finishedText(op.kind, pending.name), op.changed === false ? { tone: 'info' } : {});
       } else if (op.state === 'cancelled') {
         notices.delete(key);
-        Kit.toast('Cancelled: ' + pending.kind + ' ' + pending.name, { tone: 'info' });
+        Kit.toast(cancelledText(pending.kind, pending.name), { tone: 'info' });
       } else {
-        const text = op.error || 'Could not ' + op.kind + ' ' + pending.name;
+        const text = op.error || failedText(op.kind, pending.name);
         notices.set(key, { tone: 'danger', text });
         const route = target === 'harness' ? 'agents' : M.SOURCE_CONTROL[id] ? 'sourcecontrol' : 'toolchains';
-        Kit.toast(M.FAILED[op.kind] + ': ' + pending.name, {
+        Kit.toast(t('{operation}: {detail}', { operation: M.FAILED[op.kind], detail: pending.name }), {
           tone: 'danger',
           detail: text,
-          action: state.route === route ? null : { label: 'View', run: () => go(route) },
+          action: state.route === route ? null : { label: tc('button', 'View'), run: () => go(route) },
         });
       }
     }
@@ -436,11 +460,11 @@
       pendingOps.set(key, { kind, name, at: now() });
       if (target === 'harness') versionDrafts.delete(id);
     } else if (!res.ok) {
-      notices.set(key, { tone: 'danger', text: res.error || 'Could not ' + kind + ' ' + name });
+      notices.set(key, { tone: 'danger', text: res.error || failedText(kind, name) });
     } else {
       if (target === 'harness') versionDrafts.delete(id);
       notices.delete(key);
-      Kit.toast(res.data.message || M.DONE[kind] + ' ' + name, res.data.changed === false ? { tone: 'info' } : {});
+      Kit.toast(res.data.message || finishedText(kind, name), res.data.changed === false ? { tone: 'info' } : {});
     }
     render();
     await loadStatus();
@@ -449,7 +473,7 @@
 
   const cancelOperation = async (target, id) => {
     const res = await api('/' + LIFECYCLE_PATH[target] + '/cancel', { body: { id } });
-    if (!res.ok) Kit.toast('Could not cancel', { tone: 'danger', detail: res.error });
+    if (!res.ok) Kit.toast(t('Could not cancel'), { tone: 'danger', detail: res.error });
     await loadStatus();
   };
 
@@ -457,59 +481,62 @@
     const name = nameOf(target, id);
     const facts = target === 'harness' ? harness(id) : target === 'package' ? addedTool(id) : toolchain(id);
     const version = facts && (facts.installedVersion || facts.version);
+    const release = version ? name + ' ' + version : name;
     const ok = await Kit.confirm(target === 'package'
       ? {
-        title: 'Uninstall ' + name + '?',
-        body: 'Removes ' + name + (version ? ' ' + version : '') + ' from your global mise config and from the volume. A project that pins its own version in mise.toml still gets that one.',
+        title: t('Uninstall {name}?', { name }),
+        body: t('Removes {release} from your global {mise} config and from the volume. A project that pins its own version in {configFile} still gets that one.', { release, mise: 'mise', configFile: 'mise.toml' }),
         consequences: [
-          { icon: 'trash-2', text: 'Removed: every release this console installed' },
-          { icon: 'shield-check', text: 'Kept: project pins in mise.toml and .tool-versions' },
-          { icon: 'plus', text: 'Add it again any time from Add a tool' },
+          { icon: 'trash-2', text: t('Removed: every release this console installed') },
+          { icon: 'shield-check', text: t('Kept: project pins in {configFile} and {versionsFile}', { configFile: 'mise.toml', versionsFile: '.tool-versions' }) },
+          { icon: 'plus', text: t('Add it again any time from Add a tool') },
         ],
-        confirm: 'Uninstall',
+        confirm: tc('button', 'Uninstall'),
       }
       : facts && facts.managedBy === 't3'
       ? {
-        title: 'Uninstall ' + name + '?',
-        body: 'T3 Code removes the ' + name + ' runtime it downloaded' + (version ? ' (' + version + ')' : '') + ' and turns ' + name + ' off. Anything running in ' + name + ' has to stop first.',
+        title: t('Uninstall {name}?', { name }),
+        body: version
+          ? t('{product} removes the {name} runtime it downloaded ({version}) and turns {name} off. Anything running in {name} has to stop first.', { name, version, product: 'T3 Code' })
+          : t('{product} removes the {name} runtime it downloaded and turns {name} off. Anything running in {name} has to stop first.', { name, product: 'T3 Code' }),
         consequences: [
-          { icon: 'trash-2', text: 'Removed: the runtime, from T3 Code’s data on the volume' },
-          { icon: 'shield-check', text: 'Kept: T3 Code’s ' + name + ' profile and its Google sign-in' },
-          { icon: 'download', text: 'Install it again any time from here' },
+          { icon: 'trash-2', text: t('Removed: the runtime, from {product}’s data on the volume', { product: 'T3 Code' }) },
+          { icon: 'shield-check', text: t('Kept: {product}’s {name} profile and its {google} sign-in', { name, product: 'T3 Code', google: 'Google' }) },
+          { icon: 'download', text: t('Install it again any time from here') },
         ],
-        confirm: 'Uninstall',
+        confirm: tc('button', 'Uninstall'),
       }
       : M.SOURCE_CONTROL[id]
       ? {
-        title: 'Uninstall ' + name + '?',
-        body: 'Removes ' + name + (version ? ' ' + version : '') + ' from the volume. T3 Code stops offering ' + M.SOURCE_CONTROL[id].provider + ' pull requests until it is installed again.',
+        title: t('Uninstall {name}?', { name }),
+        body: t('Removes {release} from the volume. {product} stops offering {provider} pull requests until it is installed again.', { release, provider: M.SOURCE_CONTROL[id].provider, product: 'T3 Code' }),
         consequences: [
-          { icon: 'trash-2', text: 'Removed: every release this console installed' },
-          { icon: 'shield-check', text: 'Kept: its sign-in, so installing again signs you straight back in' },
-          { icon: 'lock', text: 'Stays uninstalled across restarts' },
+          { icon: 'trash-2', text: t('Removed: every release this console installed') },
+          { icon: 'shield-check', text: t('Kept: its sign-in, so installing again signs you straight back in') },
+          { icon: 'lock', text: t('Stays uninstalled across restarts') },
         ],
-        confirm: 'Uninstall',
+        confirm: tc('button', 'Uninstall'),
       }
       : target === 'harness'
       ? {
-        title: 'Uninstall ' + name + '?',
-        body: 'Removes ' + (version ? 'the ' + version + ' executable' : 'the executable') + ' and its T3 Code wiring. Your sign-in and user data stay on the volume, so installing again signs you straight back in.',
+        title: t('Uninstall {name}?', { name }),
+        body: version ? t('Removes the {version} executable and its {product} wiring. Your sign-in and user data stay on the volume, so installing again signs you straight back in.', { version, product: 'T3 Code' }) : t('Removes the executable and its {product} wiring. Your sign-in and user data stay on the volume, so installing again signs you straight back in.', { product: 'T3 Code' }),
         consequences: [
-          { icon: 'trash-2', text: 'Removed: the CLI and T3 Code’s provider path' },
-          { icon: 'shield-check', text: 'Kept: credentials, settings, history' },
-          { icon: 'lock', text: 'Stays uninstalled across restarts' },
+          { icon: 'trash-2', text: t('Removed: the CLI and {product}’s provider path', { product: 'T3 Code' }) },
+          { icon: 'shield-check', text: t('Kept: credentials, settings, history') },
+          { icon: 'lock', text: t('Stays uninstalled across restarts') },
         ],
-        confirm: 'Uninstall',
+        confirm: tc('button', 'Uninstall'),
       }
       : {
-        title: 'Uninstall ' + name + '?',
-        body: 'Removes ' + name + (version ? ' ' + version : '') + ' from the volume. A project that pins its own version in mise.toml still gets that one from mise.',
+        title: t('Uninstall {name}?', { name }),
+        body: t('Removes {release} from the volume. A project that pins its own version in {configFile} still gets that one from {mise}.', { release, configFile: 'mise.toml', mise: 'mise' }),
         consequences: [
-          { icon: 'trash-2', text: 'Removed: every release this console installed' },
-          { icon: 'shield-check', text: 'Kept: project pins in mise.toml and .tool-versions' },
-          { icon: 'lock', text: 'Stays uninstalled across restarts' },
+          { icon: 'trash-2', text: t('Removed: every release this console installed') },
+          { icon: 'shield-check', text: t('Kept: project pins in {configFile} and {versionsFile}', { configFile: 'mise.toml', versionsFile: '.tool-versions' }) },
+          { icon: 'lock', text: t('Stays uninstalled across restarts') },
         ],
-        confirm: 'Uninstall',
+        confirm: tc('button', 'Uninstall'),
       });
     if (ok) callLifecycle(target, 'uninstall', id);
   };
@@ -526,7 +553,7 @@
         : target === 'scm' ? M.managedSourceControlRows(state.status, ui, now())
           : [...M.toolchainRows(state.status, ui, now()), ...M.packageRows(state.status, ui, now())];
     const due = rows.filter((r) => r.updateAvailable && r.state !== 'running' && r.state !== 'queued');
-    if (!due.length) { Kit.toast('Everything is up to date', { tone: 'info' }); return; }
+    if (!due.length) { Kit.toast(t('Everything is up to date'), { tone: 'info' }); return; }
     for (const row of due) await callLifecycle(row.target, 'update', row.id);
   };
 
@@ -535,15 +562,15 @@
   // page that saves as it is pressed, and a schedule of their own: how often
   // to look for a release, and how long the server must be quiet before one
   // installs.
-  const AUTO_NAMES = { providers: 'Agents', toolchains: 'Toolchains and tools', skills: 'Skills', t3: 'T3 Code' };
+  const AUTO_NAMES = { providers: t('Agents'), toolchains: t('Toolchains and tools'), skills: t('Skills'), t3: 'T3 Code' };
   const confirmT3AutoUpdate = () => Kit.confirm({
-    title: 'Update T3 Code automatically?',
-    body: 'T3 Code is alpha software: a release can break it, or how it works with this setup console. Updates would install without asking, once nothing has used the server for a while.',
+    title: t('Update {product} automatically?', { product: 'T3 Code' }),
+    body: t('{product} is alpha software: a release can break it, or how it works with this setup console. Updates would install without asking, once nothing has used the server for a while.', { product: 'T3 Code' }),
     consequences: [
-      { icon: 'circle-stop', text: 'Only T3 Code restarts. Active agent turns and terminals stop, and open apps reconnect.' },
-      { icon: 'shield-check', text: 'It stays on your Stable or Nightly channel, and goes back to the last version if a new one fails to start.' },
+      { icon: 'circle-stop', text: t('Only {product} restarts. Active agent turns and terminals stop, and open apps reconnect.', { product: 'T3 Code' }) },
+      { icon: 'shield-check', text: t('It stays on your Stable or Nightly channel, and goes back to the last version if a new one fails to start.') },
     ],
-    confirm: 'Turn on automatic updates', tone: 'primary',
+    confirm: t('Turn on automatic updates'), tone: 'primary',
   });
 
   /** Save one category's change on top of the policy as it stands. */
@@ -555,7 +582,7 @@
     const res = await api('/auto-update/policy', { body: policy });
     autoSaving.delete(kind);
     if (!res.ok) {
-      Kit.toast('Couldn’t save automatic updates', { tone: 'danger', detail: res.error || 'Try again.' });
+      Kit.toast(t('Couldn’t save automatic updates'), { tone: 'danger', detail: res.error || t('Try again.') });
       render();
       return false;
     }
@@ -571,7 +598,7 @@
     const saved = await saveAutoPolicy(kind, { enabled: on });
     const toggle = document.querySelector('[data-key="auto-toggle-' + kind + '"]');
     if (toggle && toggle.isConnected) toggle.focus({ preventScroll: true });
-    if (saved) Kit.announce(AUTO_NAMES[kind] + ': automatic updates ' + (on ? 'on' : 'off'));
+    if (saved) Kit.announce(on ? t('{group}: automatic updates on', { group: AUTO_NAMES[kind] }) : t('{group}: automatic updates off', { group: AUTO_NAMES[kind] }));
   };
 
   const openSchedule = (kind, trigger) => {
@@ -582,16 +609,16 @@
       kind: 'center', returnTo: trigger, focus: '#auto-check',
       panel: { tag: 'form', class: 'tc-dialog tc-auto-schedule', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'auto-schedule-title', 'aria-describedby': 'auto-schedule-desc', novalidate: true },
       render: () => html`<div class="tc-dialog-body">
-          <h2 class="tc-dialog-title" id="auto-schedule-title">${AUTO_NAMES[kind]}: when to update</h2>
-          <p class="tc-dialog-desc" id="auto-schedule-desc">How often to look for a new release, and how long the server must be quiet before one installs.</p>
+          <h2 class="tc-dialog-title" id="auto-schedule-title">${t('{group}: when to update', { group: AUTO_NAMES[kind] })}</h2>
+          <p class="tc-dialog-desc" id="auto-schedule-desc">${t('How often to look for a new release, and how long the server must be quiet before one installs.')}</p>
           <div class="tc-storage-budgets">
-            <div class="tc-field"><label class="tc-label" for="auto-check">Check every</label><div class="tc-storage-input"><input class="tc-input" type="number" min="0.25" max="24" step="0.25" id="auto-check" value="${Math.round((policy.checkMinutes || 180) / 60 * 100) / 100}" inputmode="decimal"><span>hours</span></div></div>
-            <div class="tc-field"><label class="tc-label" for="auto-idle">Install after</label><div class="tc-storage-input"><input class="tc-input" type="number" min="5" max="480" step="5" id="auto-idle" value="${policy.idleMinutes || 30}" inputmode="numeric"><span>min quiet</span></div></div>
+            <div class="tc-field"><label class="tc-label" for="auto-check">${t('Check every')}</label><div class="tc-storage-input"><input class="tc-input" type="number" min="0.25" max="24" step="0.25" id="auto-check" value="${Math.round((policy.checkMinutes || 180) / 60 * 100) / 100}" inputmode="decimal"><span>${t('hours')}</span></div></div>
+            <div class="tc-field"><label class="tc-label" for="auto-idle">${t('Install after')}</label><div class="tc-storage-input"><input class="tc-input" type="number" min="5" max="480" step="5" id="auto-idle" value="${policy.idleMinutes || 30}" inputmode="numeric"><span>${t('min quiet')}</span></div></div>
           </div>
-          <p class="tc-hint">Quiet means no T3 Code client and no setup page has done anything. Agent turns already running inside T3 Code aren’t visible here, so pick a window that fits how you work.</p>
+          <p class="tc-hint">${t('Quiet means no {product} client and no setup page has done anything. Agent turns already running inside {product} aren’t visible here, so pick a window that fits how you work.', { product: 'T3 Code' })}</p>
           <p class="tc-hint tc-hint--err" id="auto-schedule-error" role="alert" hidden></p>
         </div>
-        <div class="tc-dialog-foot"><button class="tc-btn tc-btn--ghost" type="button" data-schedule-cancel>Cancel</button><button class="tc-btn tc-btn--primary" type="submit" data-schedule-save>Save</button></div>`,
+        <div class="tc-dialog-foot"><button class="tc-btn tc-btn--ghost" type="button" data-schedule-cancel>${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="submit" data-schedule-save>${tc('button', 'Save')}</button></div>`,
     });
     const panel = layer.panel;
     const message = (text) => { const el = panel.querySelector('#auto-schedule-error'); el.textContent = text; el.hidden = !text; };
@@ -611,9 +638,9 @@
     panel.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (saving) return;
-      const hours = read('#auto-check', 0.25, 24, 'Check between every 0.25 and every 24 hours.');
+      const hours = read('#auto-check', 0.25, 24, t('Check between every {min} and every {max} hours.', { min: displayNumber(0.25), max: displayNumber(24) }));
       if (hours === null) return;
-      const idle = read('#auto-idle', 5, 480, 'Wait between 5 and 480 minutes.');
+      const idle = read('#auto-idle', 5, 480, t('Wait between {min} and {max} minutes.', { min: displayNumber(5), max: displayNumber(480) }));
       if (idle === null) return;
       saving = true;
       message('');
@@ -621,9 +648,9 @@
       const ok = await saveAutoPolicy(kind, { checkMinutes: Math.round(hours * 60), idleMinutes: Math.round(idle) });
       saving = false;
       if (layer.closed) return;
-      if (!ok) { panel.querySelectorAll('button, input').forEach((el) => { el.disabled = false; }); message('Couldn’t save. Try again.'); return; }
+      if (!ok) { panel.querySelectorAll('button, input').forEach((el) => { el.disabled = false; }); message(t('Couldn’t save. Try again.')); return; }
       layer.close('saved');
-      Kit.toast(AUTO_NAMES[kind] + ' schedule saved', { tone: 'info' });
+      Kit.toast(t('{group} schedule saved', { group: AUTO_NAMES[kind] }), { tone: 'info' });
     });
   };
 
@@ -641,12 +668,12 @@
     if (!row.version) return '';
     // A newer release says where it goes; while work runs the row shows its progress instead.
     const next = row.versionTo || (row.updateAvailable && row.state !== 'running' && row.state !== 'queued' ? row.latest : null);
-    return html`<span class="tc-version"><span class="tc-version-current">${row.version}</span>${next ? html` <span class="tc-version-target"><span class="tc-version-arrow" aria-label="${row.versionTo ? 'to' : 'update available:'}">→</span> <span class="${row.versionTo ? 'tc-version-current' : 'tc-version-to'}">${next}</span></span>` : ''}</span>`;
+    return html`<span class="tc-version"><span class="tc-version-current">${row.version}</span>${next ? html` <span class="tc-version-target"><span class="tc-version-arrow" aria-label="${row.versionTo ? tc('version', 'to') : t('update available:')}">→</span> <span class="${row.versionTo ? 'tc-version-current' : 'tc-version-to'}">${next}</span></span>` : ''}</span>`;
   };
-  const progressBar = (p) => html`<div class="tc-progress"${p && p.pct !== null ? '' : raw(' data-indeterminate')} style="--value: ${p && p.pct !== null ? p.pct : 0}%" role="progressbar" aria-label="Progress"${p && p.pct !== null ? raw(' aria-valuenow="' + p.pct + '" aria-valuemin="0" aria-valuemax="100"') : ''}><span></span></div>`;
+  const progressBar = (p) => html`<div class="tc-progress"${p && p.pct !== null ? '' : raw(' data-indeterminate')} style="--value: ${p && p.pct !== null ? p.pct : 0}%" role="progressbar" aria-label="${t('Progress')}"${p && p.pct !== null ? raw(' aria-valuenow="' + p.pct + '" aria-valuemin="0" aria-valuemax="100"') : ''}><span></span></div>`;
   const phaseText = (p, kind) => {
     if (p && p.phase) return p.phase[0].toUpperCase() + p.phase.slice(1);
-    return (M.WORKING[kind] || 'Working') + '…';
+    return (M.WORKING[kind] || tc('status', 'Working')) + '…';
   };
   const opLine = (row) => html`<div class="tc-op tc-row-op"><span class="tc-op-line tc-muted">${phaseText(row.progress, row.kind)}</span><span class="tc-op-pct">${M.progressText(row.progress)}</span>${progressBar(row.progress)}</div>`;
 
@@ -660,14 +687,14 @@
   };
   // Only real controls occupy the action group; its last control uses the row inset.
   const menuButton = (row) => row.menu.length
-    ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for ${row.name}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-' + row.key))}" data-cmd="row.menu" data-target="${row.target}" data-id="${row.id}" data-key="menu-${row.key}">${icon('ellipsis')}</button>`
+    ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for {name}', { name: row.name })}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-' + row.key))}" data-cmd="row.menu" data-target="${row.target}" data-id="${row.id}" data-key="menu-${row.key}">${icon('ellipsis')}</button>`
     : '';
 
   /** An agent or toolchain row: tile, name and version, one status line, one verb, a menu. */
   const resourceRow = (row, opts = {}) => {
     const error = M.rowError(row);
     const noticeError = M.rowError(row, 'notice');
-    const detail = (source) => html` <button class="tc-row-details" type="button" data-cmd="row.error" data-target="${row.target}" data-id="${row.id}" data-source="${source}" data-key="error-${source}-${row.key}" aria-label="${source === 'notice' ? 'Notice' : 'Error'} details for ${row.name}">Details</button>`;
+    const detail = (source) => html` <button class="tc-row-details" type="button" data-cmd="row.error" data-target="${row.target}" data-id="${row.id}" data-source="${source}" data-key="error-${source}-${row.key}" aria-label="${source === 'notice' ? t('Notice details for {name}', { name: row.name }) : t('Error details for {name}', { name: row.name })}">${t('Details')}</button>`;
     return html`
     <div class="${cx('tc-row tc-row--compact', (row.state === 'running' || row.state === 'signing') && 'tc-row--expanded')}" data-key="row-${row.key}">
       ${tile(row)}
@@ -691,7 +718,7 @@
    * link to the guide that explains the rest, and the page's main action.
    * Pages carry no explanation tables of their own; the guide is one press away.
    */
-  const learnMore = (doc) => doc ? html`<a class="tc-page-learn" href="${T3Routes.docUrl(doc, state.status?.image?.version)}" target="_blank" rel="noopener">Learn more<span class="tc-sr"> (opens the guide in a new tab)</span></a>` : '';
+  const learnMore = (doc) => doc ? html`<a class="tc-page-learn" href="${T3Routes.docUrl(doc, state.status?.image?.version)}" target="_blank" rel="noopener">${t('Learn more')}<span class="tc-sr"> ${t('(opens the guide in a new tab)')}</span></a>` : '';
   const pageHead = (route, { title, sub, actions, doc } = {}) => {
     const page = T3Routes.page(route) || {};
     const line = sub === undefined ? page.summary : sub;
@@ -716,7 +743,7 @@
     const size = opts.size === undefined ? 'tc-btn--xs' : opts.size;
     return opts.iconOnly
       ? html`<button class="${cx('tc-btn tc-btn--icon', opts.ghost !== false && 'tc-btn--ghost', size)}" type="button" data-cmd="copy" data-text="${text}" aria-label="${label}">${icon('copy')}</button>`
-      : html`<button class="${cx('tc-btn', opts.ghost !== false && 'tc-btn--ghost', size)}" type="button" data-cmd="copy" data-text="${text}">${icon('copy')}<span data-label>${label || 'Copy'}</span></button>`;
+      : html`<button class="${cx('tc-btn', opts.ghost !== false && 'tc-btn--ghost', size)}" type="button" data-cmd="copy" data-text="${text}">${icon('copy')}<span data-label>${label || tc('button', 'Copy')}</span></button>`;
   };
   // `wrap` shows a long value whole, over several lines, rather than cut short.
   const copyField = (value, { code, actions, label, wrap } = {}) => html`
@@ -745,25 +772,25 @@
     const s = state.status;
     const out = [];
     if (state.statusError) {
-      out.push(notice('danger', 'circle-alert', 'Couldn’t reach the setup service',
-        html`From <code>${BASE + '/status'}</code>: ${state.statusError}.${BASE ? '' : html` If this page is served under a path prefix, set <code>T3_SETUP_BASE_PATH</code>.`}`,
-        html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="refresh">${icon('refresh-cw')}Retry</button>`));
+      out.push(notice('danger', 'circle-alert', t('Couldn’t reach the setup service'),
+        html`${th('From {code}: {error}.', { code: html`<code>${BASE + '/status'}</code>`, error: state.statusError })}${BASE ? '' : html` ${th('If this page is served under a path prefix, set {code}.', { code: html`<code>T3_SETUP_BASE_PATH</code>` })}`}`,
+        html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="refresh">${icon('refresh-cw')}${tc('button', 'Retry')}</button>`));
     }
     if (!s) return out;
     // What the first start is still installing, on every page but Overview,
     // whose checklist and activity already say it.
     const banner = M.setupBanner(s);
     if (banner && route !== 'overview') {
-      out.push(html`<div class="tc-notice tc-notice--progress" role="status" data-key="setup-progress"><span class="tc-spinner tc-info" aria-hidden="true"></span><div class="tc-notice-body"><span class="tc-notice-desc"><strong>First start</strong> · ${banner.text}</span></div>${progressBar({ pct: banner.pct })}<span class="tc-op-pct">${banner.done}/${banner.total}</span></div>`);
+      out.push(html`<div class="tc-notice tc-notice--progress" role="status" data-key="setup-progress"><span class="tc-spinner tc-info" aria-hidden="true"></span><div class="tc-notice-body"><span class="tc-notice-desc"><strong>${t('First start')}</strong> · ${banner.text}</span></div>${progressBar({ pct: banner.pct })}<span class="tc-op-pct">${displayNumber(banner.done)}/${displayNumber(banner.total)}</span></div>`);
     }
     // A part that could not be read says so, instead of rendering as "none".
     if ((s.degraded || []).length) {
-      out.push(notice('warn', 'triangle-alert', 'Some details couldn’t be read',
-        'Couldn’t read ' + M.listOf(s.degraded.map((d) => d.what)) + '. The console tries again on its own.'));
+      out.push(notice('warn', 'triangle-alert', t('Some details couldn’t be read'),
+        t('Couldn’t read {list}. The console tries again on its own.', { list: listOf(s.degraded.map((d) => d.what)) })));
     }
     if ((route === 'access' || route === 'overview') && Object.values(s.authLists || {}).some((entry) => entry.error)) {
-      out.push(notice('warn', 'triangle-alert', 'Couldn’t refresh the device list',
-        'Showing devices from the last check. The console keeps trying.'));
+      out.push(notice('warn', 'triangle-alert', t('Couldn’t refresh the device list'),
+        t('Showing devices from the last check. The console keeps trying.')));
     }
     const setup = s.setup;
     if (setup && ['overview', 'agents', 'toolchains', 'sourcecontrol', 'updates'].includes(route)) {
@@ -772,13 +799,13 @@
       // stops after three failures in a row, which is nearly always no network.
       const failed = M.setupFailures(s);
       if (setup.state !== 'running' && failed.length) {
-        const title = failed.length === 1 ? 'First start couldn’t install ' + (failed[0].name || failed[0].id)
-          : 'First start left ' + M.plural(failed.length, 'install') + ' unfinished';
+        const title = failed.length === 1 ? t('First start couldn’t install {name}', { name: failed[0].name || failed[0].id })
+          : ungrouped(failed.length, tn(failed.length, 'First start left {count} install unfinished', 'First start left {count} installs unfinished'));
         out.push(notice('warn', 'triangle-alert', title,
-          html`Try again from ${failed.length === 1 ? 'its row' : 'each row'}. <button class="tc-row-details" type="button" data-cmd="setup.errors" data-key="setup-errors-${route}" aria-label="Setup failure details">Details</button>`));
+          html`${failed.length === 1 ? t('Try again from its row.') : t('Try again from each row.')} <button class="tc-row-details" type="button" data-cmd="setup.errors" data-key="setup-errors-${route}" aria-label="${t('Setup failure details')}">${t('Details')}</button>`));
       } else if (setup.state === 'interrupted') {
         const done = items.filter((i) => i.state === 'done').length;
-        out.push(notice(null, 'history', 'First start stopped part way', done + ' of ' + items.length + ' installed. It carries on the next time the container starts.'));
+        out.push(notice(null, 'history', t('First start stopped part way'), t('{done} of {total} installed. It carries on the next time the container starts.', { done: displayNumber(done), total: displayNumber(items.length) })));
       }
     }
     return out;
@@ -798,7 +825,7 @@
       <section class="tc-group tc-group--brand" aria-labelledby="ready-title" data-key="readiness">
         <div class="tc-ready">
           <div class="tc-ready-head">
-            <div class="tc-ready-heading"><span class="tc-small tc-muted">Setup · ${r.done} of ${r.total} done</span><h2 class="tc-ready-title" id="ready-title">${r.title}</h2></div>
+            <div class="tc-ready-heading"><span class="tc-small tc-muted">${t('Setup · {done} of {total} done', { done: displayNumber(r.done), total: displayNumber(r.total) })}</span><h2 class="tc-ready-title" id="ready-title">${r.title}</h2></div>
             <span class="tc-spacer"></span>
             <div class="tc-ready-meter" aria-hidden="true">${r.steps.map((step) => html`<span${step.done ? raw(' data-done') : ''}></span>`)}</div>
           </div>
@@ -808,7 +835,7 @@
         <ol class="tc-checklist">
           ${r.steps.map((step, i) => html`
             <li class="${cx('tc-check', step.state === 'todo' && step.action && 'tc-desk-only')}" data-state="${step.state}" data-key="step-${step.id}">
-              <span class="tc-check-mark">${step.done ? icon('check') : String(i + 1)}</span>
+              <span class="tc-check-mark">${step.done ? icon('check') : displayNumber(i + 1)}</span>
               <span class="tc-check-title">${step.title}</span>
               ${step.done && step.aside ? html`<span class="tc-check-aside tc-mono tc-muted">${step.aside}</span>` : ''}
               ${step.alt ? html`<span class="tc-check-actions">${stepAction(Object.assign({ variant: 'ghost' }, step.alt))}${stepAction(step.action)}</span>` : stepAction(step.action)}
@@ -823,7 +850,7 @@
     <section class="tc-group tc-group--brand" aria-labelledby="ready-title" data-key="ready">
       <div class="tc-ready-line">
         <span class="tc-check-mark" aria-hidden="true">${icon('check')}</span>
-        <div class="tc-row-main"><h2 class="tc-ready-line-title" id="ready-title">Ready</h2><span class="tc-status">${M.readySummary(s, ui, state.ports)}</span></div>
+        <div class="tc-row-main"><h2 class="tc-ready-line-title" id="ready-title">${tc('status', 'Ready')}</h2><span class="tc-status">${M.readySummary(s, ui, state.ports)}</span></div>
       </div>
     </section>`;
 
@@ -855,7 +882,7 @@
       lines.push(html`<div class="tc-op" data-key="op-done-${f.key}"><span class="tc-op-line">${icon(f.ok ? 'circle-check' : 'circle-alert', f.ok ? 'tc-ok' : 'tc-danger')}<span class="tc-truncate">${f.text}</span></span><span class="tc-op-pct" title="${M.absTime(f.at)}">${M.relTime(f.at, n)}</span></div>`);
     }
     if (!lines.length) return '';
-    return section('act-title', 'Activity', html`<div class="tc-group"><div class="tc-card-body tc-op-list">${lines}</div></div>`);
+    return section('act-title', t('Activity'), html`<div class="tc-group"><div class="tc-card-body tc-op-list">${lines}</div></div>`);
   };
 
   /**
@@ -865,27 +892,27 @@
   const updateRow = (row) => html`
     <div class="tc-row tc-row--compact" data-key="ov-up-${row.key}">
       ${row.runtime ? html`<span class="tc-row-lead tc-mark tc-runtime-mark" aria-hidden="true"></span>` : tile(row)}
-      <div class="tc-row-main"><span class="tc-row-name">${row.name}</span><span class="tc-version">${row.version}${row.latest ? html` <span class="tc-version-arrow" aria-label="to">→</span> ${row.latest}` : ''}</span></div>
+      <div class="tc-row-main"><span class="tc-row-name">${row.name}</span><span class="tc-version">${row.version}${row.latest ? html` <span class="tc-version-arrow" aria-label="${tc('version', 'to')}">→</span> ${row.latest}` : ''}</span></div>
       <div class="tc-row-actions">${row.state === 'running'
-        ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>Updating</span>`
-        : row.runtime ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="t3.update" data-key="ov-up-t3">Update…</button>`
-          : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${row.target}.update" data-target="${row.target}" data-id="${row.id}" data-key="ov-act-${row.key}">Update</button>`}</div>
+        ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Updating')}</span>`
+        : row.runtime ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="t3.update" data-key="ov-up-t3">${t('Update…')}</button>`
+          : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${row.target}.update" data-target="${row.target}" data-id="${row.id}" data-key="ov-act-${row.key}">${tc('button', 'Update')}</button>`}</div>
     </div>`;
 
   const overviewUpdates = (s, n) => {
     const view = M.updatesView(s, ui, n);
     const rt = view.runtime;
     const rows = [
-      ...(rt && (rt.available || rt.busy) ? [{ runtime: true, key: 't3', name: rt.integrationUpdate ? 'T3 Code integration' : 'T3 Code', version: rt.version, latest: rt.versionTo, state: rt.busy ? 'running' : 'update' }] : []),
+      ...(rt && (rt.available || rt.busy) ? [{ runtime: true, key: 't3', name: rt.integrationUpdate ? t('{product} integration', { product: 'T3 Code' }) : 'T3 Code', version: rt.version, latest: rt.versionTo, state: rt.busy ? 'running' : 'update' }] : []),
       ...view.available,
     ];
     const shown = rows.slice(0, 4);
-    const checked = s.updates && s.updates.checkedAt ? 'Checked ' + M.relTime(s.updates.checkedAt, n) + '.' : 'Checked every hour.';
-    return section('ov-updates', 'Updates', html`<div class="tc-group">
+    const checked = s.updates && s.updates.checkedAt ? t('Checked {time}.', { time: M.relTime(s.updates.checkedAt, n) }) : t('Checked every hour.');
+    return section('ov-updates', t('Updates'), html`<div class="tc-group">
       ${shown.length ? html`<div class="tc-list">${shown.map(updateRow)}</div>`
-        : html`<div class="tc-empty tc-empty--compact" role="status">${icon('circle-check', 'tc-ok')}<span class="tc-empty-desc">Everything is up to date. ${checked}</span></div>`}
-      ${rows.length > shown.length ? html`<a class="tc-group-more" href="#updates">${M.plural(rows.length - shown.length, 'more update')}${icon('arrow-right')}</a>` : ''}
-    </div>`, { actions: view.due.length > 1 ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="updates.all">Update all · ${view.due.length}</button>` : linkButton('#updates', 'All updates') });
+        : html`<div class="tc-empty tc-empty--compact" role="status">${icon('circle-check', 'tc-ok')}<span class="tc-empty-desc">${t('Everything is up to date. {checked}', { checked })}</span></div>`}
+      ${rows.length > shown.length ? html`<a class="tc-group-more" href="#updates">${ungrouped(rows.length - shown.length, tn(rows.length - shown.length, '{count} more update', '{count} more updates'))}${icon('arrow-right')}</a>` : ''}
+    </div>`, { actions: view.due.length > 1 ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="updates.all">${t('Update all · {count}', { count: displayNumber(view.due.length) })}</button>` : linkButton('#updates', t('All updates')) });
   };
 
   const RECENT_ICONS = {
@@ -899,10 +926,10 @@
   };
   const recentSection = (s, n) => {
     const events = (s.events || []).slice(0, 6);
-    return section('recent-title', 'Recent', html`<div class="tc-group">${events.length
+    return section('recent-title', t('Recent'), html`<div class="tc-group">${events.length
       ? html`<ol class="tc-log">${events.map((e) => html`
         <li data-key="ev-${e.at}-${e.kind}">${icon(RECENT_ICONS[e.kind] || 'activity')}<span class="tc-truncate">${e.text}${e.detail ? html` <span class="${cx(!/\s/.test(e.detail) && 'tc-mono')}">${e.detail}</span>` : ''}</span><time datetime="${new Date(e.at).toISOString()}" title="${M.absTime(e.at)}">${M.relTime(e.at, n)}</time></li>`)}</ol>`
-      : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">Nothing yet since the setup service started.</span></div>`}</div>`);
+      : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('Nothing yet since the setup service started.')}</span></div>`}</div>`);
   };
 
   /** A paired device: what it is, when it was last here, and (on Access) its menu. */
@@ -914,12 +941,12 @@
   const deviceRow = (d, { manage, fresh } = {}) => html`
     <div class="tc-row tc-row--compact tc-device-row tc-access-row" data-key="dev-${d.id}" aria-busy="${String(Boolean(access.pending('session', d.id)))}">
       <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(d.icon)}</span>
-      <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name" title="${d.name}">${d.name}</span>${d.connected ? html`<span class="tc-dot tc-dot--ok tc-dot--live" role="img" aria-label="Connected now"></span>` : ''}${fresh ? html`<span class="tc-badge tc-badge--ok">New</span>` : ''}</div>${accessFeedback('session', d.id) || html`<span class="tc-status" title="${d.seenTitle}">${[d.status, d.ends].filter(Boolean).join(' · ')}</span>`}</div>
-      ${manage ? html`<div class="tc-row-actions"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for ${d.name}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-dev-' + d.id))}" data-cmd="device.menu" data-id="${d.id}" data-key="menu-dev-${d.id}"${access.pending('session', d.id) ? raw(' disabled') : ''}>${icon('ellipsis')}</button></div>` : ''}
+      <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name" title="${d.name}">${d.name}</span>${d.connected ? html`<span class="tc-dot tc-dot--ok tc-dot--live" role="img" aria-label="${t('Connected now')}"></span>` : ''}${fresh ? html`<span class="tc-badge tc-badge--ok">${tc('status', 'New')}</span>` : ''}</div>${accessFeedback('session', d.id) || html`<span class="tc-status" title="${d.seenTitle}">${d.status && d.ends ? t('{status} · {expiry}', { status: d.status, expiry: d.ends }) : d.status || d.ends}</span>`}</div>
+      ${manage ? html`<div class="tc-row-actions"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for {name}', { name: d.name })}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-dev-' + d.id))}" data-cmd="device.menu" data-id="${d.id}" data-key="menu-dev-${d.id}"${access.pending('session', d.id) ? raw(' disabled') : ''}>${icon('ellipsis')}</button></div>` : ''}
     </div>`;
 
   /** The page a "Needs you" item lives on, and that page's link when they all share one. */
-  const NEEDS_PAGES = { agents: 'All agents', toolchains: 'All toolchains', sourcecontrol: 'Source control', ports: 'All ports', server: 'Server', storage: 'Storage', updates: 'Updates', vault: 'Vault', gateways: 'Gateways' };
+  const NEEDS_PAGES = { agents: t('All agents'), toolchains: t('All toolchains'), sourcecontrol: t('Source control'), ports: t('All ports'), server: t('Server'), storage: t('Storage'), updates: t('Updates'), vault: t('Vault'), gateways: t('Gateways') };
   const needsPage = (x) => x.target === 'credential' ? 'vault' : x.target === 'gateway' ? 'gateways' : x.target === 'port' ? 'ports' : x.target === 'harness' ? 'agents'
     : x.target === 'server' ? (x.action && x.action.route) || 'server'
       : x.target === 'toolchain' && M.SOURCE_CONTROL[x.id] ? 'sourcecontrol' : 'toolchains';
@@ -938,14 +965,14 @@
     const host = M.hostOf(s.publicUrl);
     const keep = (text) => text.replace(/ /g, '\u00a0');
     const sub = html`${host ? html`<span class="tc-nowrap">${host}</span> · ` : ''}${server.ok
-      ? ['T3 Code is running', Number.isFinite(server.uptimeSeconds) ? keep('up ' + M.duration(server.uptimeSeconds)) : null].filter(Boolean).join(', ') + '.'
-      : 'T3 Code isn’t answering yet.'}`;
-    const actions = EMBED ? '' : html`<a class="tc-btn tc-btn--sm" href="${t3Url()}" target="_blank" rel="noopener">${icon('external-link')}Open T3 Code</a>`;
+      ? Number.isFinite(server.uptimeSeconds) ? t('{product} is running, {uptime}.', { uptime: keep(t('up {duration}', { duration: M.duration(server.uptimeSeconds) })), product: 'T3 Code' }) : t('{product} is running.', { product: 'T3 Code' })
+      : t('{product} isn’t answering yet.', { product: 'T3 Code' })}`;
+    const actions = EMBED ? '' : html`<a class="tc-btn tc-btn--sm" href="${t3Url()}" target="_blank" rel="noopener">${icon('external-link')}${t('Open {product}', { product: 'T3 Code' })}</a>`;
     return html`
       ${pageHead('overview', { sub, actions })}
       ${pageNotices('overview')}
       ${r.ready ? readyLine(s) : readinessGroup(r)}
-      ${needs.length ? section('needs-title', 'Needs you', html`<div class="tc-group"><div class="tc-list">${needs.map(attentionRow)}</div></div>`,
+      ${needs.length ? section('needs-title', t('Needs you'), html`<div class="tc-group"><div class="tc-list">${needs.map(attentionRow)}</div></div>`,
         pages.size === 1 && NEEDS_PAGES[page] ? { actions: linkButton('#' + page, NEEDS_PAGES[page]) } : undefined) : ''}
       ${activitySection(M.activity(s, ui, n), n)}
       ${r.ready ? html`<div class="tc-overview-split">${overviewUpdates(s, n)}${recentSection(s, n)}</div>` : ''}`;
@@ -965,7 +992,7 @@
     minted: null,       // {id, pairUrl, credential, expiresAt, qr, label, baseline, seen, outcome, pairedName, pairedId}
     freshSession: null, // the session that just paired, for its "New" badge
   };
-  const TTLS = [['1h', '1 hour'], ['7d', '7 days'], ['30d', '30 days']];
+  const TTLS = [['1h', tn(1, '{count} hour', '{count} hours')], ['7d', tn(7, '{count} day', '{count} days')], ['30d', tn(30, '{count} day', '{count} days')]];
 
   const trackPairing = (s) => {
     const m = pair.minted;
@@ -980,7 +1007,7 @@
       m.outcome = 'paired';
       m.pairedName = M.deviceName(fresh);
       pair.freshSession = fresh.sessionId;
-      accessToast('Paired with ' + m.pairedName, { detail: 'It is already signed in.' });
+      accessToast(t('Paired with {name}', { name: m.pairedName }), { detail: t('It is already signed in.') });
       return;
     }
     const listed = (s.pairings || []).some((l) => l.id === m.id);
@@ -998,19 +1025,19 @@
     if (pair.minting) return;
     closeAccessNotice();
     if (s && !s.publicUrl) {
-      pair.error = 'Set the public URL first: a pairing link points at it, and without it a device has nowhere to go.';
+      pair.error = t('Set the public URL first: a pairing link points at it, and without it a device has nowhere to go.');
       render();
       return;
     }
     const label = pair.showForm ? pair.label.trim() : (pair.minted && pair.minted.label) || '';
     pair.minting = true;
     pair.error = null;
-    Kit.announce('Creating pairing link.');
+    Kit.announce(t('Creating pairing link.'));
     render();
     const res = await api('/pair', { body: { ttl: pair.ttl, label } });
     pair.minting = false;
     if (!res.ok) {
-      pair.error = res.error || 'Could not create a link';
+      pair.error = res.error || t('Could not create a link');
       pair.showForm = true;
       render();
       return;
@@ -1033,7 +1060,7 @@
     pair.freshSession = null;
     pair.label = '';
     render();
-    Kit.announce('Pairing link created. Waiting for the device.');
+    Kit.announce(t('Pairing link created. Waiting for the device.'));
     loadStatus();
   };
 
@@ -1041,27 +1068,27 @@
     const failed = m.outcome === 'expired' || m.outcome === 'revoked';
     const paired = m.outcome === 'paired';
     const stepState = [ 'done', failed ? 'failed' : paired ? 'done' : 'active', paired ? 'done' : '' ];
-    const labels = [['Link created', 'Created'], [failed ? (m.outcome === 'expired' ? 'Link expired' : 'Link revoked') : 'Waiting for the device', failed ? (m.outcome === 'expired' ? 'Expired' : 'Revoked') : 'Waiting'], ['Paired', 'Paired']];
+    const labels = [[t('Link created'), tc('status', 'Created')], [failed ? (m.outcome === 'expired' ? t('Link expired') : t('Link revoked')) : t('Waiting for the device'), failed ? (m.outcome === 'expired' ? tc('status', 'Expired') : tc('status', 'Revoked')) : tc('status', 'Waiting')], [tc('status', 'Paired'), tc('status', 'Paired')]];
     const parts = [];
     labels.forEach(([long, short], i) => {
       if (i) parts.push(html`<span class="tc-step-line"${stepState[i - 1] === 'done' && stepState[i] !== '' ? raw(' data-done') : ''} aria-hidden="true"></span>`);
-      const mark = stepState[i] === 'done' ? icon('check') : stepState[i] === 'failed' ? icon('x') : String(i + 1);
+      const mark = stepState[i] === 'done' ? icon('check') : stepState[i] === 'failed' ? icon('x') : displayNumber(i + 1);
       parts.push(html`<li class="tc-step"${stepState[i] ? raw(' data-state="' + stepState[i] + '"') : ''}${stepState[i] === 'active' ? raw(' aria-current="step"') : ''}><span class="tc-step-mark">${mark}</span><span class="tc-step-text-long">${long}</span><span class="tc-step-text-short">${short}</span></li>`);
     });
-    return html`<ol class="tc-steps" aria-label="Pairing progress">${parts}</ol>`;
+    return html`<ol class="tc-steps" aria-label="${t('Pairing progress')}">${parts}</ol>`;
   };
 
   const pairForm = (s) => {
     const noUrl = s && !s.publicUrl;
     return html`
       <div class="tc-group tc-group--brand" data-key="pair-form" aria-busy="${String(pair.minting)}"><div class="tc-card-body tc-pair-form">
-        <div class="tc-pair-form-intro"><span class="tc-row-name">A single-use link for one device</span><span class="tc-small tc-muted">Scan it with the T3 Code app, open it in a browser, or paste the pair code into the desktop app.</span></div>
+        <div class="tc-pair-form-intro"><span class="tc-row-name">${t('A single-use link for one device')}</span><span class="tc-small tc-muted">${t('Scan it with the {product} app, open it in a browser, or paste the pair code into the desktop app.', { product: 'T3 Code' })}</span></div>
         <div class="tc-pair-form-fields">
-          <div class="tc-field"><label class="tc-label" for="pair-label">Label <span class="tc-label-opt">optional</span></label><input id="pair-label" class="tc-input" value="${pair.label}" placeholder="e.g. iPhone" maxlength="64" autocomplete="off" spellcheck="false"${pair.minting ? raw(' disabled') : ''}></div>
-          <div class="tc-field"><span class="tc-label" id="ttl-label">Expires in</span><div class="tc-seg" role="group" aria-labelledby="ttl-label">${TTLS.map(([value, label]) => html`<button type="button" aria-pressed="${String(pair.ttl === value)}" data-cmd="pair.ttl" data-value="${value}"${pair.minting ? raw(' disabled') : ''}>${label}</button>`)}</div></div>
+          <div class="tc-field"><label class="tc-label" for="pair-label">${t('Label')} <span class="tc-label-opt">${t('optional')}</span></label><input id="pair-label" class="tc-input" value="${pair.label}" placeholder="${t('e.g. {device}', { device: 'iPhone' })}" maxlength="64" autocomplete="off" spellcheck="false"${pair.minting ? raw(' disabled') : ''}></div>
+          <div class="tc-field"><span class="tc-label" id="ttl-label">${t('Expires in')}</span><div class="tc-seg" role="group" aria-labelledby="ttl-label">${TTLS.map(([value, label]) => html`<button type="button" aria-pressed="${String(pair.ttl === value)}" data-cmd="pair.ttl" data-value="${value}"${pair.minting ? raw(' disabled') : ''}>${label}</button>`)}</div></div>
         </div>
-        <button class="${cx('tc-btn', !noUrl && 'tc-btn--primary')}" type="button" data-cmd="pair.start" data-key="pair-create" aria-keyshortcuts="P" title="Create pairing link · P"${pair.minting || noUrl ? raw(' disabled') : ''}>${pair.minting ? html`<span class="tc-spinner" aria-hidden="true"></span>Creating link…` : html`${icon('link')}Create pairing link`}</button>
-        ${noUrl ? html`<p class="tc-hint tc-pair-form-note">${icon('info', 'tc-icon--sm')}A pairing link points at the public URL, so set it above first.</p>` : ''}
+        <button class="${cx('tc-btn', !noUrl && 'tc-btn--primary')}" type="button" data-cmd="pair.start" data-key="pair-create" aria-keyshortcuts="P" title="${t('Create pairing link · {key}', { key: 'P' })}"${pair.minting || noUrl ? raw(' disabled') : ''}>${pair.minting ? html`<span class="tc-spinner" aria-hidden="true"></span>${t('Creating link…')}` : html`${icon('link')}${t('Create pairing link')}`}</button>
+        ${noUrl ? html`<p class="tc-hint tc-pair-form-note">${icon('info', 'tc-icon--sm')}${t('A pairing link points at the public URL, so set it above first.')}</p>` : ''}
         ${pair.error && !noUrl ? html`<p class="tc-hint tc-hint--err tc-pair-form-note" role="alert">${pair.error}</p>` : ''}
       </div></div>`;
   };
@@ -1072,18 +1099,18 @@
         <div class="tc-group tc-group--brand" data-key="pair-done"><div class="tc-card-body tc-pair-done">
           ${pairSteps(m)}
           ${emptyIcon('smartphone', 'tc-icon--lg')}
-          <div class="tc-pair-done-text"><h3 class="tc-pair-done-title">Paired with ${m.pairedName}</h3><p class="tc-page-lede">It is already signed in.${EMBED ? '' : ' You can close this page.'}</p></div>
+          <div class="tc-pair-done-text"><h3 class="tc-pair-done-title">${t('Paired with {name}', { name: m.pairedName })}</h3><p class="tc-page-lede">${EMBED ? t('It is already signed in.') : t('It is already signed in. You can close this page.')}</p></div>
           <div class="tc-pair-done-actions">${EMBED
-            ? html`<button class="tc-btn tc-btn--primary" type="button" data-cmd="embed.close">Done</button>`
-            : html`<a class="tc-btn tc-btn--primary" href="${t3Url()}" target="_blank" rel="noopener">${icon('external-link')}Open T3 Code</a>`}<button class="tc-btn tc-btn--ghost" type="button" data-cmd="pair.new">Pair another device</button></div>
+            ? html`<button class="tc-btn tc-btn--primary" type="button" data-cmd="embed.close">${tc('button', 'Done')}</button>`
+            : html`<a class="tc-btn tc-btn--primary" href="${t3Url()}" target="_blank" rel="noopener">${icon('external-link')}${t('Open {product}', { product: 'T3 Code' })}</a>`}<button class="tc-btn tc-btn--ghost" type="button" data-cmd="pair.new">${t('Pair another device')}</button></div>
         </div></div>`;
     }
     if (m.outcome) {
       return html`
         <div class="tc-group tc-group--brand" data-key="pair-ended"><div class="tc-card-body tc-stack tc-pair-body">
           ${pairSteps(m)}
-          <p class="tc-page-lede">${m.outcome === 'expired' ? 'This link expired before a device used it.' : 'This link was revoked before a device used it.'} Create another one to pair.</p>
-          <div><button class="tc-btn tc-btn--primary" type="button" data-cmd="pair.again">${icon('link')}Create another link</button></div>
+          <p class="tc-page-lede">${m.outcome === 'expired' ? t('This link expired before a device used it. Create another one to pair.') : t('This link was revoked before a device used it. Create another one to pair.')}</p>
+          <div><button class="tc-btn tc-btn--primary" type="button" data-cmd="pair.again">${icon('link')}${t('Create another link')}</button></div>
         </div></div>`;
     }
     const code = m.credential;
@@ -1093,15 +1120,15 @@
           ${pairSteps(m)}
           <div class="tc-pair">
             <div class="tc-pair-fields">
-              <div class="tc-field tc-desk-only"><span class="tc-label">Pairing link</span>${copyField(m.pairUrl, { actions: html`${copyButton(m.pairUrl)}<a class="tc-btn tc-btn--ghost tc-btn--xs tc-btn--icon" href="${m.pairUrl}" target="_blank" rel="noopener" aria-label="Open pairing link">${icon('external-link')}</a>` })}</div>
-              ${code ? html`<div class="tc-field"><span class="tc-label">Pair code</span>${copyField(code, { code: code.length <= 14 })}<p class="tc-hint tc-desk-only">For desktop clients that ask for a server URL and a code separately. The server URL is ${s.publicUrl}.</p></div>` : ''}
-              <div class="tc-pair-phone-actions tc-phone-only">${copyButton(m.pairUrl, 'Copy link', { ghost: false, size: '' })}<a class="tc-btn" href="${m.pairUrl}" target="_blank" rel="noopener">${icon('external-link')}Open here</a></div>
-              <div class="tc-notice tc-desk-only">${icon('shield-check')}<div class="tc-notice-body"><span class="tc-notice-desc">The token lives in the link fragment. Treat the link like a password.</span></div></div>
+              <div class="tc-field tc-desk-only"><span class="tc-label">${t('Pairing link')}</span>${copyField(m.pairUrl, { actions: html`${copyButton(m.pairUrl)}<a class="tc-btn tc-btn--ghost tc-btn--xs tc-btn--icon" href="${m.pairUrl}" target="_blank" rel="noopener" aria-label="${t('Open pairing link')}">${icon('external-link')}</a>` })}</div>
+              ${code ? html`<div class="tc-field"><span class="tc-label">${t('Pair code')}</span>${copyField(code, { code: code.length <= 14 })}<p class="tc-hint tc-desk-only">${t('For desktop clients that ask for a server URL and a code separately. The server URL is {url}.', { url: s.publicUrl })}</p></div>` : ''}
+              <div class="tc-pair-phone-actions tc-phone-only">${copyButton(m.pairUrl, t('Copy link'), { ghost: false, size: '' })}<a class="tc-btn" href="${m.pairUrl}" target="_blank" rel="noopener">${icon('external-link')}${t('Open here')}</a></div>
+              <div class="tc-notice tc-desk-only">${icon('shield-check')}<div class="tc-notice-body"><span class="tc-notice-desc">${t('The token lives in the link fragment. Treat the link like a password.')}</span></div></div>
             </div>
-            ${m.qr ? html`<div class="tc-pair-qr"><div class="tc-qr" role="img" aria-label="QR code for the pairing link" data-keep>${qrSvg(m.qr)}</div><div class="tc-qr-caption">Scan with the T3 Code app</div></div>` : ''}
+            ${m.qr ? html`<div class="tc-pair-qr"><div class="tc-qr" role="img" aria-label="${t('QR code for the pairing link')}" data-keep>${qrSvg(m.qr)}</div><div class="tc-qr-caption">${t('Scan with the {product} app', { product: 'T3 Code' })}</div></div>` : ''}
           </div>
         </div>
-        <div class="tc-card-foot" aria-live="polite"><span class="tc-spinner tc-info" aria-hidden="true"></span><span>${access.pending('pairing', m.id) ? 'Revoking link…' : html`Listening for the device…<span class="tc-desk-only"> this page updates on its own.</span>`}</span><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="link.revoke" data-id="${m.id}"${access.pending('pairing', m.id) ? raw(' disabled') : ''}>${access.pending('pairing', m.id) ? 'Revoking…' : 'Revoke link'}</button></div>
+        <div class="tc-card-foot" aria-live="polite"><span class="tc-spinner tc-info" aria-hidden="true"></span><span>${access.pending('pairing', m.id) ? t('Revoking link…') : html`${t('Listening for the device…')}<span class="tc-desk-only"> ${t('this page updates on its own.')}</span>`}</span><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="link.revoke" data-id="${m.id}"${access.pending('pairing', m.id) ? raw(' disabled') : ''}>${access.pending('pairing', m.id) ? t('Revoking…') : t('Revoke link')}</button></div>
       </div>`;
   };
 
@@ -1111,17 +1138,17 @@
     const source = M.publicUrlSource(s);
     const here = M.hereOffer(s, ui);
     const action = !url ? (here && !here.local
-      ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="url.use">${icon('check')}Use ${M.hostOf(here.url)}</button>`
-      : html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="url.edit">${icon('globe')}Set address</button>`)
-      : s.publicUrlSource === 'env' ? '' : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="url.edit">Change</button>`;
+      ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="url.use">${icon('check')}${t('Use {host}', { host: M.hostOf(here.url) })}</button>`
+      : html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="url.edit">${icon('globe')}${t('Set address')}</button>`)
+      : s.publicUrlSource === 'env' ? '' : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="url.edit">${tc('button', 'Change')}</button>`;
     return html`<div class="tc-group"><div class="tc-list">
       <div class="tc-row tc-row--compact" data-key="public-url">
         <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('link')}</span>
-        <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">Public URL</span></div>
-          ${url ? html`<span class="tc-status tc-url-line"><span class="tc-mono tc-truncate">${url}</span>${copyButton(url, 'Copy public URL', { iconOnly: true })}${source && source !== 'set here' ? html`<span class="tc-url-source">${source === 'T3_PUBLIC_URL' ? 'from T3_PUBLIC_URL' : source}</span>` : ''}</span>`
-            : html`<span class="tc-status">${dot('warn')}<span class="tc-status-text">Not set. Pairing links point at it, so they need one${here && !here.local ? html`: this page is open at ${M.hostOf(here.url)}, and T3 Code answers there too` : ''}.</span></span>`}
+        <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${t('Public URL')}</span></div>
+          ${url ? html`<span class="tc-status tc-url-line"><span class="tc-mono tc-truncate">${url}</span>${copyButton(url, t('Copy public URL'), { iconOnly: true })}${source && s.publicUrlSource !== 'saved' ? html`<span class="tc-url-source">${s.publicUrlSource === 'env' ? t('from {variable}', { variable: 'T3_PUBLIC_URL' }) : source}</span>` : ''}</span>`
+            : html`<span class="tc-status">${dot('warn')}<span class="tc-status-text">${here && !here.local ? t('Not set. Pairing links point at it, so they need one: this page is open at {host}, and {product} answers there too.', { host: M.hostOf(here.url), product: 'T3 Code' }) : t('Not set. Pairing links point at it, so they need one.')}</span></span>`}
         </div>
-        <div class="tc-row-actions tc-row-actions--wrap">${action}${!url && here && !here.local ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for the public URL" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-url'))}" data-cmd="url.menu" data-key="menu-url">${icon('ellipsis')}</button>` : ''}</div>
+        <div class="tc-row-actions tc-row-actions--wrap">${action}${!url && here && !here.local ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for the public URL')}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-url'))}" data-cmd="url.menu" data-key="menu-url">${icon('ellipsis')}</button>` : ''}</div>
       </div>
       ${connectRow(s)}
       ${connectPreferenceRows(s)}
@@ -1133,7 +1160,7 @@
     // Keep the tab containers distinct from refresh notices so their controls
     // survive when a notice is inserted or removed.
     const heading = html`${pageHead('access')}${pageNotices('access')}${servicesUI.accessTabs()}`;
-    if (tab === 'connections') return html`${heading}<div class="tc-tabpanel" id="access-tabpanel" data-key="access-tabpanel" role="tabpanel" aria-label="Connections">${section('reach-title', 'How devices reach T3 Code', reachGroup(s))}${servicesUI.connectionsContent()}</div>`;
+    if (tab === 'connections') return html`${heading}<div class="tc-tabpanel" id="access-tabpanel" data-key="access-tabpanel" role="tabpanel" aria-label="${t('Connections')}">${section('reach-title', t('How devices reach {product}', { product: 'T3 Code' }), reachGroup(s))}${servicesUI.connectionsContent()}</div>`;
     if (tab === 'ssh') return html`${heading}<div class="tc-tabpanel" id="access-tabpanel" data-key="access-tabpanel" role="tabpanel" aria-label="SSH">${servicesUI.sshContent()}</div>`;
     const devices = M.deviceRows(s.sessions, n);
     const m = pair.minted;
@@ -1141,29 +1168,29 @@
     const links = M.linkRows(s.pairings, waiting, n);
     const ceremony = m && !pair.showForm;
     const sub = ceremony && !m.outcome
-      ? (m.label ? '“' + m.label + '” · ' : '') + 'single use · expires ' + M.relTime(m.expiresAt, n)
+      ? m.label ? t('“{label}” · single use · expires {time}', { label: m.label, time: M.relTime(m.expiresAt, n) }) : t('single use · expires {time}', { time: M.relTime(m.expiresAt, n) })
       : null;
     // With no address yet, how devices reach the server is the first thing to do.
     return html`
-      ${heading}<div class="tc-tabpanel" id="access-tabpanel" data-key="access-tabpanel" role="tabpanel" aria-label="Devices">
-      ${s.publicUrl ? '' : html`<div class="tc-notice tc-notice--warn"><div class="tc-notice-body"><span class="tc-notice-desc">Set a public address before pairing another device.</span></div><a class="tc-btn tc-btn--sm" href="#access/connections">Open Connections</a></div>`}
-      ${section('pair-title', 'Pair a device', ceremony ? pairCeremony(m, s, n) : pairForm(s),
-        { actions: ceremony ? html`${sub ? muted(sub) : ''}<button class="tc-btn tc-btn--sm" type="button" data-cmd="pair.new" aria-keyshortcuts="P" title="New link · P"${pair.minting ? raw(' disabled') : ''}>${pair.minting ? html`<span class="tc-spinner" aria-hidden="true"></span>Creating link…` : html`${icon('plus')}New link`}</button>` : null })}
-      ${section('paired-title', 'Paired devices', devices.length
+      ${heading}<div class="tc-tabpanel" id="access-tabpanel" data-key="access-tabpanel" role="tabpanel" aria-label="${t('Devices')}">
+      ${s.publicUrl ? '' : html`<div class="tc-notice tc-notice--warn"><div class="tc-notice-body"><span class="tc-notice-desc">${t('Set a public address before pairing another device.')}</span></div><a class="tc-btn tc-btn--sm" href="#access/connections">${t('Open Connections')}</a></div>`}
+      ${section('pair-title', t('Pair a device'), ceremony ? pairCeremony(m, s, n) : pairForm(s),
+        { actions: ceremony ? html`${sub ? muted(sub) : ''}<button class="tc-btn tc-btn--sm" type="button" data-cmd="pair.new" aria-keyshortcuts="P" title="${t('New link · {key}', { key: 'P' })}"${pair.minting ? raw(' disabled') : ''}>${pair.minting ? html`<span class="tc-spinner" aria-hidden="true"></span>${t('Creating link…')}` : html`${icon('plus')}${t('New link')}`}</button>` : null })}
+      ${section('paired-title', t('Paired devices'), devices.length
         ? html`<div class="tc-group"><div class="tc-list">${devices.map((d) => deviceRow(d, { manage: true, fresh: d.id === pair.freshSession }))}</div></div>`
         : s.authLists?.session.available === false ? html`<div class="tc-group"><div class="tc-empty tc-empty--compact" role="status">
-            <span class="tc-spinner tc-info" aria-hidden="true"></span><span class="tc-empty-desc">Reading paired devices…</span>
+            <span class="tc-spinner tc-info" aria-hidden="true"></span><span class="tc-empty-desc">${t('Reading paired devices…')}</span>
           </div></div>`
         : html`<div class="tc-group"><div class="tc-empty">
             ${emptyIcon('smartphone')}
-            <span class="tc-empty-title">No devices paired yet</span>
-            <span class="tc-empty-desc">Create a link above, then scan it with the phone you want to drive this server from.</span>
+            <span class="tc-empty-title">${t('No devices paired yet')}</span>
+            <span class="tc-empty-desc">${t('Create a link above, then scan it with the phone you want to drive this server from.')}</span>
           </div></div>`)}
-      ${links.length ? section('links-title', 'Unused links', html`<div class="tc-group"><div class="tc-list">${links.map((l) => html`
+      ${links.length ? section('links-title', t('Unused links'), html`<div class="tc-group"><div class="tc-list">${links.map((l) => html`
         <div class="tc-row tc-row--compact tc-access-row" data-key="link-${l.id}" aria-busy="${String(Boolean(access.pending('pairing', l.id)))}">
           <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('link')}</span>
-          <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${l.name}</span>${l.waiting ? html`<span class="tc-badge tc-badge--info">Waiting</span>` : ''}</div>${accessFeedback('pairing', l.id) || html`<span class="tc-status" title="${l.expiresTitle}">${l.status}</span>`}</div>
-          <div class="tc-row-actions"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for link ${l.name}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-link-' + l.id))}" data-cmd="link.menu" data-id="${l.id}" data-key="menu-link-${l.id}"${access.pending('pairing', l.id) ? raw(' disabled') : ''}>${icon('ellipsis')}</button></div>
+          <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${l.name}</span>${l.waiting ? html`<span class="tc-badge tc-badge--info">${tc('status', 'Waiting')}</span>` : ''}</div>${accessFeedback('pairing', l.id) || html`<span class="tc-status" title="${l.expiresTitle}">${l.status}</span>`}</div>
+          <div class="tc-row-actions"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for link {name}', { name: l.name })}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-link-' + l.id))}" data-cmd="link.menu" data-id="${l.id}" data-key="menu-link-${l.id}"${access.pending('pairing', l.id) ? raw(' disabled') : ''}>${icon('ellipsis')}</button></div>
         </div>`)}</div></div>`) : ''}
       </div>`;
   };
@@ -1175,7 +1202,7 @@
     return html`<div class="tc-row tc-row--compact" data-key="connect">
       <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('globe')}</span>
       <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">T3 Connect</span>${badge(view.badge)}</div><span class="tc-status tc-status--prose">${view.text}</span></div>
-      <div class="tc-row-actions tc-row-actions--wrap">${view.action ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${view.action.cmd}">${view.action.icon ? icon(view.action.icon) : ''}${view.action.label}</button>` : ''}${menu.length ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for T3 Connect" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-connect'))}" data-cmd="connect.menu" data-key="menu-connect">${icon('ellipsis')}</button>` : ''}</div>
+      <div class="tc-row-actions tc-row-actions--wrap">${view.action ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${view.action.cmd}">${view.action.icon ? icon(view.action.icon) : ''}${view.action.label}</button>` : ''}${menu.length ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for {connect}', { connect: 'T3 Connect' })}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-connect'))}" data-cmd="connect.menu" data-key="menu-connect">${icon('ellipsis')}</button>` : ''}</div>
     </div>`;
   };
 
@@ -1183,23 +1210,23 @@
   let connectPreferenceError = null;
   const connectPreferenceRows = (s) => {
     const prefs = s.connect?.preferences;
-    const reason = !s.connect ? 'Connection settings are unavailable. Try again after T3 Code is ready.'
-      : s.connect.revoked ? 'This server was removed from your T3 account. Set up T3 Connect again above.'
-      : !s.connect.linked ? 'Set up T3 Connect above to link this server to your T3 account.'
-        : !prefs ? 'Could not read connection settings. Check that T3 Code is running and up to date.' : null;
+    const reason = !s.connect ? t('Connection settings are unavailable. Try again after {product} is ready.', { product: 'T3 Code' })
+      : s.connect.revoked ? t('This server was removed from your {brand} account. Set up {connect} again above.', { brand: 'T3', connect: 'T3 Connect' })
+      : !s.connect.linked ? t('Set up {connect} above to link this server to your {brand} account.', { connect: 'T3 Connect', brand: 'T3' })
+        : !prefs ? t('Could not read connection settings. Check that {product} is running and up to date.', { product: 'T3 Code' }) : null;
     return html`${[
-      ['publishAgentActivity', 'Publish agent activity', 'smartphone', 'Send agent activity to mobile notifications and Live Activities. Sign in to the same T3 account in the mobile app and allow notifications.'],
-      ['holdWebhooksWhileOffline', 'Hold webhooks while offline', 'clock', 'T3 Connect stores webhook requests for up to 24 hours while this server is offline, then delivers them. Turning this off still delivers requests already held.'],
+      ['publishAgentActivity', t('Publish agent activity'), 'smartphone', t('Send agent activity to mobile notifications and Live Activities. Sign in to the same {brand} account in the mobile app and allow notifications.', { brand: 'T3' })],
+      ['holdWebhooksWhileOffline', t('Hold webhooks while offline'), 'clock', t('{connect} stores webhook requests for up to {hours} hours while this server is offline, then delivers them. Turning this off still delivers requests already held.', { connect: 'T3 Connect', hours: displayNumber(24) })],
     ].map(([key, label, glyph, help]) => {
       const saving = connectSaving === key;
       const error = connectPreferenceError?.key === key ? connectPreferenceError.message : null;
       const unavailable = reason || (key === 'holdWebhooksWhileOffline'
-        ? prefs.holdWebhooksWhileOffline === null ? 'Update T3 Code to manage offline webhook holding.'
-          : !prefs.managedTunnelActive ? 'Requires an active T3 Connect tunnel.' : null : null);
+        ? prefs.holdWebhooksWhileOffline === null ? t('Update {product} to manage offline webhook holding.', { product: 'T3 Code' })
+          : !prefs.managedTunnelActive ? t('Requires an active {connect} tunnel.', { connect: 'T3 Connect' }) : null : null);
       return html`<div class="tc-row tc-row--compact" data-key="connect-${key}"${saving ? raw(' aria-busy="true"') : ''}>
         <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(glyph)}</span>
         <div class="tc-row-main">
-          <div class="tc-row-title"><span class="tc-row-name" id="connect-${key}-name">${label}</span>${saving ? html`<span class="tc-status tc-access-pending" role="status"><span class="tc-spinner" aria-hidden="true"></span>Saving…</span>` : ''}</div>
+          <div class="tc-row-title"><span class="tc-row-name" id="connect-${key}-name">${label}</span>${saving ? html`<span class="tc-status tc-access-pending" role="status"><span class="tc-spinner" aria-hidden="true"></span>${t('Saving…')}</span>` : ''}</div>
           <span class="tc-status tc-status--prose" id="connect-${key}-desc">${unavailable || help}</span>
           ${error ? html`<span class="tc-status tc-status--prose tc-danger" role="alert" id="connect-${key}-error">${error}</span>` : ''}
         </div>
@@ -1218,10 +1245,10 @@
     const res = await api('/connect/preferences', { body: { [key]: enabled } });
     await loadStatus();
     connectSaving = null;
-    if (!res.ok) connectPreferenceError = { key, message: res.error || 'Could not save the setting. Try again.' };
+    if (!res.ok) connectPreferenceError = { key, message: res.error || t('Could not save the setting. Try again.') };
     else {
       if (state.status?.connect) state.status.connect.preferences = res.data.preferences;
-      Kit.announce((key === 'publishAgentActivity' ? 'Agent activity publishing' : 'Offline webhook holding') + (enabled ? ' on' : ' off'));
+      Kit.announce(key === 'publishAgentActivity' ? (enabled ? t('Agent activity publishing on') : t('Agent activity publishing off')) : (enabled ? t('Offline webhook holding on') : t('Offline webhook holding off')));
     }
     render();
     document.querySelector('[data-key="connect-toggle-' + key + '"]')?.focus({ preventScroll: true });
@@ -1232,10 +1259,10 @@
     if (!ui.updateAwaiting || s.updates?.refreshing) return;
     ui.updateAwaiting = false;
     const failures = Object.keys(s.updates?.errors || {});
-    Kit.toast(failures.length ? 'Some update checks failed' : 'Update check complete', {
+    Kit.toast(failures.length ? t('Some update checks failed') : t('Update check complete'), {
       tone: failures.length ? 'warn' : 'info',
-      detail: failures.length ? M.plural(failures.length, 'source') + ' could not be verified. Last known releases are kept.' : 'Available releases are shown beside each tool.',
-      ...(failures.length ? { action: { label: 'Review', run: () => openUpdateChecks(null, null) } } : {}),
+      detail: failures.length ? ungrouped(failures.length, tn(failures.length, '{count} source could not be verified. Last known releases are kept.', '{count} sources could not be verified. Last known releases are kept.')) : t('Available releases are shown beside each tool.'),
+      ...(failures.length ? { action: { label: tc('button', 'Review'), run: () => openUpdateChecks(null, null) } } : {}),
     });
   };
 
@@ -1246,7 +1273,7 @@
     const res = await api('/updates/check', { body: {} });
     if (!res.ok) {
       ui.updatePosting = false;
-      Kit.toast('Couldn’t start the update check', { tone: 'danger', detail: res.error });
+      Kit.toast(t('Couldn’t start the update check'), { tone: 'danger', detail: res.error });
       render();
       return;
     }
@@ -1254,7 +1281,7 @@
     if (statusLoading) await statusLoading;
     ui.updatePosting = false;
     ui.updateAwaiting = true;
-    Kit.announce('Checking for updates');
+    Kit.announce(t('Checking for updates'));
     render();
     await loadStatus();
   };
@@ -1270,13 +1297,13 @@
       kind: 'center', returnTo: trigger, focus: '[data-check-close]',
       panel: { class: 'tc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'update-check-title', 'aria-describedby': 'update-check-desc' },
       render: () => html`<div class="tc-dialog-body">
-        <h2 class="tc-dialog-title" id="update-check-title">Update checks</h2>
-        <p class="tc-dialog-desc" id="update-check-desc">${sources.length ? 'These sources could not be verified. Last known releases are still shown. Check again to refresh them.' : 'No failed checks remain. You can check again for fresh releases.'}</p>
-        ${sources.length ? html`<ul class="tc-check-failures">${sources.map((source) => html`<li><strong>${source.name}</strong><details><summary>Technical details</summary><pre class="tc-error-detail">${source.detail}</pre></details></li>`)}</ul>` : ''}
+        <h2 class="tc-dialog-title" id="update-check-title">${t('Update checks')}</h2>
+        <p class="tc-dialog-desc" id="update-check-desc">${sources.length ? t('These sources could not be verified. Last known releases are still shown. Check again to refresh them.') : t('No failed checks remain. You can check again for fresh releases.')}</p>
+        ${sources.length ? html`<ul class="tc-check-failures">${sources.map((source) => html`<li><strong>${source.name}</strong><details><summary>${t('Technical details')}</summary><pre class="tc-error-detail">${source.detail}</pre></details></li>`)}</ul>` : ''}
       </div><div class="tc-dialog-foot">
-        ${sources.length ? copyButton(report, 'Copy details') : ''}
-        <button class="tc-btn tc-btn--ghost" type="button" data-check-close>Close</button>
-        <button class="tc-btn tc-btn--primary" type="button" data-check-retry>Check again</button>
+        ${sources.length ? copyButton(report, t('Copy details')) : ''}
+        <button class="tc-btn tc-btn--ghost" type="button" data-check-close>${tc('button', 'Close')}</button>
+        <button class="tc-btn tc-btn--primary" type="button" data-check-retry>${t('Check again')}</button>
       </div>`,
     });
     layer.panel.addEventListener('click', (e) => {
@@ -1289,7 +1316,7 @@
     const layer = Kit.open({
       kind: 'center', returnTo: trigger, focus: '[data-error-close]',
       panel: { class: 'tc-dialog tc-error-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'row-error-title', 'aria-describedby': 'row-error-desc' },
-      render: () => html`<div class="tc-dialog-body"><h2 class="tc-dialog-title" id="row-error-title">${title}</h2><p class="tc-dialog-desc" id="row-error-desc">${description}</p><pre class="tc-error-detail">${detail}</pre></div><div class="tc-dialog-foot">${copyButton(detail, 'Copy details')}<button class="tc-btn" type="button" data-error-close>Close</button></div>`,
+      render: () => html`<div class="tc-dialog-body"><h2 class="tc-dialog-title" id="row-error-title">${title}</h2><p class="tc-dialog-desc" id="row-error-desc">${description}</p><pre class="tc-error-detail">${detail}</pre></div><div class="tc-dialog-foot">${copyButton(detail, t('Copy details'))}<button class="tc-btn" type="button" data-error-close>${tc('button', 'Close')}</button></div>`,
     });
     layer.panel.addEventListener('click', (e) => { if (e.target.closest('[data-error-close]')) layer.close('close'); });
   };
@@ -1299,7 +1326,7 @@
    */
   const updateAllButton = (rows, cmd) => {
     const due = rows.filter((r) => r.updateAvailable && r.state !== 'running' && r.state !== 'queued').length;
-    return due ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${cmd}">${icon('circle-arrow-up')}Update all · ${due}</button>` : '';
+    return due ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="${cmd}">${icon('circle-arrow-up')}${t('Update all · {count}', { count: displayNumber(due) })}</button>` : '';
   };
 
   const agentsPage = (s, n) => {
@@ -1309,8 +1336,8 @@
       ${pageNotices('agents')}
       <div class="tc-group" data-key="agents-list">
         ${rows.length ? html`<div class="tc-list">${rows.map((row) => resourceRow(row))}</div>`
-          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">Couldn’t read the agents just now. The console tries again on its own.</span></div>`}
-        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Turn each agent on in T3 Code under ${TAB ? html`<button class="tc-crumb-link tc-settings-link" type="button" data-cmd="embed.settings" data-path="/settings/providers">Settings → Providers</button>` : 'Settings → Providers'}. To use your own endpoint, <a class="tc-cred-link" href="#gateways">add a gateway</a>.</span></div>
+          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('Couldn’t read the agents just now. The console tries again on its own.')}</span></div>`}
+        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${th('Turn each agent on in {product} under {settings}. To use your own endpoint, {link}.', { settings: TAB ? html`<button class="tc-crumb-link tc-settings-link" type="button" data-cmd="embed.settings" data-path="/settings/providers">${t('Settings → Providers')}</button>` : t('Settings → Providers'), link: html`<a class="tc-cred-link" href="#gateways">${t('add a gateway')}</a>`, product: 'T3 Code' })}</span></div>
       </div>`;
   };
 
@@ -1327,34 +1354,34 @@
     const filterable = added.length > 6;
     const q = filterable ? state.toolFilter.trim().toLowerCase() : '';
     const shown = q ? added.filter((r) => [r.name, r.id, ...(r.bins || []), r.description || ''].join(' ').toLowerCase().includes(q)) : added;
-    const addButton = html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="package.add" data-key="tool-add" aria-keyshortcuts="N" title="Add a tool · N">${icon('plus')}Add a tool</button>`;
-    const filter = filterable ? html`<div class="tc-inputwrap tc-tool-filter">${icon('search')}<input class="tc-input tc-input--sm" id="tool-filter" type="search" placeholder="Filter" aria-label="Filter added tools" autocomplete="off" spellcheck="false"></div>` : '';
+    const addButton = html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="package.add" data-key="tool-add" aria-keyshortcuts="N" title="${t('Add a tool · {key}', { key: 'N' })}">${icon('plus')}${tc('button', 'Add a tool')}</button>`;
+    const filter = filterable ? html`<div class="tc-inputwrap tc-tool-filter">${icon('search')}<input class="tc-input tc-input--sm" id="tool-filter" type="search" placeholder="${tc('button', 'Filter')}" aria-label="${t('Filter added tools')}" autocomplete="off" spellcheck="false"></div>` : '';
     return html`
       ${pageHead('toolchains', { actions: updateAllButton([...rows, ...added], 'tools.updateAll') })}
       ${pageNotices('toolchains')}
-      ${section('tc-title', 'Default toolchains', html`<div class="tc-group">
+      ${section('tc-title', t('Default toolchains'), html`<div class="tc-group">
         ${rows.length ? html`<div class="tc-list">${rows.map((row) => resourceRow(row))}</div>`
-          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">Couldn’t read the toolchains just now. The console tries again on its own.</span></div>`}
-        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Available in every directory. A project that pins a version in <code>mise.toml</code> or <code>.tool-versions</code> gets that one instead.</span></div>
+          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('Couldn’t read the toolchains just now. The console tries again on its own.')}</span></div>`}
+        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${th('Available in every directory. A project that pins a version in {code} or {code2} gets that one instead.', { code: html`<code>mise.toml</code>`, code2: html`<code>.tool-versions</code>` })}</span></div>
       </div>`)}
-      ${section('pk-title', 'Added tools', html`<div class="tc-group">
+      ${section('pk-title', t('Added tools'), html`<div class="tc-group">
         ${shown.length ? html`<div class="tc-list">${shown.map((row) => resourceRow(row))}</div>`
-          : added.length ? html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">No added tool matches “${state.toolFilter.trim()}”.</span></div>`
+          : added.length ? html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('No added tool matches “{query}”.', { query: state.toolFilter.trim() })}</span></div>`
             : toolsEmpty()}
-        ${added.length ? html`<div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Tools added with <code class="tc-nowrap">mise use -g</code> in a terminal show up here too.</span></div>` : ''}
+        ${added.length ? html`<div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${th('Tools added with {code} in a terminal show up here too.', { code: html`<code class="tc-nowrap">mise use -g</code>` })}</span></div>` : ''}
       </div>`, { actions: html`${filter}${addButton}` })}
       ${servicesUI.toolchainsContent()}
-      <p class="tc-page-foot">Also in the image: ${M.listOf([...IN_THE_IMAGE, ...(browserImage ? ['headless Chromium'] : [])])}.</p>`;
+      <p class="tc-page-foot">${t('Also in the image: {list}.', { list: listOf([...IN_THE_IMAGE, ...(browserImage ? [t('headless {chromium}', { chromium: 'Chromium' })] : [])]) })}</p>`;
   };
 
   // A first look at what can be added: one press opens the sheet on that tool.
   const QUICK_ADD = ['kubectl', 'terraform', 'aws-cli', 'java', 'zig', 'just'];
   const toolsEmpty = () => html`<div class="tc-empty">
     ${emptyIcon('plus')}
-    <span class="tc-empty-title">Add any tool mise can install</span>
-    <span class="tc-empty-desc">Cloud CLIs, other languages, linters: about a thousand tools, each pinned to an exact version like the toolchains above. Or name one with a backend, like <code class="tc-nowrap">npm:prettier</code>.</span>
-    <div class="tc-chips" role="group" aria-label="Suggestions">${QUICK_ADD.map((name) => html`<button class="tc-chip-btn" type="button" data-cmd="package.add" data-id="${name}">${name}</button>`)}</div>
-    <button class="tc-btn tc-btn--primary tc-btn--sm tc-empty-cta" type="button" data-cmd="package.add">${icon('plus')}Add a tool</button>
+    <span class="tc-empty-title">${t('Add any tool {mise} can install', { mise: 'mise' })}</span>
+    <span class="tc-empty-desc">${th('Cloud CLIs, other languages, linters: about a thousand tools, each pinned to an exact version like the toolchains above. Or name one with a backend, like {code}.', { code: html`<code class="tc-nowrap">npm:prettier</code>` })}</span>
+    <div class="tc-chips" role="group" aria-label="${t('Suggestions')}">${QUICK_ADD.map((name) => html`<button class="tc-chip-btn" type="button" data-cmd="package.add" data-id="${name}">${name}</button>`)}</div>
+    <button class="tc-btn tc-btn--primary tc-btn--sm tc-empty-cta" type="button" data-cmd="package.add">${icon('plus')}${tc('button', 'Add a tool')}</button>
   </div>`;
 
   // ------------------------------------------------------- source control --
@@ -1367,8 +1394,8 @@
       ${pageNotices('sourcecontrol')}
       <div class="tc-group" data-key="scm-list">
         ${rows.length ? html`<div class="tc-list">${rows.map((row) => resourceRow(row))}</div>`
-          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">Couldn’t read the source control CLIs just now. The console tries again on its own.</span></div>`}
-        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Bitbucket needs no CLI: add its token in T3 Code under ${TAB ? html`<button class="tc-crumb-link tc-settings-link" type="button" data-cmd="embed.settings" data-path="/settings/source-control">Settings → Source Control</button>` : 'Settings → Source Control'}.</span></div>
+          : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('Couldn’t read the source control CLIs just now. The console tries again on its own.')}</span></div>`}
+        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${th('{bitbucket} needs no CLI: add its token in {product} under {settings}.', { settings: TAB ? html`<button class="tc-crumb-link tc-settings-link" type="button" data-cmd="embed.settings" data-path="/settings/source-control">${t('Settings → Source Control')}</button>` : t('Settings → Source Control'), bitbucket: 'Bitbucket', product: 'T3 Code' })}</span></div>
       </div>`;
   };
 
@@ -1379,35 +1406,34 @@
     const tileEl = html`<span class="tc-tile tc-tile--icon tc-tile--port-state"${p.state === 'open' || p.state === 'starting' ? raw(' data-live') : ''} aria-hidden="true">${icon(p.state === 'open' || p.state === 'starting' ? 'globe' : 'ethernet-port')}</span>`;
     const proc = p.process ? html`<code>${p.process}</code>` : null;
     const where = p.address && p.address !== '0.0.0.0' && p.address !== '*' && p.address !== '::' ? html`<span class="tc-mono">${p.address}</span>` : null;
-    const joinParts = (parts) => parts.filter(Boolean).map((x, i) => i ? html` · ${x}` : x);
-    let title = html`<span class="tc-row-name">Port ${p.port}</span>`;
+    let title = html`<span class="tc-row-name">${t('Port {port}', { port: p.port })}</span>`;
     let status;
     let actions;
     let panel = '';
     if (p.state === 'open') {
-      title = html`${title}<span class="tc-badge tc-badge--info">Published</span>`;
+      title = html`${title}<span class="tc-badge tc-badge--info">${tc('status', 'Published')}</span>`;
       status = html`<span class="tc-status"><a class="tc-mono tc-truncate" href="${p.url}" target="_blank" rel="noopener">${p.url}</a></span>`;
       // The link is what a published port is for: one press copies it, and
       // the QR code, opening it and stopping it are in its menu.
-      actions = html`${copyButton(p.url, 'Copy link', { ghost: false, size: 'tc-btn--sm' })}<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for port ${p.port}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-port-' + p.port))}" data-cmd="port.menu" data-id="${p.port}" data-key="menu-port-${p.port}">${icon('ellipsis')}</button>`;
+      actions = html`${copyButton(p.url, t('Copy link'), { ghost: false, size: 'tc-btn--sm' })}<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for port {port}', { port: p.port })}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-port-' + p.port))}" data-cmd="port.menu" data-id="${p.port}" data-key="menu-port-${p.port}">${icon('ellipsis')}</button>`;
       // The QR code, for another device, once asked for.
       panel = p.expanded ? html`<div class="tc-row-panel tc-port-panel">
-        ${p.qr ? html`<div class="tc-qr" role="img" aria-label="QR code for port ${p.port}" data-keep>${qrSvg(p.qr)}</div>` : ''}
-        <div class="tc-stack tc-port-panel-text"><span class="tc-hint">Scan to open port ${p.port} on another device.</span></div>
+        ${p.qr ? html`<div class="tc-qr" role="img" aria-label="${t('QR code for port {port}', { port: p.port })}" data-keep>${qrSvg(p.qr)}</div>` : ''}
+        <div class="tc-stack tc-port-panel-text"><span class="tc-hint">${t('Scan to open port {port} on another device.', { port: p.port })}</span></div>
       </div>` : '';
     } else if (p.state === 'starting') {
-      title = html`${title}<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>Publishing</span>`;
-      status = html`<span class="tc-status"><span class="tc-status-text">${joinParts([proc, 'waiting for a public hostname…'])}</span></span>${progressBar(null)}`;
-      actions = html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-cmd="port.stop" data-id="${p.port}" data-key="stop-${p.port}">Cancel</button>`;
+      title = html`${title}<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Publishing')}</span>`;
+      status = html`<span class="tc-status"><span class="tc-status-text">${joinParts([proc, t('waiting for a public hostname…')])}</span></span>${progressBar(null)}`;
+      actions = html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-cmd="port.stop" data-id="${p.port}" data-key="stop-${p.port}">${tc('button', 'Cancel')}</button>`;
     } else if (p.state === 'failed') {
-      title = html`${title}<span class="tc-badge tc-badge--danger">Failed</span>`;
-      status = statusLine({ dot: 'danger', text: p.error || 'The tunnel failed' });
-      actions = html`<button class="tc-btn tc-btn--warning tc-btn--sm" type="button" data-cmd="port.publish" data-id="${p.port}" data-key="pub-${p.port}">${icon('refresh-cw')}Retry</button>`;
+      title = html`${title}<span class="tc-badge tc-badge--danger">${tc('status', 'Failed')}</span>`;
+      status = statusLine({ dot: 'danger', text: p.error || t('The tunnel failed') });
+      actions = html`<button class="tc-btn tc-btn--warning tc-btn--sm" type="button" data-cmd="port.publish" data-id="${p.port}" data-key="pub-${p.port}">${icon('refresh-cw')}${tc('button', 'Retry')}</button>`;
     } else {
       status = p.db
-        ? html`<span class="tc-status">${dot('warn')}<span class="tc-status-text">${joinParts([proc, 'looks like a database, so Publish asks first'])}</span></span>`
-        : html`<span class="tc-status"><span class="tc-status-text">${proc || where ? joinParts([proc, where]) : p.listening ? 'Listening in the container' : 'Not listening right now'}</span></span>`;
-      actions = html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="port.publish" data-id="${p.port}" data-key="pub-${p.port}">${p.db ? 'Publish…' : 'Publish'}</button>`;
+        ? html`<span class="tc-status">${dot('warn')}<span class="tc-status-text">${joinParts([proc, t('looks like a database, so Publish asks first')])}</span></span>`
+        : html`<span class="tc-status"><span class="tc-status-text">${proc || where ? joinParts([proc, where]) : p.listening ? t('Listening in the container') : t('Not listening right now')}</span></span>`;
+      actions = html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="port.publish" data-id="${p.port}" data-key="pub-${p.port}">${p.db ? t('Publish…') : tc('button', 'Publish')}</button>`;
     }
     return html`
       <div class="${cx('tc-row tc-row--compact', p.expanded && 'tc-row--expanded')}" data-key="port-${p.port}">
@@ -1423,16 +1449,16 @@
     const head = pageHead('ports');
     if (!ports) return html`${head}${pageNotices('ports')}${skeletonGroup(3)}`;
     if (ports.available === false) {
-      return html`${head}${pageNotices('ports')}<div class="tc-group"><div class="tc-empty tc-empty--compact"><span class="tc-empty-title">Publishing isn’t available in this image</span><span class="tc-empty-desc">It has no cloudflared, so a port can’t get a public address from here.</span></div></div>`;
+      return html`${head}${pageNotices('ports')}<div class="tc-group"><div class="tc-empty tc-empty--compact"><span class="tc-empty-title">${t('Publishing isn’t available in this image')}</span><span class="tc-empty-desc">${t('It has no {cloudflared}, so a port can’t get a public address from here.', { cloudflared: 'cloudflared' })}</span></div></div>`;
     }
     const rows = M.portRows(ports, ui, n);
     return html`
       ${head}
       ${pageNotices('ports')}
-      ${section('pl-title', 'Listening in this container', html`<div class="tc-group">
+      ${section('pl-title', t('Listening in this container'), html`<div class="tc-group">
         ${rows.length ? html`<div class="tc-list">${rows.map(portRow)}</div>`
-          : html`<div class="tc-empty tc-empty--compact">${emptyIcon('ethernet-port')}<span class="tc-empty-title">Nothing is listening yet</span><span class="tc-empty-desc">Start a dev server in a T3 Code terminal and it shows up here within a few seconds.</span></div>`}
-        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>A published address is public: anyone who has it can open that port. Stop it when you’re done.</span></div>
+          : html`<div class="tc-empty tc-empty--compact">${emptyIcon('ethernet-port')}<span class="tc-empty-title">${t('Nothing is listening yet')}</span><span class="tc-empty-desc">${t('Start a dev server in a {product} terminal and it shows up here within a few seconds.', { product: 'T3 Code' })}</span></div>`}
+        <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${t('A published address is public: anyone who has it can open that port. Stop it when you’re done.')}</span></div>
       </div>`)}`;
   };
 
@@ -1440,14 +1466,14 @@
     const row = M.portRows(state.ports, ui, now()).find((p) => p.port === port);
     if (row && row.db) {
       const ok = await Kit.confirm({
-        title: 'Publish port ' + port + '?',
-        body: (row.process ? row.process : 'Port ' + port) + ' looks like a database. Publishing gives it a public URL that anyone holding it can reach.',
+        title: t('Publish port {port}?', { port }),
+        body: t('{process} looks like a database. Publishing gives it a public URL that anyone holding it can reach.', { process: row.process ? row.process : t('Port {port}', { port }) }),
         consequences: [
-          { icon: 'globe', text: 'Public: a random trycloudflare.com address' },
-          { icon: 'triangle-alert', text: 'Nothing in front of it checks who is connecting' },
-          { icon: 'circle-stop', text: 'Stops when you press Stop or the container restarts' },
+          { icon: 'globe', text: t('Public: a random {domain} address', { domain: 'trycloudflare.com' }) },
+          { icon: 'triangle-alert', text: t('Nothing in front of it checks who is connecting') },
+          { icon: 'circle-stop', text: t('Stops when you press Stop or the container restarts') },
         ],
-        confirm: 'Publish anyway',
+        confirm: t('Publish anyway'),
       });
       if (!ok) return;
     }
@@ -1455,49 +1481,49 @@
     render();
     const res = await api('/ports/expose', { body: { port } });
     portsBusy.delete(port);
-    if (!res.ok) Kit.toast('Could not publish port ' + port, { tone: 'danger', detail: res.error });
+    if (!res.ok) Kit.toast(t('Could not publish port {port}', { port }), { tone: 'danger', detail: res.error });
     await loadPorts();
   };
 
   const stopPort = async (port) => {
     expandedPorts.delete(port);
     const res = await api('/ports/unexpose', { body: { port } });
-    if (!res.ok && res.status !== 404) Kit.toast('Could not stop port ' + port, { tone: 'danger', detail: res.error });
-    else Kit.toast('Stopped publishing port ' + port, { tone: 'info' });
+    if (!res.ok && res.status !== 404) Kit.toast(t('Could not stop port {port}', { port }), { tone: 'danger', detail: res.error });
+    else Kit.toast(t('Stopped publishing port {port}', { port }), { tone: 'info' });
     await loadPorts();
   };
 
   // --------------------------------------------------------------- server --
-  const kindBadge = (kind) => kind === 'durable' ? html`<span class="tc-badge tc-badge--ok">Durable</span>`
-    : kind === 'anonymous' ? html`<span class="tc-badge tc-badge--warn">Anonymous</span>`
-      : kind === 'none' ? html`<span class="tc-badge tc-badge--warn">Not mounted</span>` : '';
-  const kindText = (kind, name) => kind === 'durable' ? (name ? html`Volume <span class="tc-nowrap">${name}</span>` : 'Kept when the container is recreated')
-    : kind === 'anonymous' ? 'Anonymous volume · a recreated container starts without it'
-      : kind === 'none' ? 'Inside the container · lost when it is removed' : null;
+  const kindBadge = (kind) => kind === 'durable' ? html`<span class="tc-badge tc-badge--ok">${tc('status', 'Durable')}</span>`
+    : kind === 'anonymous' ? html`<span class="tc-badge tc-badge--warn">${tc('status', 'Anonymous')}</span>`
+      : kind === 'none' ? html`<span class="tc-badge tc-badge--warn">${tc('status', 'Not mounted')}</span>` : '';
+  const kindText = (kind, name) => kind === 'durable' ? (name ? html`${th('Volume {name}', { name: html`<span class="tc-nowrap">${name}</span>` })}` : t('Kept when the container is recreated'))
+    : kind === 'anonymous' ? t('Anonymous volume · a recreated container starts without it')
+      : kind === 'none' ? t('Inside the container · lost when it is removed') : null;
 
   // ------------------------------------------------------------- setup key --
   // The key itself is fetched only when someone asks to see it, never with
   // /status: status is polled, and copied whole into diagnostics.
   const keyView = { value: null };
   const KEY_STATES = {
-    env: { text: html`Set with <code>T3_SETUP_KEY</code> in the container’s settings.` },
-    volume: { text: 'Made on the first start and kept on the volume, so it stays the same across restarts.' },
-    boot: { text: html`Made at this start because the volume couldn’t keep one, so it changes on every start. Set <code>T3_SETUP_KEY</code> to keep one.`, badge: 'Changes on restart', tone: 'warn' },
+    env: { text: html`${th('Set with {code} in the container’s settings.', { code: html`<code>T3_SETUP_KEY</code>` })}` },
+    volume: { text: t('Made on the first start and kept on the volume, so it stays the same across restarts.') },
+    boot: { text: html`${th('Made at this start because the volume couldn’t keep one, so it changes on every start. Set {code} to keep one.', { code: html`<code>T3_SETUP_KEY</code>` })}`, badge: t('Changes on restart'), tone: 'warn' },
   };
   const keyRow = (source, shortKey) => {
     const view = KEY_STATES[source] || KEY_STATES.env;
     return html`<div class="tc-row tc-row--compact" data-key="setup-key">
       <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('key-round')}</span>
-      <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">Setup key</span>${view.badge ? html`<span class="tc-badge tc-badge--${view.tone}">${view.badge}</span>` : ''}</div>
+      <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${t('Setup key')}</span>${view.badge ? html`<span class="tc-badge tc-badge--${view.tone}">${view.badge}</span>` : ''}</div>
         <span class="tc-status tc-status--prose">${view.text}</span>
-        ${shortKey ? html`<span class="tc-status tc-status--warn">This setup key has fewer than 16 characters. Use a longer key before exposing this console.</span>` : ''}
-        ${keyView.value ? html`<div class="tc-key-field">${copyField(keyView.value, { label: 'Copy', wrap: true })}</div>` : ''}
+        ${shortKey ? html`<span class="tc-status tc-status--warn">${t('This setup key has fewer than {count} characters. Use a longer key before exposing this console.', { count: displayNumber(16) })}</span>` : ''}
+        ${keyView.value ? html`<div class="tc-key-field">${copyField(keyView.value, { label: tc('button', 'Copy'), wrap: true })}</div>` : ''}
       </div>
       <div class="tc-row-actions tc-row-actions--wrap">
         ${keyView.value
-          ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="key.hide" data-key="key-toggle">${icon('eye-off')}Hide</button>`
-          : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="key.show" data-key="key-toggle">${icon('eye')}Show</button>`}
-        ${source === 'env' ? '' : html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="More for the setup key" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-key'))}" data-cmd="key.menu" data-key="menu-key">${icon('ellipsis')}</button>`}
+          ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="key.hide" data-key="key-toggle">${icon('eye-off')}${tc('button', 'Hide')}</button>`
+          : html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="key.show" data-key="key-toggle">${icon('eye')}${tc('button', 'Show')}</button>`}
+        ${source === 'env' ? '' : html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" aria-label="${t('More for the setup key')}" aria-haspopup="menu" aria-expanded="${String(Kit.menuOpenFor('menu-key'))}" data-cmd="key.menu" data-key="menu-key">${icon('ellipsis')}</button>`}
       </div>
     </div>`;
   };
@@ -1507,11 +1533,11 @@
     <div class="tc-row tc-row--compact" data-key="volume-${key}">
       <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('folder')}</span>
       <div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${name}</span><code class="tc-row-path">${path || '—'}</code>${kindBadge(kind)}</div>
-        <span class="tc-status"><span class="tc-status-text">${[holds, kindText(kind, volume && kind === 'durable' ? volume : null), extra].filter(Boolean).map((part, i) => html`${i ? ' · ' : ''}${part}`)}</span></span></div>
+        <span class="tc-status"><span class="tc-status-text">${joinParts([holds, kindText(kind, volume && kind === 'durable' ? volume : null), extra])}</span></span></div>
     </div>`;
 
   // A shell command shown whole, wrapped rather than cut, with its own Copy.
-  const commandBlock = (text, label) => html`<div class="tc-cmd"><pre class="tc-cmd-text">${text}</pre>${copyButton(text, label || 'Copy command', { iconOnly: true, size: 'tc-btn--sm' })}</div>`;
+  const commandBlock = (text, label) => html`<div class="tc-cmd"><pre class="tc-cmd-text">${text}</pre>${copyButton(text, label || t('Copy command'), { iconOnly: true, size: 'tc-btn--sm' })}</div>`;
 
   /**
    * How to move a folder off an anonymous volume, with this container's own
@@ -1525,23 +1551,23 @@
     const where = home ? paths.volume || '/home/t3' : paths.state || '/home/t3/.t3';
     const hash = (home ? paths.volumeName : paths.stateVolumeName) || '<volume>';
     const named = home ? 't3-home' : 't3-state';
-    const what = home ? 'agents, toolchains, caches and shell history' : 'conversations, sign-ins and settings';
+    const what = home ? t('agents, toolchains, caches and shell history') : t('conversations, sign-ins and settings');
     const layer = Kit.open({
       kind: 'center', returnTo: trigger, focus: '[data-fix-close]',
       panel: { class: 'tc-dialog tc-volume-fix', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'volume-fix-title', 'aria-describedby': 'volume-fix-desc' },
       render: () => html`<div class="tc-dialog-body">
-        <h2 class="tc-dialog-title" id="volume-fix-title">${kind === 'none' ? 'Mount a volume at ' + where : 'Move ' + where + ' to a named volume'}</h2>
+        <h2 class="tc-dialog-title" id="volume-fix-title">${kind === 'none' ? t('Mount a volume at {where}', { where }) : t('Move {where} to a named volume', { where })}</h2>
         <p class="tc-dialog-desc" id="volume-fix-desc">${kind === 'none'
-          ? html`${where} is inside the container, so removing the container removes its ${what}. Mount a named volume or a host folder there the next time you create it.`
-          : html`${where} is on an anonymous volume. A restart keeps it, but a recreated container starts with a new, empty one and leaves its ${what} behind. Copy it to a named volume, then mount that.`}</p>
-        ${kind === 'none' ? commandBlock('-v ' + named + ':' + where, 'Copy volume option') : html`
+          ? html`${t('{where} is inside the container, so removing the container removes its {what}. Mount a named volume or a host folder there the next time you create it.', { where, what })}`
+          : html`${t('{where} is on an anonymous volume. A restart keeps it, but a recreated container starts with a new, empty one and leaves its {what} behind. Copy it to a named volume, then mount that.', { where, what })}`}</p>
+        ${kind === 'none' ? commandBlock('-v ' + named + ':' + where, t('Copy volume option')) : html`
           <ol class="tc-fix-steps">
-            <li><span>On the host, stop the container and make the named volume.</span>${commandBlock('docker stop t3code\ndocker volume create ' + named, 'Copy commands')}</li>
-            <li><span>Copy this container’s volume into it. It runs in the image you already have.</span>${commandBlock('docker run --rm --entrypoint sh -v ' + hash + ':/from -v ' + named + ':/to dizys/t3code-docker -c \'cp -a /from/. /to/\'', 'Copy command')}</li>
-            <li><span>Recreate the container with <code>-v ${named}:${where}</code>, or in Compose, <code>- ${named}:${where}</code> under <code>volumes:</code>.</span></li>
+            <li><span>${t('On the host, stop the container and make the named volume.')}</span>${commandBlock('docker stop t3code\ndocker volume create ' + named, t('Copy commands'))}</li>
+            <li><span>${t('Copy this container’s volume into it. It runs in the image you already have.')}</span>${commandBlock('docker run --rm --entrypoint sh -v ' + hash + ':/from -v ' + named + ':/to dizys/t3code-docker -c \'cp -a /from/. /to/\'', t('Copy command'))}</li>
+            <li><span>${th('Recreate the container with {code}, or in {compose}, {code2} under {code3}.', { code: html`<code>-v ${named}:${where}</code>`, code2: html`<code>- ${named}:${where}</code>`, code3: html`<code>volumes:</code>`, compose: 'Compose' })}</span></li>
           </ol>`}
-        <p class="tc-hint">Use your container’s name if it isn’t <code>t3code</code>. ${learnMore('configuration.md')}</p>
-      </div><div class="tc-dialog-foot"><button class="tc-btn tc-btn--primary" type="button" data-fix-close>Done</button></div>`,
+        <p class="tc-hint">${th('Use your container’s name if it isn’t {code}.', { code: html`<code>t3code</code>` })} ${learnMore('configuration.md')}</p>
+      </div><div class="tc-dialog-foot"><button class="tc-btn tc-btn--primary" type="button" data-fix-close>${tc('button', 'Done')}</button></div>`,
     });
     layer.panel.addEventListener('click', (e) => { if (e.target.closest('[data-fix-close]')) layer.close('done'); });
   };
@@ -1553,49 +1579,53 @@
     const t3 = s.t3 || {};
     const legacy = s.legacyEnv || [];
     const legacyVars = legacy.filter((name) => name !== 'PATH');
+    const variables = codeList(legacyVars);
+    const oldPath = th('the old {path}', { path: html`<code>PATH</code>` });
+    const settings = !legacy.includes('PATH') ? variables : !legacyVars.length ? oldPath
+      : th('{variables} and {path}', { variables, path: oldPath });
     const warnings = M.serverWarnings(s);
     const readout = (label, value, mono) => html`<div class="${cx('tc-readout', mono && 'tc-readout--wide')}"><span class="tc-readout-label">${label}</span><span class="${cx('tc-readout-value', mono && 'tc-mono tc-mono--body')}">${value}</span></div>`;
     const lost = warnings.filter((w) => w === 'home' || w === 'state');
     return html`
-      ${pageHead('server', { actions: html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="diagnostics">${icon('copy')}<span data-label>Copy diagnostics</span></button>` })}
+      ${pageHead('server', { actions: html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="diagnostics">${icon('copy')}<span data-label>${t('Copy diagnostics')}</span></button>` })}
       ${pageNotices('server')}
-      ${lost.length ? notice('danger', 'triangle-alert', lost.includes('home') ? 'Recreating this container would lose its home folder' : 'Recreating this container would lose T3 Code’s state',
-        lost.includes('home') ? 'Agents, toolchains and caches live in it. A restart keeps them; a recreated container starts without them.'
-          : 'Conversations, sign-ins and settings live in it. A restart keeps them; a recreated container starts without them.',
-        html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="volume.fix" data-id="${lost[0]}">How to fix</button>`) : ''}
-      ${legacy.length ? notice('warn', 'triangle-alert', 'Settings left over from an older image',
-        html`This container’s environment still has ${legacyVars.map((name, i) => html`${i ? (i === legacyVars.length - 1 ? ' and ' : ', ') : ''}<code>${name}</code>`)}${legacy.includes('PATH') ? html`${legacyVars.length ? ' and ' : ''}the old <code>PATH</code>` : ''}, from an image that shipped its own Go, Rust, Bun and Deno. Nothing this image starts uses them. Remove them from the container’s settings so <code>docker exec</code> stops seeing them too.`) : ''}
+      ${lost.length ? notice('danger', 'triangle-alert', lost.includes('home') ? t('Recreating this container would lose its home folder') : t('Recreating this container would lose {product}’s state', { product: 'T3 Code' }),
+        lost.includes('home') ? t('Agents, toolchains and caches live in it. A restart keeps them; a recreated container starts without them.')
+          : t('Conversations, sign-ins and settings live in it. A restart keeps them; a recreated container starts without them.'),
+        html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="volume.fix" data-id="${lost[0]}">${t('How to fix')}</button>`) : ''}
+      ${legacy.length ? notice('warn', 'triangle-alert', t('Settings left over from an older image'),
+        html`${th('This container’s environment still has {settings}, from an image that shipped its own {go}, {rust}, {bun} and {deno}. Nothing this image starts uses them. Remove them from the container’s settings so {code} stops seeing them too.', { settings, code: html`<code>docker exec</code>`, go: 'Go', rust: 'Rust', bun: 'Bun', deno: 'Deno' })}`) : ''}
       ${section('srv-t3', 'T3 Code', html`<div class="tc-group"><div class="tc-readouts tc-readouts--server">
-        ${readout('Status', server.ok ? html`${dot('ok')}Running` : html`${dot('danger')}Not answering`)}
-        ${Number.isFinite(server.uptimeSeconds) ? readout('Up for', M.duration(server.uptimeSeconds)) : ''}
-        ${readout('Version', server.version || '—', true)}
-        ${readout('Image', html`<span class="tc-truncate" title="${M.imageLabel(image).full || ''}">${M.imageLabel(image).text || 'unversioned'}</span>`, true)}
-      </div></div>`, { actions: t3.pid ? html`<button class="tc-btn tc-btn--xs" type="button" data-cmd="t3.restart"${M.runtimeView(s)?.busy ? raw(' disabled') : ''}>${icon('refresh-cw')}Restart</button>` : null })}
-      ${section('srv-volumes', 'Volumes', html`<div class="tc-group"><div class="tc-list">
-        ${volumeRow({ key: 'home', name: 'Home', path: paths.volume, kind: paths.volumeKind, volume: paths.volumeName, holds: 'Agents, toolchains and caches',
+        ${readout(t('Status'), server.ok ? html`${dot('ok')}${tc('status', 'Running')}` : html`${dot('danger')}${tc('status', 'Not answering')}`)}
+        ${Number.isFinite(server.uptimeSeconds) ? readout(t('Up for'), M.duration(server.uptimeSeconds)) : ''}
+        ${readout(t('Version'), server.version || '—', true)}
+        ${readout(t('Image'), html`<span class="tc-truncate" title="${M.imageLabel(image).full || ''}">${M.imageLabel(image).text || tc('status', 'unversioned')}</span>`, true)}
+      </div></div>`, { actions: t3.pid ? html`<button class="tc-btn tc-btn--xs" type="button" data-cmd="t3.restart"${M.runtimeView(s)?.busy ? raw(' disabled') : ''}>${icon('refresh-cw')}${tc('button', 'Restart')}</button>` : null })}
+      ${section('srv-volumes', t('Volumes'), html`<div class="tc-group"><div class="tc-list">
+        ${volumeRow({ key: 'home', name: t('Home'), path: paths.volume, kind: paths.volumeKind, volume: paths.volumeName, holds: t('Agents, toolchains and caches'),
           extra: Number.isFinite(paths.volumeBytes) ? M.formatBytes(paths.volumeBytes) : null })}
-        ${volumeRow({ key: 'state', name: 'T3 state', path: paths.state, kind: paths.stateKind, volume: paths.stateVolumeName, holds: 'Conversations, sign-ins and settings' })}
-        ${volumeRow({ key: 'workspace', name: 'Workspace', path: paths.workspace, kind: paths.workspaceKind, volume: paths.workspaceVolumeName,
-          holds: Number.isFinite(paths.workspaceProjects) ? M.plural(paths.workspaceProjects, 'project') : 'Your projects' })}
+        ${volumeRow({ key: 'state', name: t('{brand} state', { brand: 'T3' }), path: paths.state, kind: paths.stateKind, volume: paths.stateVolumeName, holds: t('Conversations, sign-ins and settings') })}
+        ${volumeRow({ key: 'workspace', name: t('Workspace'), path: paths.workspace, kind: paths.workspaceKind, volume: paths.workspaceVolumeName,
+          holds: Number.isFinite(paths.workspaceProjects) ? ungrouped(paths.workspaceProjects, tn(paths.workspaceProjects, '{count} project', '{count} projects')) : t('Your projects') })}
       </div></div>`)}
-      ${section('srv-network', 'Network', html`<div class="tc-group"><dl class="tc-kv">
-        ${t3.bind ? html`<dt>T3 Code</dt><dd><span class="tc-mono tc-mono--body">${t3.bind}</span><span class="tc-kv-aside">${/^(127\.|localhost|\[?::1)/.test(t3.bind) ? 'loopback, behind your proxy' : 'every interface in the container'}</span></dd>` : ''}
-        <dt>Setup console</dt><dd><span class="tc-mono tc-mono--body">${BASE || '/'}</span><span class="tc-kv-aside">${BASE ? 'on the same hostname · ' : ''}port ${s.setupPort || 3774}</span></dd>
-        ${s.singlePort ? html`<dt>One port</dt><dd><span class="tc-mono tc-mono--body">${s.singlePort.port}</span><span class="tc-kv-aside">T3 Code at /, this console at ${s.singlePort.prefix}</span></dd>` : ''}
-        ${s.platform ? html`<dt>Platform</dt><dd><span class="tc-mono tc-mono--body">${s.platform}</span></dd>` : ''}
+      ${section('srv-network', t('Network'), html`<div class="tc-group"><dl class="tc-kv">
+        ${t3.bind ? html`<dt>T3 Code</dt><dd><span class="tc-mono tc-mono--body">${t3.bind}</span><span class="tc-kv-aside">${/^(127\.|localhost|\[?::1)/.test(t3.bind) ? t('loopback, behind your proxy') : t('every interface in the container')}</span></dd>` : ''}
+        <dt>${t('Setup console')}</dt><dd><span class="tc-mono tc-mono--body">${BASE || '/'}</span><span class="tc-kv-aside">${BASE ? t('on the same hostname · port {port}', { port: s.setupPort || 3774 }) : t('port {port}', { port: s.setupPort || 3774 })}</span></dd>
+        ${s.singlePort ? html`<dt>${t('One port')}</dt><dd><span class="tc-mono tc-mono--body">${s.singlePort.port}</span><span class="tc-kv-aside">${t('{product} at /, this console at {prefix}', { prefix: s.singlePort.prefix, product: 'T3 Code' })}</span></dd>` : ''}
+        ${s.platform ? html`<dt>${t('Platform')}</dt><dd><span class="tc-mono tc-mono--body">${s.platform}</span></dd>` : ''}
       </dl></div>`)}
-      ${s.browser ? section('srv-browser', 'Agent browser', html`<div class="tc-group"><dl class="tc-kv">
-        <dt>Headless Chromium</dt><dd>${s.browser.chromium ? html`${dot('ok')}Ready` : html`${dot('warn')}Missing`}</dd>
+      ${s.browser ? section('srv-browser', t('Agent browser'), html`<div class="tc-group"><dl class="tc-kv">
+        <dt>${t('Headless {chromium}', { chromium: 'Chromium' })}</dt><dd>${s.browser.chromium ? html`${dot('ok')}${tc('status', 'Ready')}` : html`${dot('warn')}${tc('status', 'Missing')}`}</dd>
         ${s.browser.playwrightMcp ? html`<dt>Playwright MCP</dt><dd><span class="tc-mono tc-mono--body">${s.browser.playwrightMcp}</span></dd>` : ''}
         ${s.browser.devtoolsMcp ? html`<dt>Chrome DevTools MCP</dt><dd><span class="tc-mono tc-mono--body">${s.browser.devtoolsMcp}</span></dd>` : ''}
-      </dl><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Claude Code, Codex and OpenCode are set up to use these.</span></div></div>`) : ''}
-      ${section('srv-console', 'This console', html`<div class="tc-group"><div class="tc-list">
+      </dl><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${t('{claudeCode}, {codex} and {agent} are set up to use these.', { claudeCode: 'Claude Code', codex: 'Codex', agent: 'OpenCode' })}</span></div></div>`) : ''}
+      ${section('srv-console', t('This console'), html`<div class="tc-group"><div class="tc-list">
         ${languageRow()}
         ${s.setupKeySource ? keyRow(s.setupKeySource, s.setupKeyShort) : ''}
         ${viaT3(s)
-          ? html`<div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('shield-check')}</span><div class="tc-row-main"><span class="tc-row-name">Signed in through T3 Code</span><span class="tc-status tc-status--prose">This browser is paired with T3 Code, which already gives it a terminal here, so the console didn’t ask for the key. Revoking it under Access ends both.</span></div></div>`
-          : html`<div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('lock')}</span><div class="tc-row-main"><span class="tc-row-name">Lock this browser</span><span class="tc-status">Ends this browser’s session here. Coming back takes the setup key.</span></div><div class="tc-row-actions tc-row-actions--wrap"><button class="tc-btn tc-btn--sm" type="button" data-cmd="lock">Lock</button></div></div>`}
-        <div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('circle-stop')}</span><div class="tc-row-main"><span class="tc-row-name">Turn the console off</span><span class="tc-status tc-status--prose">Set <code>T3_SETUP_ENABLED=0</code> once you’re set up. Pairing then takes <code class="tc-nowrap">t3-pair</code> in a shell.</span></div><div class="tc-row-actions tc-row-actions--wrap">${copyButton('T3_SETUP_ENABLED=0', 'Copy setting', { ghost: false, size: 'tc-btn--sm' })}</div></div>
+          ? html`<div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('shield-check')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Signed in through {product}', { product: 'T3 Code' })}</span><span class="tc-status tc-status--prose">${t('This browser is paired with {product}, which already gives it a terminal here, so the console didn’t ask for the key. Revoking it under Access ends both.', { product: 'T3 Code' })}</span></div></div>`
+          : html`<div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('lock')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Lock this browser')}</span><span class="tc-status">${t('Ends this browser’s session here. Coming back takes the setup key.')}</span></div><div class="tc-row-actions tc-row-actions--wrap"><button class="tc-btn tc-btn--sm" type="button" data-cmd="lock">${tc('button', 'Lock')}</button></div></div>`}
+        <div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('circle-stop')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Turn the console off')}</span><span class="tc-status tc-status--prose">${th('Set {code} once you’re set up. Pairing then takes {code2} in a shell.', { code: html`<code>T3_SETUP_ENABLED=0</code>`, code2: html`<code class="tc-nowrap">t3-pair</code>` })}</span></div><div class="tc-row-actions tc-row-actions--wrap">${copyButton('T3_SETUP_ENABLED=0', t('Copy setting'), { ghost: false, size: 'tc-btn--sm' })}</div></div>
       </div></div>`)}`;
   };
 
@@ -1613,32 +1643,32 @@
     const checking = ui.runtimeChecking || view.checking;
     const submitting = Boolean(ui.runtimeSubmitting);
     const busy = view.busy || checking || submitting;
-    const channelName = view.channel === 'nightly' ? 'Nightly' : 'Stable';
+    const channelName = view.channel === 'nightly' ? tc('status', 'Nightly') : tc('status', 'Stable');
     const targetVersion = view.versionTo;
-    const state = view.busy ? view.phaseText : submitting ? 'Starting update' : checking ? 'Checking for updates' : view.integrationUpdate ? 'Container integration update available' : view.available ? channelName + ' update available'
-      : view.checkError ? 'Couldn’t check for updates' : view.checkWarning ? (view.checkWarningKind === 'feed-behind' ? 'Compatible build delayed' : 'Update check incomplete')
-      : view.integrationMissing ? 'Check for a container integration update' : view.verified ? 'Up to date' : 'Not checked yet';
+    const state = view.busy ? view.phaseText : submitting ? t('Starting update') : checking ? t('Checking for updates') : view.integrationUpdate ? t('Container integration update available') : view.available ? t('{channelName} update available', { channelName })
+      : view.checkError ? t('Couldn’t check for updates') : view.checkWarning ? (view.checkWarningKind === 'feed-behind' ? t('Compatible build delayed') : t('Update check incomplete'))
+      : view.integrationMissing ? t('Check for a container integration update') : view.verified ? t('Up to date') : t('Not checked yet');
     return html`<div class="tc-group tc-runtime" data-key="runtime">
       <div class="tc-row tc-runtime-row">
         <span class="tc-row-lead tc-mark tc-runtime-mark" aria-hidden="true"></span>
         <div class="tc-row-main" role="status" aria-live="polite">
-          <div class="tc-row-title"><span class="tc-row-name">T3 Code</span><span class="tc-version">${view.version || 'unknown version'}${targetVersion ? html` <span class="tc-version-arrow" aria-label="to">→</span> ${targetVersion}` : ''}</span>${busy ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${view.busy || submitting ? 'Updating' : 'Checking'}</span>` : ''}</div>
-          <span class="tc-status">${view.available || view.busy ? '' : (view.checkError || view.checkWarning) ? dot('warn') : ''}<span class="tc-status-text"><span>${state}</span>${view.checkedAt && !busy ? ' · checked ' + M.relTime(view.checkedAt, now()) : ''}</span></span>
+          <div class="tc-row-title"><span class="tc-row-name">T3 Code</span><span class="tc-version">${view.version || t('unknown version')}${targetVersion ? html` <span class="tc-version-arrow" aria-label="${tc('version', 'to')}">→</span> ${targetVersion}` : ''}</span>${busy ? html`<span class="tc-badge tc-badge--info"><span class="tc-spinner" aria-hidden="true"></span>${view.busy || submitting ? tc('status', 'Updating') : tc('status', 'Checking')}</span>` : ''}</div>
+          <span class="tc-status">${view.available || view.busy ? '' : (view.checkError || view.checkWarning) ? dot('warn') : ''}<span class="tc-status-text">${view.checkedAt && !busy ? th('{state} · checked {time}', { state: html`<span>${state}</span>`, time: M.relTime(view.checkedAt, now()) }) : html`<span>${state}</span>`}</span></span>
         </div>
-        <div class="tc-row-actions tc-row-actions--wrap">${view.available || view.error ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="t3.update" data-channel="${view.error ? view.operation.channel : view.channel}"${busy || !view.supported || !view.latest ? raw(' disabled') : ''}>${view.error ? 'Retry update' : 'Update and restart'}</button>` : ''}</div>
+        <div class="tc-row-actions tc-row-actions--wrap">${view.available || view.error ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="t3.update" data-channel="${view.error ? view.operation.channel : view.channel}"${busy || !view.supported || !view.latest ? raw(' disabled') : ''}>${view.error ? t('Retry update') : t('Update and restart')}</button>` : ''}</div>
       </div>
       <div class="tc-row tc-row--compact tc-runtime-channel">
-        <div class="tc-row-main"><span class="tc-row-name">Release channel</span><span class="tc-status">${view.channel === 'nightly' ? 'New features first. Nightly builds can be less reliable.' : 'Published releases, for everyday work.'}</span></div>
-        <div class="tc-row-actions tc-runtime-channel-actions"><div class="tc-seg" role="group" aria-label="T3 Code release channel">${['stable', 'nightly'].map((channel) => html`<button type="button" data-cmd="t3.channel" data-channel="${channel}" aria-pressed="${view.channel === channel}" ${busy || !view.supported ? 'disabled' : ''}>${channel === 'stable' ? icon('shield-check') : icon('moon')}${channel === 'stable' ? 'Stable' : 'Nightly'}</button>`)}</div></div>
+        <div class="tc-row-main"><span class="tc-row-name">${t('Release channel')}</span><span class="tc-status">${view.channel === 'nightly' ? t('New features first. Nightly builds can be less reliable.') : t('Published releases, for everyday work.')}</span></div>
+        <div class="tc-row-actions tc-runtime-channel-actions"><div class="tc-seg" role="group" aria-label="${t('{product} release channel', { product: 'T3 Code' })}">${['stable', 'nightly'].map((channel) => html`<button type="button" data-cmd="t3.channel" data-channel="${channel}" aria-pressed="${view.channel === channel}" ${busy || !view.supported ? 'disabled' : ''}>${channel === 'stable' ? icon('shield-check') : icon('moon')}${channel === 'stable' ? tc('status', 'Stable') : tc('status', 'Nightly')}</button>`)}</div></div>
       </div>
       ${view.error || view.checkError || view.checkWarning ? html`<div class="tc-runtime-notes">
-        ${view.error ? notice('danger', 'circle-alert', 'The last T3 Code update didn’t finish', view.error) : ''}
-        ${view.checkError ? notice('warn', 'globe', 'Couldn’t check for T3 Code updates', view.checkError + ' The last known releases are shown.') : ''}
-        ${view.checkWarning ? notice('warn', 'globe', 'Upstream release check', view.checkWarning) : ''}
+        ${view.error ? notice('danger', 'circle-alert', t('The last {product} update didn’t finish', { product: 'T3 Code' }), view.error) : ''}
+        ${view.checkError ? notice('warn', 'globe', t('Couldn’t check for {product} updates', { product: 'T3 Code' }), t('{error} The last known releases are shown.', { error: view.checkError })) : ''}
+        ${view.checkWarning ? notice('warn', 'globe', t('Upstream release check'), view.checkWarning) : ''}
       </div>` : ''}
       ${!view.supported || view.separateHistory ? html`<div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${!view.supported
-        ? 'Updating in place needs the container’s T3 Code supervisor. Pull a newer image once to turn it on.'
-        : 'An older release shows its own, earlier conversations. Newer ones are kept for when you come back.'}</span></div>` : ''}
+        ? t('Updating in place needs the container’s {product} supervisor. Pull a newer image once to turn it on.', { product: 'T3 Code' })
+        : t('An older release shows its own, earlier conversations. Newer ones are kept for when you come back.')}</span></div>` : ''}
     </div>`;
   };
 
@@ -1647,9 +1677,9 @@
   // In the page's own order: T3 Code, then the agents, then the tools, then skills.
   const AUTO_KINDS = [
     ['t3', 'T3 Code', null],
-    ['providers', 'Agents', 'bot'],
-    ['toolchains', 'Toolchains and tools', 'wrench'],
-    ['skills', 'Skills', 'book-open'],
+    ['providers', t('Agents'), 'bot'],
+    ['toolchains', t('Toolchains and tools'), 'wrench'],
+    ['skills', t('Skills'), 'book-open'],
   ];
   const autoSaving = new Set();
   const autoRow = (auto, [kind, label, glyph]) => {
@@ -1657,9 +1687,9 @@
     const busy = autoSaving.has(kind);
     return html`<div class="tc-row tc-row--compact" data-key="auto-${kind}">
       ${glyph ? html`<span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(glyph)}</span>` : html`<span class="tc-row-lead tc-mark tc-runtime-mark" aria-hidden="true"></span>`}
-      <div class="tc-row-main"><span class="tc-row-name" id="auto-${kind}-name">${label}</span><span class="tc-status" id="auto-${kind}-desc">${auto.schedule[kind]}${on && auto.lastChecked[kind] ? ' ' + auto.lastChecked[kind] : ''}</span></div>
+      <div class="tc-row-main"><span class="tc-row-name" id="auto-${kind}-name">${label}</span><span class="tc-status" id="auto-${kind}-desc">${on && auto.lastChecked[kind] ? t('{schedule} {lastChecked}', { schedule: auto.schedule[kind], lastChecked: auto.lastChecked[kind] }) : auto.schedule[kind]}</span></div>
       <div class="tc-row-actions">
-        ${on ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-cmd="auto.schedule" data-id="${kind}" data-key="auto-schedule-${kind}" aria-label="Change the ${label} schedule">Schedule</button>` : ''}
+        ${on ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-cmd="auto.schedule" data-id="${kind}" data-key="auto-schedule-${kind}" aria-label="${t('Change the {label} schedule', { label })}">${tc('button', 'Schedule')}</button>` : ''}
         <label class="tc-switch-hit" for="auto-toggle-${kind}"><button class="tc-switch" id="auto-toggle-${kind}" type="button" role="switch" aria-checked="${String(on)}" aria-labelledby="auto-${kind}-name" aria-describedby="auto-${kind}-desc" data-cmd="auto.toggle" data-id="${kind}" data-key="auto-toggle-${kind}"${busy ? raw(' disabled aria-busy="true"') : ''}></button></label>
       </div>
     </div>`;
@@ -1672,29 +1702,29 @@
     const checking = check.checking || ui.runtimeChecking;
     const failures = !checking ? check.failures : [];
     const lastChecked = s.updates && s.updates.checkedAt ? M.relTime(s.updates.checkedAt, n) : null;
-    const idleCheckLabel = html`${icon('refresh-cw')}Check for updates`;
+    const idleCheckLabel = html`${icon('refresh-cw')}${t('Check for updates')}`;
     const headActions = html`
-      <button class="tc-btn tc-btn--sm tc-update-check tc-update-check--label" type="button" data-cmd="updates.check" data-key="updates-check" aria-label="${checking ? 'Checking for updates' : 'Check for updates'}"${check.checking && !check.manual ? raw(' title="Checking in the background. Press to check again now."') : ''} aria-disabled="${String(Boolean(check.manual || ui.runtimeChecking))}"><span class="tc-update-check-size" aria-hidden="true">${idleCheckLabel}</span><span class="tc-update-check-content" aria-hidden="true">${checking ? html`<span class="tc-spinner"></span>Checking…` : idleCheckLabel}</span></button>
-      ${view.due.length ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="updates.all" data-key="updates-all">${icon('circle-arrow-up')}Update all · ${view.due.length}</button>` : ''}`;
+      <button class="tc-btn tc-btn--sm tc-update-check tc-update-check--label" type="button" data-cmd="updates.check" data-key="updates-check" aria-label="${checking ? t('Checking for updates') : t('Check for updates')}"${check.checking && !check.manual ? html` title="${t('Checking in the background. Press to check again now.')}"` : ''} aria-disabled="${String(Boolean(check.manual || ui.runtimeChecking))}"><span class="tc-update-check-size" aria-hidden="true">${idleCheckLabel}</span><span class="tc-update-check-content" aria-hidden="true">${checking ? html`<span class="tc-spinner"></span>${t('Checking…')}` : idleCheckLabel}</span></button>
+      ${view.due.length ? html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="updates.all" data-key="updates-all">${icon('circle-arrow-up')}${t('Update all · {count}', { count: displayNumber(view.due.length) })}</button>` : ''}`;
     return html`
       ${pageHead('updates', { actions: headActions })}
       ${pageNotices('updates')}
-      ${failures.length ? notice('warn', 'globe', M.plural(failures.length, 'source') + (failures.length === 1 ? ' couldn’t be checked' : ' couldn’t be checked'),
-        'Their last known releases are shown below.', html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="updates.failures" data-key="updates-failures">Details</button>`) : ''}
-      <section class="tc-section" aria-label="T3 Code" data-key="up-t3">${runtimeCard(s) || html`<div class="tc-group"><div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">This T3 Code doesn’t report its release, so it updates with the image.</span></div></div>`}</section>
-      ${section('up-available', 'Agents and tools', html`<div class="tc-group">
+      ${failures.length ? notice('warn', 'globe', ungrouped(failures.length, tn(failures.length, '{count} source couldn’t be checked', '{count} sources couldn’t be checked')),
+        t('Their last known releases are shown below.'), html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="updates.failures" data-key="updates-failures">${t('Details')}</button>`) : ''}
+      <section class="tc-section" aria-label="T3 Code" data-key="up-t3">${runtimeCard(s) || html`<div class="tc-group"><div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('This {product} doesn’t report its release, so it updates with the image.', { product: 'T3 Code' })}</span></div></div>`}</section>
+      ${section('up-available', t('Agents and tools'), html`<div class="tc-group">
         ${view.available.length || view.held.length ? html`<div class="tc-list">${view.available.map((row) => resourceRow(row))}${view.held.map((row) => resourceRow(Object.assign({}, row, { action: null, status: { dot: null, text: row.held.text } })))}</div>`
-          : html`<div class="tc-empty tc-empty--compact" role="status">${emptyIcon('circle-check')}<span class="tc-empty-title">${view.upgrades.length ? 'No regular updates available' : 'Everything is up to date'}</span><span class="tc-empty-desc">${checking ? 'Checking for newer releases…' : lastChecked ? 'Checked ' + lastChecked + '.' : 'Agents, toolchains, added tools and source control CLIs.'}</span></div>`}
-      </div>`, { actions: view.available.length && lastChecked && !checking ? muted('Checked ' + lastChecked) : null })}
-      ${view.upgrades.length ? section('up-major', 'Major upgrades', html`<div class="tc-group"><div class="tc-list">${view.upgrades.map(row => resourceRow(row))}</div><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Review data migrations separately. Update all and automatic updates keep the selected major version.</span></div></div>`) : ''}
-      ${section('up-auto', 'Automatic updates', html`<div class="tc-group">
+          : html`<div class="tc-empty tc-empty--compact" role="status">${emptyIcon('circle-check')}<span class="tc-empty-title">${view.upgrades.length ? t('No regular updates available') : t('Everything is up to date')}</span><span class="tc-empty-desc">${checking ? t('Checking for newer releases…') : lastChecked ? t('Checked {lastChecked}.', { lastChecked }) : t('Agents, toolchains, added tools and source control CLIs.')}</span></div>`}
+      </div>`, { actions: view.available.length && lastChecked && !checking ? muted(t('Checked {lastChecked}', { lastChecked })) : null })}
+      ${view.upgrades.length ? section('up-major', t('Major upgrades'), html`<div class="tc-group"><div class="tc-list">${view.upgrades.map(row => resourceRow(row))}</div><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${t('Review data migrations separately. Update all and automatic updates keep the selected major version.')}</span></div></div>`) : ''}
+      ${section('up-auto', t('Automatic updates'), html`<div class="tc-group">
         <div class="tc-list">${AUTO_KINDS.map((k) => autoRow(auto, k))}</div>
-        <div class="tc-card-foot">${icon(auto.busy ? 'loader-circle' : 'clock', 'tc-icon--sm')}<span>${auto.busy ? auto.busy + '. ' : ''}Installs wait until nothing has used this server for a while. ${auto.lastActivityText}.${auto.lastResult ? ' Last time: ' + auto.lastResult + '.' : ''}</span></div>
+        <div class="tc-card-foot">${icon(auto.busy ? 'loader-circle' : 'clock', 'tc-icon--sm')}<span>${auto.busy ? html`${t('{status}.', { status: auto.busy })} ` : ''}${t('Installs wait until nothing has used this server for a while. {activity}.', { activity: auto.lastActivityText })}${auto.lastResult ? html` ${t('Last time: {result}.', { result: auto.lastResult })}` : ''}</span></div>
       </div>`)}`;
   };
 
   // ----------------------------------------------------------------- more --
-  const THEMES = [['light', 'Light'], ['system', 'System'], ['dark', 'Dark']];
+  const THEMES = [['light', tc('theme', 'Light')], ['system', tc('theme', 'System')], ['dark', tc('theme', 'Dark')]];
   // T3 Code's language list, in the same order, each named in its own language.
   // The choice is T3's own setting, so T3 follows a change made here and Setup
   // follows one made in T3. An unknown saved value shows as the system default, as in T3.
@@ -1707,7 +1737,7 @@
     </select>`;
   };
   const languageRow = () => html`<div class="tc-row tc-row--compact" data-key="console-language-row"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('languages')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Language')}</span><span class="tc-status">${t('Shared with T3 Code in this browser.')}</span></div><div class="tc-row-actions">${languageSelect()}</div></div>`;
-  const themeSeg = (cls) => html`<div class="${cx('tc-seg', cls)}" role="group" aria-label="Theme">${THEMES.map(([mode, label]) => html`<button type="button" aria-pressed="${String(themeMode() === mode)}" data-cmd="theme" data-mode="${mode}">${label}</button>`)}</div>`;
+  const themeSeg = (cls) => html`<div class="${cx('tc-seg', cls)}" role="group" aria-label="${t('Theme')}">${THEMES.map(([mode, label]) => html`<button type="button" aria-pressed="${String(themeMode() === mode)}" data-cmd="theme" data-mode="${mode}">${label}</button>`)}</div>`;
   /** The phone's More: every page the tab bar has no room for, in the sidebar's groups. */
   const morePage = (s, n) => {
     const badges = M.navBadges(s, state.ports, ui);
@@ -1717,19 +1747,19 @@
       .filter((group) => group.pages.length);
     const aside = (route) => {
       const b = badges[route];
-      if (b && b.tone === 'warn') return html`<span class="tc-badge tc-badge--warn">${b.count === 1 ? 'Needs you' : b.count + ' need you'}</span>`;
+      if (b && b.tone === 'warn') return html`<span class="tc-badge tc-badge--warn">${ungrouped(b.count, tn(b.count, 'Needs you', '{count} need you'))}</span>`;
       return html`<span class="tc-linkrow-aside tc-truncate">${(said[route] || {}).text || ''}</span>`;
     };
     return html`
       ${pageHead('more')}
-      ${groups.map((group) => section('more-' + group.id, group.label || 'Pages', html`<div class="tc-group">${group.pages.map((page) => html`
+      ${groups.map((group) => section('more-' + group.id, group.label || t('Pages'), html`<div class="tc-group">${group.pages.map((page) => html`
         <a class="tc-linkrow" href="#${page.route}">${icon(page.icon)}<span class="tc-linkrow-label">${page.title}</span>${aside(page.route)}${icon('chevron-right')}</a>`)}</div>`))}
-      ${section('pm-app', 'Appearance', html`<div class="tc-group"><div class="tc-linkrow">Theme${EMBED ? html`<span class="tc-linkrow-aside">Follows T3 Code</span>` : themeSeg()}</div><div class="tc-linkrow">${t('Language')}<span class="tc-spacer"></span>${languageSelect('tc-language-more')}</div></div>`)}
-      ${section('pm-srv', 'This browser', html`<div class="tc-group">
+      ${section('pm-app', t('Appearance'), html`<div class="tc-group"><div class="tc-linkrow">${t('Theme')}${EMBED ? html`<span class="tc-linkrow-aside">${t('Follows {product}', { product: 'T3 Code' })}</span>` : themeSeg()}</div><div class="tc-linkrow">${t('Language')}<span class="tc-spacer"></span>${languageSelect('tc-language-more')}</div></div>`)}
+      ${section('pm-srv', t('This browser'), html`<div class="tc-group">
         ${EMBED
-          ? html`<a class="tc-linkrow" href="${BASE + '/' + location.hash}" target="_blank" rel="noopener" data-open-tab>${icon('layout-dashboard')}<span class="tc-linkrow-label">Open in a new tab</span><span class="tc-spacer"></span>${icon('external-link')}</a>`
-          : html`<a class="tc-linkrow" href="${t3Url()}" target="_blank" rel="noopener">${icon('layout-dashboard')}<span class="tc-linkrow-label">Open T3 Code</span><span class="tc-spacer"></span>${icon('external-link')}</a>`}
-        ${viaT3(s) ? '' : html`<button class="tc-linkrow" type="button" data-cmd="lock">${icon('lock')}<span class="tc-linkrow-label">Lock this browser</span></button>`}
+          ? html`<a class="tc-linkrow" href="${BASE + '/' + location.hash}" target="_blank" rel="noopener" data-open-tab>${icon('layout-dashboard')}<span class="tc-linkrow-label">${t('Open in a new tab')}</span><span class="tc-spacer"></span>${icon('external-link')}</a>`
+          : html`<a class="tc-linkrow" href="${t3Url()}" target="_blank" rel="noopener">${icon('layout-dashboard')}<span class="tc-linkrow-label">${t('Open {product}', { product: 'T3 Code' })}</span><span class="tc-spacer"></span>${icon('external-link')}</a>`}
+        ${viaT3(s) ? '' : html`<button class="tc-linkrow" type="button" data-cmd="lock">${icon('lock')}<span class="tc-linkrow-label">${t('Lock this browser')}</span></button>`}
       </div>`)}`;
   };
 
@@ -1763,22 +1793,22 @@
     const busy = contextSwitching.has(row.id);
     const shared = M.contextView(state.status).present;
     const options = [
-      ['shared', 'Shared', !shared && row.mode !== 'shared'],
-      ['separate', 'Own file', false],
-      ['none', 'Nothing', false],
+      ['shared', tc('status', 'Shared'), !shared && row.mode !== 'shared'],
+      ['separate', t('Own file'), false],
+      ['none', t('Nothing'), false],
     ];
     return html`
     <div class="tc-reads-row tc-context-provider" data-key="row-${row.key}">
       ${tile(row)}
       <div class="tc-row-main">
         <div class="tc-row-title"><span class="tc-row-name">${row.name}</span>${badge(row.badge)}</div>
-        ${row.error ? statusLine(row.status) : html`<span class="tc-reads-path">${row.mode === 'shared' ? icon('link') : ''}<code title="${row.path || ''}">${T3SkillModel.displayPath(row.path, state.status?.paths?.volume) || row.ownFile}</code>${row.mode === 'shared' ? html`<span>→ shared</span>` : ''}${row.mode === 'separate' && typeof row.bytes === 'number' ? html`<span>${M.formatBytes(row.bytes)}</span>` : ''}${row.mode === 'separate' ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="context.provider.edit" data-id="${row.id}" aria-label="Edit ${row.name}’s ${row.ownFile}"${busy ? raw(' disabled') : ''}>Edit</button>` : ''}</span>`}
+        ${row.error ? statusLine(row.status) : html`<span class="tc-reads-path">${row.mode === 'shared' ? icon('link') : ''}<code title="${row.path || ''}">${T3SkillModel.displayPath(row.path, state.status?.paths?.volume) || row.ownFile}</code>${row.mode === 'shared' ? html`<span>${t('→ shared')}</span>` : ''}${row.mode === 'separate' && typeof row.bytes === 'number' ? html`<span>${M.formatBytes(row.bytes)}</span>` : ''}${row.mode === 'separate' ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="context.provider.edit" data-id="${row.id}" aria-label="${t('Edit {name}’s {file}', { name: row.name, file: row.ownFile })}"${busy ? raw(' disabled') : ''}>${tc('button', 'Edit')}</button>` : ''}</span>`}
       </div>
-      <div class="tc-seg" role="group" aria-label="What ${row.name} reads">${options.map(([mode, label, off]) => html`<button type="button" data-key="instruction-mode-${row.id}-${mode}" data-cmd="context.provider.mode" data-id="${row.id}" data-mode="${mode}" aria-pressed="${String((row.mode || 'none') === mode)}" aria-label="${mode === 'separate' ? 'Own ' + row.ownFile : label}" title="${off ? 'Write the shared AGENTS.md first' : mode === 'separate' ? 'Use ' + row.ownFile : label}"${busy || row.error || off ? raw(' disabled') : ''}>${label}</button>`)}</div>
+      <div class="tc-seg" role="group" aria-label="${t('What {name} reads', { name: row.name })}">${options.map(([mode, label, off]) => html`<button type="button" data-key="instruction-mode-${row.id}-${mode}" data-cmd="context.provider.mode" data-id="${row.id}" data-mode="${mode}" aria-pressed="${String((row.mode || 'none') === mode)}" aria-label="${mode === 'separate' ? t('Own {file}', { file: row.ownFile }) : label}" title="${off ? t('Write the shared {file} first', { file: 'AGENTS.md' }) : mode === 'separate' ? t('Use {file}', { file: row.ownFile }) : label}"${busy || row.error || off ? raw(' disabled') : ''}>${label}</button>`)}</div>
     </div>`;
   };
 
-  const CONTEXT_TABS = [['instructions', 'Instructions'], ['skills', 'Skills'], ['plugins', 'Plugins']];
+  const CONTEXT_TABS = [['instructions', t('Instructions')], ['skills', t('Skills')], ['plugins', t('Plugins')]];
   /** Instructions, skills and plugins share a page, each at its own address. */
   const instructionsPage = (s) => {
     const tab = state.contextTab;
@@ -1789,20 +1819,20 @@
       ? skillsUI.content()
       : tab === 'plugins' ? pluginsUI.content()
       : html`
-        ${view.error ? notice('danger', 'circle-alert', 'Couldn’t read the instructions', view.error) : ''}
-        <div class="tc-ins-grid"><section class="tc-ins-section"><div class="tc-ins-section-head"><h2 class="tc-insp-label">Shared instructions</h2><span class="tc-hint">${M.contextAgentsMdRow(s).readers.length ? 'Read by ' + M.listOf(M.contextAgentsMdRow(s).readers) : 'No agents set to Shared'}</span></div><div class="tc-group">
-          ${view.error && !view.present ? html`<div class="tc-empty tc-ins-empty" role="status">${emptyIcon('triangle-alert')}<span class="tc-empty-title">Shared instructions unavailable</span><span class="tc-empty-desc">Read the file before making changes. Refresh to try again.</span><button class="tc-btn tc-btn--sm" type="button" data-cmd="refresh">${icon('refresh-cw')}Try again</button></div>` : view.present ? html`<div class="tc-doc-head"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('file-text')}</span><div class="tc-row-main"><strong>AGENTS.md</strong><span class="tc-hint" title="${M.absTime(s.context?.agentsMd?.modifiedAt)}">${M.formatBytes(view.bytes)}${s.context?.agentsMd?.modifiedAt ? ' · saved ' + M.relTime(s.context.agentsMd.modifiedAt, now()) : ''}</span></div>${!view.error ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-cmd="context.menu" aria-label="Shared instructions actions">${icon('ellipsis')}</button><button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="context.edit">${icon('pencil')}Edit</button>` : html`<span class="tc-badge tc-badge--warn">Unavailable</span>`}</div>
-            <div class="tc-doc-preview" data-preview-state="${instructionsPreview.loading ? 'loading' : instructionsPreview.error ? 'error' : 'content'}">${instructionsPreview.loading ? html`<p class="tc-hint" role="status">Reading shared instructions…</p>` : instructionsPreview.error ? notice('warn', 'triangle-alert', 'Preview unavailable', instructionsPreview.error, html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="context.preview.retry">Retry preview</button>`) : T3SkillInspector.code(previewLines.slice(0, 18).join('\n'), 'Shared AGENTS.md preview')}</div>
-            <div class="tc-card-foot tc-doc-foot"><code>${T3SkillModel.displayPath(s.context?.agentsMd?.path || '', s.paths?.volume)}</code><span>${previewLines.length > 18 && !instructionsPreview.loading && !instructionsPreview.error ? 'First 18 lines · ' : ''}On the state volume</span></div>` : html`<div class="tc-empty tc-ins-empty">${emptyIcon('file-text')}<span class="tc-empty-title">No shared instructions yet</span><span class="tc-empty-desc">Write them once and every agent set to Shared reads them.</span><button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="context.edit">${icon('pencil')}Write AGENTS.md</button></div>`}
-        </div></section><section class="tc-ins-section"><div class="tc-ins-section-head"><h2 class="tc-insp-label">What each agent reads</h2></div><div class="tc-group">
+        ${view.error ? notice('danger', 'circle-alert', t('Couldn’t read the instructions'), view.error) : ''}
+        <div class="tc-ins-grid"><section class="tc-ins-section"><div class="tc-ins-section-head"><h2 class="tc-insp-label">${t('Shared instructions')}</h2><span class="tc-hint">${M.contextAgentsMdRow(s).readers.length ? t('Read by {list}', { list: listOf(M.contextAgentsMdRow(s).readers) }) : t('No agents set to Shared')}</span></div><div class="tc-group">
+          ${view.error && !view.present ? html`<div class="tc-empty tc-ins-empty" role="status">${emptyIcon('triangle-alert')}<span class="tc-empty-title">${t('Shared instructions unavailable')}</span><span class="tc-empty-desc">${t('Read the file before making changes. Refresh to try again.')}</span><button class="tc-btn tc-btn--sm" type="button" data-cmd="refresh">${icon('refresh-cw')}${t('Try again')}</button></div>` : view.present ? html`<div class="tc-doc-head"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('file-text')}</span><div class="tc-row-main"><strong>AGENTS.md</strong><span class="tc-hint" title="${M.absTime(s.context?.agentsMd?.modifiedAt)}">${s.context?.agentsMd?.modifiedAt ? t('{size} · saved {time}', { size: M.formatBytes(view.bytes), time: M.relTime(s.context.agentsMd.modifiedAt, now()) }) : M.formatBytes(view.bytes)}</span></div>${!view.error ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-cmd="context.menu" aria-label="${t('Shared instructions actions')}">${icon('ellipsis')}</button><button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="context.edit">${icon('pencil')}${tc('button', 'Edit')}</button>` : html`<span class="tc-badge tc-badge--warn">${tc('status', 'Unavailable')}</span>`}</div>
+            <div class="tc-doc-preview" data-preview-state="${instructionsPreview.loading ? 'loading' : instructionsPreview.error ? 'error' : 'content'}">${instructionsPreview.loading ? html`<p class="tc-hint" role="status">${t('Reading shared instructions…')}</p>` : instructionsPreview.error ? notice('warn', 'triangle-alert', t('Preview unavailable'), instructionsPreview.error, html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="context.preview.retry">${t('Retry preview')}</button>`) : T3SkillInspector.code(previewLines.slice(0, 18).join('\n'), t('Shared {file} preview', { file: 'AGENTS.md' }))}</div>
+            <div class="tc-card-foot tc-doc-foot"><code>${T3SkillModel.displayPath(s.context?.agentsMd?.path || '', s.paths?.volume)}</code><span>${previewLines.length > 18 && !instructionsPreview.loading && !instructionsPreview.error ? t('First {count} lines · On the state volume', { count: displayNumber(18) }) : t('On the state volume')}</span></div>` : html`<div class="tc-empty tc-ins-empty">${emptyIcon('file-text')}<span class="tc-empty-title">${t('No shared instructions yet')}</span><span class="tc-empty-desc">${t('Write them once and every agent set to Shared reads them.')}</span><button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="context.edit">${icon('pencil')}${t('Write {file}', { file: 'AGENTS.md' })}</button></div>`}
+        </div></section><section class="tc-ins-section"><div class="tc-ins-section-head"><h2 class="tc-insp-label">${t('What each agent reads')}</h2></div><div class="tc-group">
           ${rows.length ? html`<div class="tc-list">${rows.map(contextProviderRow)}</div>`
-            : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">No agent that reads global instructions is installed.</span></div>`}
-          <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Switching away from an own file keeps it as a backup next to it.</span></div>
-        </div><p class="tc-hint">All eight agents can use shared or separate instructions. Cursor loads this file through T3’s SDK integration. Other native rules and repository instructions still apply.</p></section></div><p class="tc-hint tc-ins-session-note">Agents read instructions when a session starts. Start a new one after you save.</p>`;
+            : html`<div class="tc-empty tc-empty--compact"><span class="tc-empty-desc">${t('No agent that reads global instructions is installed.')}</span></div>`}
+          <div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${t('Switching away from an own file keeps it as a backup next to it.')}</span></div>
+        </div><p class="tc-hint">${t('All eight agents can use shared or separate instructions. {cursor} loads this file through {brand}’s SDK integration. Other native rules and repository instructions still apply.', { cursor: 'Cursor', brand: 'T3' })}</p></section></div><p class="tc-hint tc-ins-session-note">${t('Agents read instructions when a session starts. Start a new one after you save.')}</p>`;
     return html`
-      <header class="tc-instructions-phone-head"><a class="tc-btn tc-btn--ghost" href="#more">${icon('chevron-right', 'tc-back-icon')}Setup</a><h1>Instructions & skills</h1>${EMBED ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon" type="button" data-cmd="embed.close" aria-label="Close setup">${icon('x')}</button>` : html`<a class="tc-btn tc-btn--ghost tc-btn--icon" href="${T3Routes.docUrl('context-management.md', s.image?.version)}" target="_blank" rel="noopener" aria-label="Instructions and skills guide">${icon('info')}</a>`}</header>
+      <header class="tc-instructions-phone-head"><a class="tc-btn tc-btn--ghost" href="#more">${icon('chevron-right', 'tc-back-icon')}${t('Setup')}</a><h1>${t('Instructions & skills')}</h1>${EMBED ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon" type="button" data-cmd="embed.close" aria-label="${t('Close setup')}">${icon('x')}</button>` : html`<a class="tc-btn tc-btn--ghost tc-btn--icon" href="${T3Routes.docUrl('context-management.md', s.image?.version)}" target="_blank" rel="noopener" aria-label="${t('Instructions and skills guide')}">${icon('info')}</a>`}</header>
       ${pageHead('instructions')}
-      <div class="tc-tabs" role="tablist" aria-label="Instructions and skills" data-key="cx-tabs">${CONTEXT_TABS.map(([value, label]) => html`<button class="tc-tab-button" type="button" role="tab" id="cx-tab-${value}" aria-controls="cx-panel" aria-selected="${String(tab === value)}" tabindex="${tab === value ? '0' : '-1'}" data-cmd="context.tab" data-value="${value}">${label}${value === 'skills' && skillsUI.count() ? html` <span class="tc-tab-count">${skillsUI.count()}</span>` : ''}</button>`)}</div>
+      <div class="tc-tabs" role="tablist" aria-label="${t('Instructions and skills')}" data-key="cx-tabs">${CONTEXT_TABS.map(([value, label]) => html`<button class="tc-tab-button" type="button" role="tab" id="cx-tab-${value}" aria-controls="cx-panel" aria-selected="${String(tab === value)}" tabindex="${tab === value ? '0' : '-1'}" data-cmd="context.tab" data-value="${value}">${label}${value === 'skills' && skillsUI.count() ? html` <span class="tc-tab-count">${displayNumber(skillsUI.count())}</span>` : ''}</button>`)}</div>
       ${pageNotices('instructions')}
       <div class="tc-tabpanel" role="tabpanel" id="cx-panel" aria-labelledby="cx-tab-${tab}" data-key="cx-panel-${tab}">${panel}</div>`;
   };
@@ -1819,8 +1849,8 @@
   };
 
   const readMarkdownFile = async (file, maxBytes) => {
-    if (!/\.md$/i.test(file.name)) throw new Error('Choose a Markdown (.md) file.');
-    if (file.size > maxBytes) throw new Error('File too large (' + (maxBytes / 1024) + ' KB max).');
+    if (!/\.md$/i.test(file.name)) throw new Error(t('Choose a Markdown (.md) file.'));
+    if (file.size > maxBytes) throw new Error(t('File too large ({limit} KB max).', { limit: displayNumber(maxBytes / 1024) }));
     return file.text();
   };
 
@@ -1830,23 +1860,23 @@
     const providerRow = provider ? M.contextProviderRows(state.status).find(row => row.id === provider) : null;
     const providerName = providerRow?.name || provider;
     const filename = providerRow?.ownFile || 'AGENTS.md';
-    const title = provider ? providerName + '’s ' + filename : 'Shared AGENTS.md';
+    const title = provider ? t('{provider}’s {file}', { provider: providerName, file: filename }) : t('Shared {file}', { file: 'AGENTS.md' });
     const readers = M.contextAgentsMdRow(state.status).readers;
     const isDirty = () => !contextEditor.readError && contextEditor.content !== contextEditor.original;
     const beforeUnload = event => { if (contextEditor.saving || isDirty()) { event.preventDefault(); event.returnValue = ''; } };
     const close = async () => {
-      if (contextEditor.saving) { Kit.announce('Wait for instructions to finish saving before leaving'); return false; }
+      if (contextEditor.saving) { Kit.announce(t('Wait for instructions to finish saving before leaving')); return false; }
       if (isDirty()) {
-        const confirmed = await Kit.confirm({ title: 'Discard these instruction changes?', body: 'Your unsaved changes will be lost. You can keep editing and download a copy first.', confirm: 'Discard draft', tone: 'danger' });
+        const confirmed = await Kit.confirm({ title: t('Discard these instruction changes?'), body: t('Your unsaved changes will be lost. You can keep editing and download a copy first.'), confirm: t('Discard draft'), tone: 'danger' });
         if (!confirmed || contextEditor.layer !== layer) return false;
       }
       if (contextEditor.layer !== layer) return false;
       layer.close('cancel'); return true;
     };
-    const editor = T3CodeEditor.create({ id: 'cx-input', label: title, describedBy: 'cx-meta', placeholder: provider ? '# ' + providerName + ' instructions\n\nWrite guidance only ' + providerName + ' should follow.' : '# Instructions\n\nWrite guidance every agent reading this file should follow.' });
+    const editor = T3CodeEditor.create({ id: 'cx-input', label: title, describedBy: 'cx-meta', placeholder: provider ? t('# {provider} instructions\n\nWrite guidance only {provider} should follow.', { provider: providerName }) : t('# Instructions\n\nWrite guidance every agent reading this file should follow.') });
     contextEditor.requestClose = close;
-    const editorMeta = () => contextEditor.loading ? 'Loading…'
-      : M.formatBytes(new TextEncoder().encode(contextEditor.content).length) + ' · ' + (isDirty() ? 'Unsaved changes' : contextEditor.revision ? 'Saved' : 'New file');
+    const editorMeta = () => contextEditor.loading ? t('Loading…')
+      : t('{size} · {status}', { size: M.formatBytes(new TextEncoder().encode(contextEditor.content).length), status: isDirty() ? t('Unsaved changes') : contextEditor.revision ? tc('status', 'Saved') : t('New file') });
     contextEditor.layer = Kit.open({
       kind: 'center',
       panel: { tag: 'div', class: 'tc-sheet tc-context-sheet ' + (Kit.isPhone() ? 'tc-sheet--bottom' : 'tc-sheet--inset'), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cx-title' },
@@ -1854,15 +1884,15 @@
       backdrop: 'ignore',
       onEscape: () => { if (!editor.escape()) void close(); },
       render: () => html`
-        <div class="tc-sheet-head">${provider ? tile({ mark: provider }, 'lg') : html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('book-open')}</span>`}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="cx-title">${title}</h2><span class="tc-small tc-muted">${provider ? 'Only ' + providerName + ' reads this file' : readers.length ? 'Read by ' + M.listOf(readers) : 'For every agent set to read it'}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close"${contextEditor.saving ? raw(' disabled') : ''}>${icon('x')}</button></div>
+        <div class="tc-sheet-head">${provider ? tile({ mark: provider }, 'lg') : html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('book-open')}</span>`}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="cx-title">${title}</h2><span class="tc-small tc-muted">${provider ? t('Only {provider} reads this file', { provider: providerName }) : readers.length ? t('Read by {list}', { list: listOf(readers) }) : t('For every agent set to read it')}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}"${contextEditor.saving ? raw(' disabled') : ''}>${icon('x')}</button></div>
         <div class="tc-sheet-body">
-          ${contextEditor.error ? notice('danger', 'circle-alert', 'Could not load or save instructions', contextEditor.error) : ''}
+          ${contextEditor.error ? notice('danger', 'circle-alert', t('Could not load or save instructions'), contextEditor.error) : ''}
           ${provider && contextEditor.path ? html`<span class="tc-hint tc-context-path" title="${contextEditor.path}">${contextEditor.path}</span>` : ''}
-          <div class="tc-editor-toolbar"><label class="tc-label" for="cx-input">${filename}</label><div class="tc-editor-tools"><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="upload" title="Replace this draft from a Markdown file"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('upload')}Upload</button><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="download" title="Download, including unsaved edits"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('download')}Download</button><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="copy"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('copy')}Copy</button></div><input id="cx-file" data-key="cx-file" type="file" accept=".md,text/markdown" aria-label="Upload instructions Markdown" hidden></div>
+          <div class="tc-editor-toolbar"><label class="tc-label" for="cx-input">${filename}</label><div class="tc-editor-tools"><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="upload" title="${t('Replace this draft from a Markdown file')}"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('upload')}${tc('button', 'Upload')}</button><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="download" title="${t('Download, including unsaved edits')}"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('download')}${tc('button', 'Download')}</button><button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-sheet="copy"${contextEditor.loading || contextEditor.saving || contextEditor.readError ? raw(' disabled') : ''}>${icon('copy')}${tc('button', 'Copy')}</button></div><input id="cx-file" data-key="cx-file" type="file" accept=".md,text/markdown" aria-label="${t('Upload instructions Markdown')}" hidden></div>
           ${editor.markup()}
-          <div class="tc-editor-meta"><span id="cx-meta" data-key="cx-meta">${editorMeta()}</span><span>${provider ? 'Saving updates this file wherever it is used. Symlinks stay in place.' : 'Agents with a file of their own keep it.'}<span class="tc-desk-only"> Ctrl/⌘ S to save.</span></span></div>
+          <div class="tc-editor-meta"><span id="cx-meta" data-key="cx-meta">${editorMeta()}</span><span>${provider ? t('Saving updates this file wherever it is used. Symlinks stay in place.') : t('Agents with a file of their own keep it.')}<span class="tc-desk-only"> ${t('{shortcut} to save.', { shortcut: 'Ctrl/⌘ S' })}</span></span></div>
         </div>
-        <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close"${contextEditor.saving ? raw(' disabled') : ''}>Cancel</button><button class="tc-btn tc-btn--primary" type="button" data-sheet="save"${!isDirty() || contextEditor.loading || contextEditor.saving ? raw(' disabled') : ''}>${contextEditor.saving ? 'Saving…' : 'Save'}</button></div>`,
+        <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close"${contextEditor.saving ? raw(' disabled') : ''}>${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="button" data-sheet="save"${!isDirty() || contextEditor.loading || contextEditor.saving ? raw(' disabled') : ''}>${contextEditor.saving ? t('Saving…') : tc('button', 'Save')}</button></div>`,
       onRender: layer => editor.sync(layer.panel, { value: contextEditor.content, disabled: contextEditor.loading || contextEditor.saving || contextEditor.readError }),
       focus: '#cx-input',
       onClose: () => { editor.destroy(); window.removeEventListener('beforeunload', beforeUnload); contextEditor.layer = null; contextEditor.requestClose = null; },
@@ -1913,7 +1943,7 @@
       if (what === 'close') await close();
       else if (what === 'upload') panel.querySelector('#cx-file').click();
       else if (what === 'download') downloadMarkdown(filename, contextEditor.content);
-      else if (what === 'copy') Kit.copy(contextEditor.content, action, filename + ' copied');
+      else if (what === 'copy') Kit.copy(contextEditor.content, action, t('{file} copied', { file: filename }));
       else if (what === 'save') {
         if (!isDirty() || contextEditor.loading || contextEditor.saving) return;
         contextEditor.saving = true;
@@ -1927,7 +1957,9 @@
         if (!save.ok) { contextEditor.error = save.error; contextEditor.layer.render(); return; }
         contextEditor.layer.close('saved');
         const skipped = (save.data?.reconcile?.skipped || []).filter((target) => !target.preserved);
-        Kit.toast(provider ? 'Saved ' + providerName + '’s ' + filename : 'Saved the shared AGENTS.md', skipped.length ? { tone: 'warn', detail: skipped.map((t) => t.provider + ': ' + t.reason).join('; ') } : undefined);
+        const details = skipped.map(item => t('{provider}: {reason}', { provider: item.provider, reason: item.reason }));
+        Kit.toast(provider ? t('Saved {provider}’s {file}', { provider: providerName, file: filename }) : t('Saved the shared {file}', { file: 'AGENTS.md' }),
+          details.length ? { tone: 'warn', detail: T3I18n.locale === 'en' ? details.join('; ') : T3I18n.list(details) } : undefined);
         loadStatus();
       }
     });
@@ -1953,7 +1985,7 @@
   const PAGES = {
     files: () => html`${filesUI.phoneHead()}${pageHead('files')}${filesUI.content()}`,
     overview: overviewPage, access: accessPage, agents: agentsPage, instructions: instructionsPage,
-    mcp: () => html`${mcpUI.phoneHead()}${pageHead('mcp', { sub: 'Servers your agents can start or connect to. Define one once, then add it to the agents you choose.' })}${mcpUI.content()}`,
+    mcp: () => html`${mcpUI.phoneHead()}${pageHead('mcp', { sub: t('Servers your agents can start or connect to. Define one once, then add it to the agents you choose.') })}${mcpUI.content()}`,
     vault: () => html`${pageHead('vault')}${credentialsUI.content()}`,
     gateways: () => html`${gatewaysUI.phoneHead()}${pageHead('gateways')}${gatewaysUI.content()}`,
     services: () => html`${pageHead('services')}${servicesUI.content()}`,
@@ -1970,7 +2002,7 @@
     const count = badge.kind === 'warn' || badge.kind === 'count';
     return { cls: count ? 'tc-nav-badge tc-badge tc-badge--' + (badge.kind === 'warn' ? 'warn' : 'info') + ' tc-badge--count'
       : 'tc-nav-badge tc-nav-mark tc-nav-mark--' + badge.kind,
-    text: count ? String(badge.count) : '', title: badge.label };
+    text: count ? displayNumber(badge.count) : '', title: badge.label };
   };
 
   const renderShell = (s, n) => {
@@ -1994,9 +2026,9 @@
     const server = s.server || {};
     const image = s.image || {};
     patch($('server-card'), html`
-      <div class="tc-server-row">${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}<strong>${server.ok ? 'Running' : 'Not answering'}</strong></div>
-      <div class="tc-server-row"><span class="tc-mono tc-truncate" title="${['T3 Code ' + (server.version || ''), 'image ' + (M.imageLabel(image).full || 'unversioned')].join(' · ')}">${M.imageLabel(image).text || 'unversioned build'}</span></div>`);
-    patch($('phone-status'), html`${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}${server.ok ? 'Running' : 'Down'}`);
+      <div class="tc-server-row">${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}<strong>${server.ok ? tc('status', 'Running') : tc('status', 'Not answering')}</strong></div>
+      <div class="tc-server-row"><span class="tc-mono tc-truncate" title="${t('{product} {version} · image {image}', { version: server.version || '', image: M.imageLabel(image).full || tc('status', 'unversioned'), product: 'T3 Code' })}">${M.imageLabel(image).text || t('unversioned build')}</span></div>`);
+    patch($('phone-status'), html`${dot(server.ok ? 'ok' : 'danger', server.ok && 'tc-dot--live')}${server.ok ? tc('status', 'Running') : tc('status', 'Down')}`);
     for (const link of document.querySelectorAll('[data-open-t3]')) if (link.getAttribute('href') !== t3Url()) link.setAttribute('href', t3Url());
     for (const link of document.querySelectorAll('[data-open-tab]')) if (link.getAttribute('href') !== BASE + '/' + location.hash) link.setAttribute('href', BASE + '/' + location.hash);
   };
@@ -2015,14 +2047,14 @@
       if ($('current-page-compact').textContent !== title) $('current-page-compact').textContent = title;
       const attention = M.attentionCount(s, null, ui);
       $('page-attention').hidden = attention === 0;
-      $('setup-pages').setAttribute('aria-label', 'Setup, ' + title + '. ' + (attention ? attention + (attention === 1 ? ' thing needs you. ' : ' things need you. ') : '') + 'Choose a page');
+      $('setup-pages').setAttribute('aria-label', attention ? ungrouped(attention, tn(attention, 'Setup, {title}. {count} thing needs you. Choose a page', 'Setup, {title}. {count} things need you. Choose a page', { title })) : t('Setup, {title}. Choose a page', { title }));
     }
     const guide = $('page-guide');
     guide.hidden = !pageInfo?.doc;
     if (pageInfo?.doc) {
       const href = T3Routes.docUrl(pageInfo.doc, s?.image?.version);
       if (guide.getAttribute('href') !== href) guide.setAttribute('href', href);
-      guide.setAttribute('aria-label', pageInfo.title + ' guide');
+      guide.setAttribute('aria-label', t('{title} guide', { title: pageInfo.title }));
     }
     if (s) renderShell(s, n);
     const route = state.route;
@@ -2044,18 +2076,18 @@
     const badgeMarkup = badge => {
       if (!badge) return '';
       const count = badge.kind === 'warn' || badge.kind === 'count';
-      return html`<span class="${count ? 'tc-nav-badge tc-badge tc-badge--' + (badge.kind === 'warn' ? 'warn' : 'info') + ' tc-badge--count' : 'tc-nav-badge tc-nav-mark tc-nav-mark--' + badge.kind}" aria-label="${badge.label}">${count ? badge.count : ''}</span>`;
+      return html`<span class="${count ? 'tc-nav-badge tc-badge tc-badge--' + (badge.kind === 'warn' ? 'warn' : 'info') + ' tc-badge--count' : 'tc-nav-badge tc-nav-mark tc-nav-mark--' + badge.kind}" aria-label="${badge.label}">${count ? displayNumber(badge.count) : ''}</span>`;
     };
     const rect = trigger.getBoundingClientRect();
     Kit.menu(trigger, {
-      label: 'Setup pages', className: 'tc-pagemenu', cancel: false, radioIcons: true, swipeDismiss: true,
+      label: t('Setup pages'), className: 'tc-pagemenu', cancel: false, radioIcons: true, swipeDismiss: true,
       at: { x: rect.left, y: rect.bottom + 4 },
-      header: html`<div class="tc-pagemenu-head" data-menu-drag><span class="tc-pagemenu-tile">${icon('server-cog')}</span><div><strong>Setup</strong><span>${location.host}</span></div></div>`,
+      header: html`<div class="tc-pagemenu-head" data-menu-drag><span class="tc-pagemenu-tile">${icon('server-cog')}</span><div><strong>${t('Setup')}</strong><span>${location.host}</span></div></div>`,
       groups: model.groups.map(group => ({ label: group.label, items: group.pages.map(page => ({
         label: page.title, icon: page.icon, radio: true, checked: page.route === model.current, current: page.route === model.current,
         trailing: badgeMarkup(page.badge), run: () => go(page.route),
       })) })),
-      footer: html`<div class="tc-pagemenu-status">${dot(model.status.ok ? 'ok' : 'danger')}<span>${state.status ? model.status.text : 'Connecting'}${model.status.version ? ' · ' + model.status.version : ''}</span></div><a href="${BASE + '/' + location.hash}" target="_blank" rel="noopener">Open in a new tab ${icon('external-link')}</a>${info?.doc ? html`<a href="${T3Routes.docUrl(info.doc, state.status?.image?.version)}" target="_blank" rel="noopener" aria-label="${info.title + ' guide'}">Guide ${icon('info')}</a>` : ''}`,
+      footer: html`<div class="tc-pagemenu-status">${dot(model.status.ok ? 'ok' : 'danger')}<span>${state.status ? model.status.text : tc('status', 'Connecting')}${model.status.version ? ' · ' + model.status.version : ''}</span></div><a href="${BASE + '/' + location.hash}" target="_blank" rel="noopener">${t('Open in a new tab')} ${icon('external-link')}</a>${info?.doc ? html`<a href="${T3Routes.docUrl(info.doc, state.status?.image?.version)}" target="_blank" rel="noopener" aria-label="${t('{title} guide', { title: info.title })}">${t('Guide')} ${icon('info')}</a>` : ''}`,
     });
   };
   // #agents, or an address a page had before it moved (#devices once it is
@@ -2149,9 +2181,8 @@
     document.documentElement.setAttribute('data-theme-mode', mode);
     const toggle = $('theme-toggle');
     if (toggle) {
-      const next = { system: 'light', light: 'dark', dark: 'system' }[mode];
       toggle.innerHTML = String(icon(mode === 'system' ? 'monitor' : mode === 'dark' ? 'moon' : 'sun'));
-      toggle.setAttribute('aria-label', 'Theme: ' + (mode === 'system' ? 'following the system' : mode) + '. Switch to ' + (next === 'system' ? 'the system theme' : next));
+      toggle.setAttribute('aria-label', mode === 'system' ? t('Theme: following the system. Switch to light') : mode === 'light' ? t('Theme: light. Switch to dark') : t('Theme: dark. Switch to the system theme'));
       toggle.title = toggle.getAttribute('aria-label');
     }
   };
@@ -2172,17 +2203,17 @@
 
   // Pieces of a sheet that walks through numbered steps: the agent sign-ins
   // and T3 Connect's both.
-  const sheetQr = (st) => st.qr ? html`<div class="tc-qr tc-qr--sm tc-desk-only" role="img" aria-label="QR code for the sign-in page" data-keep>${qrSvg(st.qr)}</div>` : '';
+  const sheetQr = (st) => st.qr ? html`<div class="tc-qr tc-qr--sm tc-desk-only" role="img" aria-label="${t('QR code for the sign-in page')}" data-keep>${qrSvg(st.qr)}</div>` : '';
   const sheetWaiting = (text, extra) => html`<div class="tc-op tc-op--quiet"><span class="tc-op-line">${raw('<span class="tc-spinner tc-info" aria-hidden="true"></span>')}<span>${text}</span></span><span class="tc-op-pct">${extra || ''}</span></div>`;
-  const sheetStep = (n, title, stateName, body) => html`<div class="tc-sheet-step"${stateName ? raw(' data-state="' + stateName + '"') : ''}><span class="tc-step-mark">${stateName === 'done' ? icon('check') : String(n)}</span><div class="tc-sheet-step-body"><span class="${cx('tc-sheet-step-title', !stateName && 'tc-muted')}">${title}</span>${body || ''}</div></div>`;
+  const sheetStep = (n, title, stateName, body) => html`<div class="tc-sheet-step"${stateName ? raw(' data-state="' + stateName + '"') : ''}><span class="tc-step-mark">${stateName === 'done' ? icon('check') : displayNumber(n)}</span><div class="tc-sheet-step-body"><span class="${cx('tc-sheet-step-title', !stateName && 'tc-muted')}">${title}</span>${body || ''}</div></div>`;
   /** A device-code sign-in's first two steps: the page to open, and the code to enter there. */
   const deviceSteps = (st) => {
     const left = st.expiresAt ? M.countdown(st.expiresAt - now()) : null;
     return html`
-      ${sheetStep(1, 'Open the device page', 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${copyField(st.url, { actions: copyButton(st.url, 'Copy device page link', { iconOnly: true }) })}<a class="tc-btn tc-btn--sm tc-self-start" href="${st.url}" target="_blank" rel="noopener">${icon('external-link')}Open device page</a>${st.qr ? html`<span class="tc-hint tc-desk-only">Or scan to approve on your phone.</span>` : ''}</div>${sheetQr(st)}</div>`)}
-      ${sheetStep(2, 'Enter this code there', 'active', st.code
-        ? html`${copyField(st.code, { code: true })}${sheetWaiting('Waiting for you to approve…', left ? 'expires in ' + left : '')}`
-        : sheetWaiting('Waiting for the code…'))}`;
+      ${sheetStep(1, t('Open the device page'), 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${copyField(st.url, { actions: copyButton(st.url, t('Copy device page link'), { iconOnly: true }) })}<a class="tc-btn tc-btn--sm tc-self-start" href="${st.url}" target="_blank" rel="noopener">${icon('external-link')}${t('Open device page')}</a>${st.qr ? html`<span class="tc-hint tc-desk-only">${t('Or scan to approve on your phone.')}</span>` : ''}</div>${sheetQr(st)}</div>`)}
+      ${sheetStep(2, t('Enter this code there'), 'active', st.code
+        ? html`${copyField(st.code, { code: true })}${sheetWaiting(t('Waiting for you to approve…'), left ? t('expires in {time}', { time: left }) : '')}`
+        : sheetWaiting(t('Waiting for the code…')))}`;
   };
 
   /** What signs in through this sheet: an agent, or az's device code. */
@@ -2194,59 +2225,59 @@
     const qr = sheetQr(st);
     const waiting = sheetWaiting;
     const step = sheetStep;
-    const openPage = (label) => html`<div class="tc-signin-open"><a class="tc-btn" href="${st.url}" target="_blank" rel="noopener">${icon('external-link')}${label}</a>${copyButton(st.url, 'Copy the sign-in link', { iconOnly: true, size: '' })}</div>`;
+    const openPage = (label) => html`<div class="tc-signin-open"><a class="tc-btn" href="${st.url}" target="_blank" rel="noopener">${icon('external-link')}${label}</a>${copyButton(st.url, t('Copy the sign-in link'), { iconOnly: true, size: '' })}</div>`;
     let body;
     if (signin.phase === 'failed') {
-      body = html`${notice('danger', 'circle-alert', 'Sign-in did not finish', signin.error || 'The CLI stopped before it reported a session.')}
+      body = html`${notice('danger', 'circle-alert', t('Sign-in did not finish'), signin.error || t('The CLI stopped before it reported a session.'))}
         ${st.tail ? html`<pre class="tc-log-tail">${st.tail}</pre>` : ''}`;
     } else if (!st.url) {
-      body = step(1, 'Starting ' + (meta.name || 'the CLI'), 'active', waiting('Waiting for ' + (meta.name || 'it') + ' to print a sign-in link…'));
+      body = step(1, meta.name ? t('Starting {name}', { name: meta.name }) : t('Starting the CLI'), 'active', waiting(meta.name ? t('Waiting for {name} to print a sign-in link…', { name: meta.name }) : t('Waiting for it to print a sign-in link…')));
     } else if (meta.flow === 'device') {
       body = html`
         ${deviceSteps(st)}
-        ${step(3, 'Signed in', '', html`<span class="tc-hint">This sheet closes on its own when ${meta.name} reports a session.</span>`)}`;
+        ${step(3, tc('status', 'Signed in'), '', html`<span class="tc-hint">${t('This sheet closes on its own when {name} reports a session.', { name: meta.name })}</span>`)}`;
     } else if (meta.flow === 'code') {
       const submitted = st.state === 'submitted' || signin.phase === 'submitting';
       body = html`
-        ${step(1, 'Approve on ' + (host.replace(/^www\./, '') || 'the sign-in page'), 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${openPage('Open sign-in page')}<span class="tc-hint">Opens in a new tab. Come back here for the code.</span></div>${qr}</div>`)}
-        ${step(2, 'Paste the code it shows you', submitted ? 'done' : 'active', html`
+        ${step(1, t('Approve on {host}', { host: host.replace(/^www\./, '') || t('the sign-in page') }), 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${openPage(t('Open sign-in page'))}<span class="tc-hint">${t('Opens in a new tab. Come back here for the code.')}</span></div>${qr}</div>`)}
+        ${step(2, t('Paste the code it shows you'), submitted ? 'done' : 'active', html`
           <form class="tc-signin-code" data-sheet-form="code" novalidate>
-            <label class="tc-sr" for="signin-code">Code from the sign-in page</label>
-            <input id="signin-code" name="code" class="tc-input tc-input--mono" placeholder="Paste the code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"${submitted ? raw(' disabled') : ''}>
-            <button class="tc-btn tc-btn--primary" type="submit"${submitted ? raw(' disabled') : ''}>${submitted ? html`<span class="tc-spinner" aria-hidden="true"></span>Checking` : 'Submit'}</button>
+            <label class="tc-sr" for="signin-code">${t('Code from the sign-in page')}</label>
+            <input id="signin-code" name="code" class="tc-input tc-input--mono" placeholder="${t('Paste the code')}" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"${submitted ? raw(' disabled') : ''}>
+            <button class="tc-btn tc-btn--primary" type="submit"${submitted ? raw(' disabled') : ''}>${submitted ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Checking')}` : tc('button', 'Submit')}</button>
           </form>`)}
-        ${submitted ? step(3, 'Signed in', 'active', waiting('Waiting for ' + meta.name + ' to accept the code…')) : step(3, 'Signed in', '', '')}`;
+        ${submitted ? step(3, tc('status', 'Signed in'), 'active', waiting(t('Waiting for {name} to accept the code…', { name: meta.name }))) : step(3, tc('status', 'Signed in'), '', '')}`;
     } else if (meta.flow === 'redirect') {
       const submitted = st.state === 'submitted' || signin.phase === 'submitting';
       const left = st.expiresAt ? M.countdown(st.expiresAt - now()) : null;
       const googleCode = st.googleAuthorizationCode;
-      const prompt = googleCode ? 'Paste the authorization code' : 'Paste the address Google sends you to';
+      const prompt = googleCode ? t('Paste the authorization code') : t('Paste the address {google} sends you to', { google: 'Google' });
       const hint = googleCode
-        ? html`<span class="tc-hint">After you approve, copy the authorization code from the Antigravity page and paste it here.</span>`
-        : html`<span class="tc-hint">After you approve, the tab goes to an address starting with <code>http://127.0.0.1</code> that does not load. That is expected: copy the whole address from the address bar and paste it here.</span>`;
+        ? html`<span class="tc-hint">${t('After you approve, copy the authorization code from the {antigravity} page and paste it here.', { antigravity: 'Antigravity' })}</span>`
+        : html`<span class="tc-hint">${th('After you approve, the tab goes to an address starting with {code} that does not load. That is expected: copy the whole address from the address bar and paste it here.', { code: html`<code>http://127.0.0.1</code>` })}</span>`;
       body = html`
-        ${step(1, 'Sign in with Google', 'done', html`<div class="tc-stack tc-signin-fields">${openPage('Open Google sign-in')}<span class="tc-hint">Opens in a new tab. Choose the Google account ${meta.name} should use.</span></div>`)}
+        ${step(1, t('Sign in with {google}', { google: 'Google' }), 'done', html`<div class="tc-stack tc-signin-fields">${openPage(t('Open {google} sign-in', { google: 'Google' }))}<span class="tc-hint">${t('Opens in a new tab. Choose the {google} account {name} should use.', { name: meta.name, google: 'Google' })}</span></div>`)}
         ${step(2, prompt, submitted ? 'done' : 'active', html`
           ${hint}
           <form class="tc-signin-code" data-sheet-form="code" novalidate>
-            <label class="tc-sr" for="signin-code">${googleCode ? 'Google authorization code' : 'The address Google sent you to'}</label>
-            <input id="signin-code" name="code" type="${googleCode ? 'password' : 'url'}" class="tc-input tc-input--mono" placeholder="${googleCode ? 'Paste the code' : 'http://127.0.0.1:…/?code=…'}" maxlength="${googleCode ? 4096 : 16384}" autocomplete="off" autocapitalize="off" spellcheck="false"${submitted ? raw(' disabled') : ''}>
-            <button class="tc-btn tc-btn--primary" type="submit"${submitted ? raw(' disabled') : ''}>${submitted ? html`<span class="tc-spinner" aria-hidden="true"></span>Checking` : 'Submit'}</button>
+            <label class="tc-sr" for="signin-code">${googleCode ? t('{google} authorization code', { google: 'Google' }) : t('The address {google} sent you to', { google: 'Google' })}</label>
+            <input id="signin-code" name="code" type="${googleCode ? 'password' : 'url'}" class="tc-input tc-input--mono" placeholder="${googleCode ? t('Paste the code') : 'http://127.0.0.1:…/?code=…'}" maxlength="${googleCode ? 4096 : 16384}" autocomplete="off" autocapitalize="off" spellcheck="false"${submitted ? raw(' disabled') : ''}>
+            <button class="tc-btn tc-btn--primary" type="submit"${submitted ? raw(' disabled') : ''}>${submitted ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Checking')}` : tc('button', 'Submit')}</button>
           </form>
           ${signin.pasteError && !submitted ? html`<span class="tc-hint tc-hint--err" role="alert">${signin.pasteError}</span>` : ''}
-          ${left && !submitted ? html`<span class="tc-hint">This sign-in link works for ${left} more.</span>` : ''}`)}
-        ${submitted ? step(3, 'Signed in', 'active', waiting('Waiting for T3 Code to check it…')) : step(3, 'Signed in', '', '')}`;
+          ${left && !submitted ? html`<span class="tc-hint">${t('This sign-in link works for {time} more.', { time: left })}</span>` : ''}`)}
+        ${submitted ? step(3, tc('status', 'Signed in'), 'active', waiting(t('Waiting for {product} to check it…', { product: 'T3 Code' }))) : step(3, tc('status', 'Signed in'), '', '')}`;
     } else {
       body = html`
-        ${step(1, 'Open the sign-in page', 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${openPage('Open sign-in page')}<span class="tc-hint">Sign in there with the account ${meta.name} should use.</span></div>${qr}</div>`)}
-        ${step(2, 'Approve, then come back', 'active', waiting('Waiting for ' + meta.name + ' to report a session…'))}`;
+        ${step(1, t('Open the sign-in page'), 'done', html`<div class="tc-signin-split"><div class="tc-stack tc-signin-fields">${openPage(t('Open sign-in page'))}<span class="tc-hint">${t('Sign in there with the account {name} should use.', { name: meta.name })}</span></div>${qr}</div>`)}
+        ${step(2, t('Approve, then come back'), 'active', waiting(t('Waiting for {name} to report a session…', { name: meta.name })))}`;
     }
     return html`
-      <div class="tc-sheet-head">${tile(meta, 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="signin-title">Sign in to ${meta.provider || meta.name}</h2>${meta.command ? html`<span class="tc-small tc-muted">Runs <code>${meta.command}</code> for you</span>` : meta.flow === 'redirect' ? html`<span class="tc-small tc-muted">T3 Code’s own Google sign-in</span>` : ''}</div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="cancel" aria-label="Close and cancel sign-in">${icon('x')}</button></div>
+      <div class="tc-sheet-head">${tile(meta, 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="signin-title">${t('Sign in to {provider}', { provider: meta.provider || meta.name })}</h2>${meta.command ? html`<span class="tc-small tc-muted">${th('Runs {code} for you', { code: html`<code>${meta.command}</code>` })}</span>` : meta.flow === 'redirect' ? html`<span class="tc-small tc-muted">${t('{product}’s own {google} sign-in', { product: 'T3 Code', google: 'Google' })}</span>` : ''}</div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="cancel" aria-label="${t('Close and cancel sign-in')}">${icon('x')}</button></div>
       <div class="tc-sheet-body" aria-live="polite">${body}</div>
       <div class="tc-sheet-foot">${signin.phase === 'failed'
-        ? html`<button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">Close</button><button class="tc-btn tc-btn--primary" type="button" data-sheet="retry">${icon('refresh-cw')}Try again</button>`
-        : html`<span class="tc-sheet-foot-note tc-desk-only"><span class="tc-kbd">Esc</span> cancels</span><button class="tc-btn tc-btn--ghost" type="button" data-sheet="cancel">Cancel sign-in</button>`}</div>`;
+        ? html`<button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">${tc('button', 'Close')}</button><button class="tc-btn tc-btn--primary" type="button" data-sheet="retry">${icon('refresh-cw')}${t('Try again')}</button>`
+        : html`<span class="tc-sheet-foot-note tc-desk-only">${th('{key} cancels', { key: html`<span class="tc-kbd">Esc</span>` })}</span><button class="tc-btn tc-btn--ghost" type="button" data-sheet="cancel">${t('Cancel sign-in')}</button>`}</div>`;
   };
 
   const endSignin = () => {
@@ -2272,7 +2303,7 @@
     if (!signin.layer || signin.cancelled || signin.attempt !== attempt) return;
     if (!res.ok) {
       signin.phase = 'failed';
-      signin.error = res.status === 404 ? 'The setup service no longer knows this sign-in (it may have restarted).' : res.error;
+      signin.error = res.status === 404 ? t('The setup service no longer knows this sign-in (it may have restarted).') : res.error;
       signin.layer.render();
       return;
     }
@@ -2284,13 +2315,13 @@
       // A source control CLI names its host (GitHub), an agent itself. What
       // came after the sign-in and did not work (gh as git's credential
       // helper) is said, without undoing it.
-      Kit.toast('Signed in to ' + (meta.provider || meta.name || signin.agent), st.warning ? { tone: 'warn', detail: st.warning } : undefined);
+      Kit.toast(t('Signed in to {name}', { name: meta.provider || meta.name || signin.agent }), st.warning ? { tone: 'warn', detail: st.warning } : undefined);
       loadStatus();
       return;
     }
     if (st.state === 'failed' || st.state === 'cancelled') {
       signin.phase = 'failed';
-      signin.error = st.error || (st.state === 'cancelled' ? 'Sign-in was cancelled.' : null);
+      signin.error = st.error || (st.state === 'cancelled' ? t('Sign-in was cancelled.') : null);
       signin.layer.render();
       return;
     }
@@ -2399,19 +2430,19 @@
     const host = scmHostOf() || meta.host;
     const page = meta.tokenPage ? meta.tokenPage(host) : null;
     return html`
-      <div class="tc-sheet-head">${tile(Object.assign({}, meta, { hue: '--id-toolchain' }), 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="scm-title">Sign in to ${meta.provider}</h2><span class="tc-small tc-muted">Runs <code>${meta.tokenCommand}</code> for you, with the token ${meta.handover}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close">${icon('x')}</button></div>
+      <div class="tc-sheet-head">${tile(Object.assign({}, meta, { hue: '--id-toolchain' }), 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="scm-title">${t('Sign in to {provider}', { provider: meta.provider })}</h2><span class="tc-small tc-muted">${th('Runs {code} for you, with the token {handover}', { code: html`<code>${meta.tokenCommand}</code>`, handover: meta.handover })}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button></div>
       <div class="tc-sheet-body">
-        <div class="tc-sheet-step" data-state="done"><span class="tc-step-mark">1</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="scm-host">Server</label>
+        <div class="tc-sheet-step" data-state="done"><span class="tc-step-mark">${displayNumber(1)}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="scm-host">${t('Server')}</label>
           <input id="scm-host" name="host" class="tc-input tc-input--mono" value="${scmSheet.host}" placeholder="${meta.host}" autocomplete="off" spellcheck="false" autocapitalize="off" inputmode="url">
-          <span class="tc-hint">${meta.host} unless yours runs somewhere else.</span></div></div>
-        <div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">2</span><div class="tc-sheet-step-body"><span class="tc-sheet-step-title">Make a token there</span>
-          ${page ? html`<a class="tc-btn tc-btn--sm tc-self-start" href="${page}" target="_blank" rel="noopener" data-key="scm-page">${icon('external-link')}Open ${host}’s token page</a>` : ''}
-          <span class="tc-hint">With these scopes: ${meta.scopes}.</span></div></div>
-        <div class="tc-sheet-step"><span class="tc-step-mark">3</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="scm-token">Paste it here</label>
-          <div class="tc-inputwrap"><input id="scm-token" name="token" class="tc-input tc-input--mono" type="${scmSheet.reveal ? 'text' : 'password'}" placeholder="Token" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-sheet="reveal" aria-label="${scmSheet.reveal ? 'Hide' : 'Show'} token" aria-pressed="${String(scmSheet.reveal)}">${icon(scmSheet.reveal ? 'eye-off' : 'eye')}</button></div>
-          ${scmSheet.error ? html`<p class="tc-hint tc-hint--err" role="alert">${scmSheet.error}</p>` : html`<span class="tc-hint">Kept by ${meta.name} on the state volume, and checked with ${host || meta.host} before it counts.</span>`}</div></div>
+          <span class="tc-hint">${t('{host} unless yours runs somewhere else.', { host: meta.host })}</span></div></div>
+        <div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">${displayNumber(2)}</span><div class="tc-sheet-step-body"><span class="tc-sheet-step-title">${t('Make a token there')}</span>
+          ${page ? html`<a class="tc-btn tc-btn--sm tc-self-start" href="${page}" target="_blank" rel="noopener" data-key="scm-page">${icon('external-link')}${t('Open {host}’s token page', { host })}</a>` : ''}
+          <span class="tc-hint">${t('With these scopes: {scopes}.', { scopes: meta.scopes })}</span></div></div>
+        <div class="tc-sheet-step"><span class="tc-step-mark">${displayNumber(3)}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="scm-token">${t('Paste it here')}</label>
+          <div class="tc-inputwrap"><input id="scm-token" name="token" class="tc-input tc-input--mono" type="${scmSheet.reveal ? 'text' : 'password'}" placeholder="${t('Token')}" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-sheet="reveal" aria-label="${scmSheet.reveal ? t('Hide token') : t('Show token')}" aria-pressed="${String(scmSheet.reveal)}">${icon(scmSheet.reveal ? 'eye-off' : 'eye')}</button></div>
+          ${scmSheet.error ? html`<p class="tc-hint tc-hint--err" role="alert">${scmSheet.error}</p>` : html`<span class="tc-hint">${t('Kept by {name} on the state volume, and checked with {host} before it counts.', { name: meta.name, host: host || meta.host })}</span>`}</div></div>
       </div>
-      <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">Cancel</button><button class="tc-btn tc-btn--primary" type="submit" data-key="scm-save" disabled>${scmSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>Checking` : 'Sign in'}</button></div>`;
+      <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="submit" data-key="scm-save" disabled>${scmSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Checking')}` : tc('button', 'Sign in')}</button></div>`;
   };
   const syncScmSave = () => {
     const panel = scmSheet.layer && scmSheet.layer.panel;
@@ -2447,7 +2478,7 @@
         const host = scmHostOf() || meta.host;
         if (link && meta.tokenPage) {
           link.setAttribute('href', meta.tokenPage(host));
-          link.lastChild.textContent = 'Open ' + host + '’s token page';
+          link.lastChild.textContent = t('Open {host}’s token page', { host });
         }
       }
       if (scmSheet.error && e.target.id === 'scm-token') { scmSheet.error = null; renderScmSheet(); }
@@ -2473,7 +2504,7 @@
       if (!res.ok) {
         // Leave a refused token on screen, to fix or replace; with the sheet
         // closed while it was checked, say so instead.
-        if (scmSheet.layer) { scmSheet.error = res.error; renderScmSheet(); } else Kit.toast('Could not sign in to ' + meta.provider, { tone: 'danger', detail: res.error });
+        if (scmSheet.layer) { scmSheet.error = res.error; renderScmSheet(); } else Kit.toast(t('Could not sign in to {provider}', { provider: meta.provider }), { tone: 'danger', detail: res.error });
         return;
       }
       // The account the row reads is the CLI's current one, which is only this
@@ -2481,7 +2512,7 @@
       const auth = res.data.sourceControl && res.data.sourceControl.auth;
       const account = auth && auth.account && auth.host === res.data.host ? auth.account : null;
       if (scmSheet.layer) scmSheet.layer.close('saved');
-      Kit.toast('Signed in to ' + (res.data.host || meta.provider) + (account ? ' as ' + account : ''),
+      Kit.toast(account ? t('Signed in to {provider} as {account}', { provider: res.data.host || meta.provider, account }) : t('Signed in to {provider}', { provider: res.data.host || meta.provider }),
         res.data.warning ? { detail: res.data.warning } : undefined);
       loadStatus();
     });
@@ -2492,9 +2523,9 @@
   const useCliSignIn = async (id) => {
     const name = (M.AGENTS[id] || {}).name || id;
     const ok = await Kit.confirm({
-      title: 'Use this sign-in in T3 Code?',
-      body: 'T3 Code will run ' + name + ' with the account signed in here, instead of its own ChatGPT connection. It applies without a restart. The saved connection isn’t deleted.',
-      confirm: 'Use this sign-in',
+      title: t('Use this sign-in in {product}?', { product: 'T3 Code' }),
+      body: t('{product} will run {name} with the account signed in here, instead of its own {chatGPT} connection. It applies without a restart. The saved connection isn’t deleted.', { name, product: 'T3 Code', chatGPT: 'ChatGPT' }),
+      confirm: t('Use this sign-in'),
       tone: 'primary',
     });
     if (!ok) return;
@@ -2508,8 +2539,8 @@
     // The button that opened this is gone from the row now.
     const row = M.agentRows(state.status, ui, now()).find((entry) => entry.id === id);
     if (document.activeElement === document.body && row) document.querySelector('[data-key="menu-' + row.key + '"]')?.focus({ preventScroll: true });
-    if (res.ok) Kit.toast('T3 Code now uses this ' + name + ' sign-in', res.warning ? { tone: 'warn', detail: res.warning } : undefined);
-    else Kit.toast('Couldn’t switch T3 Code to this sign-in', { tone: 'danger', detail: res.error || 'Try again.' });
+    if (res.ok) Kit.toast(t('{product} now uses this {name} sign-in', { name, product: 'T3 Code' }), res.warning ? { tone: 'warn', detail: res.warning } : undefined);
+    else Kit.toast(t('Couldn’t switch {product} to this sign-in', { product: 'T3 Code' }), { tone: 'danger', detail: res.error || t('Try again.') });
   };
 
   const confirmScmSignOut = async (id) => {
@@ -2517,11 +2548,13 @@
     const auth = (toolchain(id) || {}).auth || {};
     const host = meta.tokenCommand ? auth.host || meta.host : null;
     const ok = await Kit.confirm({
-      title: 'Sign ' + meta.name + ' out' + (host ? ' of ' + host : '') + '?',
+      title: host ? t('Sign {name} out of {host}?', { name: meta.name, host }) : t('Sign {name} out?', { name: meta.name }),
       // gh and tea are git's credential helper for the hosts they sign in to.
-      body: 'T3 Code stops opening ' + meta.provider + ' pull requests' + (host ? ' on ' + host : '') + ' until it is signed in again.'
-        + (id === 'gh' || id === 'tea' ? ' git push over HTTPS to it stops working too.' : ''),
-      confirm: 'Sign out',
+      body: id === 'gh' || id === 'tea'
+        ? t('{product} stops opening {provider} pull requests on {host} until it is signed in again. {command} over HTTPS to it stops working too.', { provider: meta.provider, host, product: 'T3 Code', command: 'git push' })
+        : host ? t('{product} stops opening {provider} pull requests on {host} until it is signed in again.', { provider: meta.provider, host, product: 'T3 Code' })
+          : t('{product} stops opening {provider} pull requests until it is signed in again.', { provider: meta.provider, product: 'T3 Code' }),
+      confirm: tc('button', 'Sign out'),
     });
     if (!ok) return;
     ui.signingOut = id;
@@ -2529,8 +2562,8 @@
     // gh will not guess which of two accounts on a host to sign out.
     const res = await api('/source-control/signout', { body: { id, host, account: auth.account || null } });
     ui.signingOut = null;
-    if (!res.ok) Kit.toast('Could not sign ' + meta.name + ' out', { tone: 'danger', detail: res.error });
-    else Kit.toast('Signed ' + meta.name + ' out' + (host ? ' of ' + host : ''));
+    if (!res.ok) Kit.toast(t('Could not sign {name} out', { name: meta.name }), { tone: 'danger', detail: res.error });
+    else Kit.toast(host ? t('Signed {name} out of {host}', { name: meta.name, host }) : t('Signed {name} out', { name: meta.name }));
     loadStatus();
   };
 
@@ -2575,72 +2608,74 @@
     const credentials = providers.credentials || (loaded ? {} : { available: false, refreshing: true });
     const addsAccount = isOpenCode && /^v?2\./.test(harness('opencode')?.version || '');
     const chosenType = isPi && chosen ? piSavedType(chosen) : null;
-    const keyHint = addsAccount ? 'Adds and selects a new saved account. Other accounts are kept.'
-      : chosenType === 'oauth' ? 'Replaces your ' + keyProviderName(chosen) + ' subscription sign-in.'
-        : chosenType ? 'Replaces the saved ' + keyProviderName(chosen) + ' key.'
-          : isPi ? 'Saved for Pi only. New Pi sessions use it.' : 'Stored on the state volume, never in the image.';
+    const keyHint = addsAccount ? t('Adds and selects a new saved account. Other accounts are kept.')
+      : chosenType === 'oauth' ? t('Replaces your {name} subscription sign-in.', { name: keyProviderName(chosen) })
+        : chosenType ? t('Replaces the saved {name} key.', { name: keyProviderName(chosen) })
+          : isPi ? t('Saved for {agent} only. New {agent} sessions use it.', { agent: 'Pi' }) : t('Stored on the state volume, never in the image.');
     const disabled = keySheet.saving ? raw(' disabled') : '';
-    const keyStep = (n, active) => html`<div class="tc-sheet-step"${active ? raw(' data-state="active"') : ''}><span class="tc-step-mark">${String(n)}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="apikey">API key</label>
-      <div class="tc-inputwrap"><input id="apikey" name="key" class="tc-input tc-input--mono"${disabled} type="${keySheet.reveal ? 'text' : 'password'}" placeholder="sk-…" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-sheet="reveal"${disabled} aria-label="${keySheet.reveal ? 'Hide' : 'Show'} API key" aria-pressed="${String(keySheet.reveal)}">${icon(keySheet.reveal ? 'eye-off' : 'eye')}</button></div>
+    const keyStep = (n, active) => html`<div class="tc-sheet-step"${active ? raw(' data-state="active"') : ''}><span class="tc-step-mark">${displayNumber(n)}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="apikey">${t('API key')}</label>
+      <div class="tc-inputwrap"><input id="apikey" name="key" class="tc-input tc-input--mono"${disabled} type="${keySheet.reveal ? 'text' : 'password'}" placeholder="sk-…" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-sheet="reveal"${disabled} aria-label="${keySheet.reveal ? t('Hide API key') : t('Show API key')}" aria-pressed="${String(keySheet.reveal)}">${icon(keySheet.reveal ? 'eye-off' : 'eye')}</button></div>
       ${keySheet.error ? html`<p class="tc-hint tc-hint--err" role="alert" id="key-error" tabindex="-1">${keySheet.error}</p>` : html`<span class="tc-hint">${keyHint}</span>`}</div></div>`;
     let steps;
     if (isOpenCode || isPi) {
       const matches = providerMatches();
       const cache = providers.cache || {};
-      const freshness = isPi ? (providers.providers || []).length + ' providers that take a key. Choose Other for one Pi added later.'
+      // The original catalog and picker summaries always use the plural in English.
+      const providerCount = (providers.providers || []).length;
+      const freshness = isPi ? ungrouped(providerCount, tn(providerCount, '{count} providers that take a key. Choose Other for one {agent} added later.', '{count} providers that take a key. Choose Other for one {agent} added later.', { agent: 'Pi' }))
         : cache.source === 'fallback' || !cache.at
-        ? 'A built-in list; the full catalog loads once models.dev is reachable'
-        : ((providers.providers || []).length + ' providers from models.dev · catalog cached ' + M.relTime(cache.at, now()));
+        ? t('A built-in list; the full catalog loads once {site} is reachable', { site: 'models.dev' })
+        : ungrouped(providerCount, tn(providerCount, '{count} providers from {site} · catalog cached {time}', '{count} providers from {site} · catalog cached {time}', { site: 'models.dev', time: M.relTime(cache.at, now()) }));
       const options = matches.map(({ p, at }, i) => {
         const label = at >= 0 && keySheet.query.trim() ? raw(Kit.esc(p.name.slice(0, at)) + '<mark>' + Kit.esc(p.name.slice(at, at + keySheet.query.trim().length)) + '</mark>' + Kit.esc(p.name.slice(at + keySheet.query.trim().length))) : p.name;
         return html`<li class="tc-option" role="option" id="prov-opt-${i}" data-provider="${p.id}" data-index="${i}" aria-selected="${String(keySheet.active === i)}"><span class="tc-tile tc-tile--sm" style="--_tile: var(${hueOf(p.id)})" aria-hidden="true">${initials(p.name)}</span><span class="tc-truncate">${label}</span><span class="tc-option-meta tc-mono">${configured.has(p.id) ? html`${icon('check', 'tc-icon--xs')} ` : ''}${p.id}</span></li>`;
       });
-      options.push(html`<li class="tc-option" role="option" id="prov-opt-${matches.length}" data-provider="__other" data-index="${matches.length}" aria-selected="${String(keySheet.active === matches.length)}">${icon('plus')}<span>Other — type an id</span></li>`);
+      options.push(html`<li class="tc-option" role="option" id="prov-opt-${matches.length}" data-provider="__other" data-index="${matches.length}" aria-selected="${String(keySheet.active === matches.length)}">${icon('plus')}<span>${t('Other — type an id')}</span></li>`);
       const providerStep = keySheet.other
-        ? html`<div class="tc-field"><input id="prov-other" class="tc-input tc-input--mono"${disabled} placeholder="Provider id, e.g. deepseek" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--xs tc-self-start" type="button" data-sheet="list"${disabled}>Back to the list</button></div>`
+        ? html`<div class="tc-field"><input id="prov-other" class="tc-input tc-input--mono"${disabled} placeholder="${t('Provider id, e.g. {deepseek}', { deepseek: 'deepseek' })}" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="tc-btn tc-btn--ghost tc-btn--xs tc-self-start" type="button" data-sheet="list"${disabled}>${t('Back to the list')}</button></div>`
         : html`<div class="tc-combobox">
-            <div class="tc-palette-input">${icon('search', 'tc-muted')}<input id="prov" role="combobox"${disabled} aria-expanded="true" aria-controls="provl" aria-autocomplete="list" aria-activedescendant="prov-opt-${keySheet.active}" placeholder="Search providers" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
-            <ul class="tc-listbox" id="provl" role="listbox" aria-label="Providers">${options}</ul>
-          </div><span class="tc-hint">${chosen ? html`Selected: <strong>${names.get(chosen) || chosen}</strong> <span class="tc-mono">${chosen}</span>` : freshness}</span>`;
+            <div class="tc-palette-input">${icon('search', 'tc-muted')}<input id="prov" role="combobox"${disabled} aria-expanded="true" aria-controls="provl" aria-autocomplete="list" aria-activedescendant="prov-opt-${keySheet.active}" placeholder="${t('Search providers')}" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+            <ul class="tc-listbox" id="provl" role="listbox" aria-label="${t('Providers')}">${options}</ul>
+          </div><span class="tc-hint">${chosen ? html`${th('Selected: {name} {id}', { name: html`<strong>${names.get(chosen) || chosen}</strong>`, id: html`<span class="tc-mono">${chosen}</span>` })}` : freshness}</span>`;
       const savedRow = (id, meta, action) => html`
             <div class="tc-row tc-row--compact tc-row--key" data-key="saved-${id}"><span class="tc-tile tc-tile--sm" style="--_tile: var(${hueOf(id)})" aria-hidden="true">${initials(keyProviderName(id))}</span><div class="tc-row-main"><span class="tc-row-name">${keyProviderName(id)}</span>${meta ? html`<span class="tc-small tc-muted">${meta}</span>` : ''}</div>${action || ''}</div>`;
-      const removeButton = (id) => html`<button class="tc-btn tc-btn--ghost tc-btn--ghost-muted tc-btn--xs" type="button" data-sheet="remove" data-provider="${id}" aria-label="Remove the ${keyProviderName(id)} sign-in"${keySheet.saving || credentials.error || credentials.available === false ? raw(' disabled') : ''}>${keySheet.removing === id ? 'Removing…' : 'Remove'}</button>`;
+      const removeButton = (id) => html`<button class="tc-btn tc-btn--ghost tc-btn--ghost-muted tc-btn--xs" type="button" data-sheet="remove" data-provider="${id}" aria-label="${t('Remove the {name} sign-in', { name: keyProviderName(id) })}"${keySheet.saving || credentials.error || credentials.available === false ? raw(' disabled') : ''}>${keySheet.removing === id ? t('Removing…') : tc('button', 'Remove')}</button>`;
       // Pi: what auth.json holds, then keys Pi reads from the environment
       // for providers without one. Neither ever includes the secret.
       const piSaved = () => {
         const saved = credentials.saved || [], savedIds = new Set(saved.map((entry) => entry.provider));
         const fromEnv = (credentials.env || []).filter((entry) => !savedIds.has(entry.provider));
-        return html`<div class="tc-stack tc-saved-keys-wrap"><span class="tc-small tc-muted">Signed in to</span>
-          ${credentials.refreshing ? html`<span class="tc-hint tc-saved-read" role="status"><span class="tc-spinner" aria-hidden="true"></span>Reading Pi’s sign-ins…</span>` : ''}
-          ${credentials.error ? html`<div class="tc-hint" role="status">${credentials.error} <button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="retry-providers"${disabled}>Try again</button></div>` : ''}
-          ${saved.length || fromEnv.length ? html`<div class="tc-group"><div class="tc-list">${saved.map((entry) => savedRow(entry.provider, entry.type === 'oauth' ? 'Subscription' : 'API key', removeButton(entry.provider)))}${fromEnv.map((entry) => savedRow(entry.provider, html`From <code>${entry.variable}</code>`))}</div></div>`
-            : credentials.available !== false && !credentials.refreshing && !credentials.error ? html`<span class="tc-hint">No sign-ins yet.</span>` : ''}
+        return html`<div class="tc-stack tc-saved-keys-wrap"><span class="tc-small tc-muted">${t('Signed in to')}</span>
+          ${credentials.refreshing ? html`<span class="tc-hint tc-saved-read" role="status"><span class="tc-spinner" aria-hidden="true"></span>${t('Reading {agent}’s sign-ins…', { agent: 'Pi' })}</span>` : ''}
+          ${credentials.error ? html`<div class="tc-hint" role="status">${credentials.error} <button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="retry-providers"${disabled}>${t('Try again')}</button></div>` : ''}
+          ${saved.length || fromEnv.length ? html`<div class="tc-group"><div class="tc-list">${saved.map((entry) => savedRow(entry.provider, entry.type === 'oauth' ? t('Subscription') : t('API key'), removeButton(entry.provider)))}${fromEnv.map((entry) => savedRow(entry.provider, html`${th('From {code}', { code: html`<code>${entry.variable}</code>` })}`))}</div></div>`
+            : credentials.available !== false && !credentials.refreshing && !credentials.error ? html`<span class="tc-hint">${t('No sign-ins yet.')}</span>` : ''}
         </div>`;
       };
       // Subscriptions sign in inside Pi's own terminal app; Pi has no
       // command for it that Setup could run.
-      const piSubscription = () => html`<div class="tc-stack tc-saved-keys-wrap" id="pi-subscription"><span class="tc-small tc-muted">Or sign in with a subscription</span>
-          <span class="tc-hint">Claude Pro or Max, ChatGPT Plus or Pro, GitHub Copilot and other subscriptions sign in inside Pi. In a terminal on this server, such as T3 Code’s, run this command, then type <code>/login</code> and choose your subscription.</span>
-          ${copyField(meta.command || 't3-login pi', { actions: copyButton(meta.command || 't3-login pi', 'Copy command', { iconOnly: true }) })}
+      const piSubscription = () => html`<div class="tc-stack tc-saved-keys-wrap" id="pi-subscription"><span class="tc-small tc-muted">${t('Or sign in with a subscription')}</span>
+          <span class="tc-hint">${th('{claudePro} or {max}, {chatGPT} {plus} or {pro}, {gitHubCopilot} and other subscriptions sign in inside {agent}. In a terminal on this server, such as {product}’s, run this command, then type {code} and choose your subscription.', { code: html`<code>/login</code>`, claudePro: 'Claude Pro', max: 'Max', chatGPT: 'ChatGPT', plus: 'Plus', pro: 'Pro', gitHubCopilot: 'GitHub Copilot', agent: 'Pi', product: 'T3 Code' })}</span>
+          ${copyField(meta.command || 't3-login pi', { actions: copyButton(meta.command || 't3-login pi', t('Copy command'), { iconOnly: true }) })}
         </div>`;
       steps = html`
-        <div class="tc-sheet-step" data-state="${chosen ? 'done' : 'active'}"><span class="tc-step-mark">${chosen ? icon('check') : '1'}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="${keySheet.other ? 'prov-other' : 'prov'}">Provider</label>${providerStep}</div></div>
+        <div class="tc-sheet-step" data-state="${chosen ? 'done' : 'active'}"><span class="tc-step-mark">${chosen ? icon('check') : displayNumber(1)}</span><div class="tc-sheet-step-body"><label class="tc-sheet-step-title" for="${keySheet.other ? 'prov-other' : 'prov'}">${t('Provider')}</label>${providerStep}</div></div>
         ${keyStep(2, Boolean(chosen))}
-        ${isPi ? html`${piSubscription()}${piSaved()}` : html`<div class="tc-stack tc-saved-keys-wrap"><span class="tc-small tc-muted">Saved sign-ins</span>
-          ${credentials.refreshing ? html`<span class="tc-hint tc-saved-read" role="status"><span class="tc-spinner" aria-hidden="true"></span>Checking saved sign-ins…</span>` : ''}
-          ${credentials.error ? html`<div class="tc-hint" role="status">Could not check saved sign-ins. ${credentials.available ? 'The last checked providers are shown.' : ''}<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="retry-providers"${disabled}>Try again</button></div>` : ''}
+        ${isPi ? html`${piSubscription()}${piSaved()}` : html`<div class="tc-stack tc-saved-keys-wrap"><span class="tc-small tc-muted">${t('Saved sign-ins')}</span>
+          ${credentials.refreshing ? html`<span class="tc-hint tc-saved-read" role="status"><span class="tc-spinner" aria-hidden="true"></span>${t('Checking saved sign-ins…')}</span>` : ''}
+          ${credentials.error ? html`<div class="tc-hint" role="status">${t('Could not check saved sign-ins.')} ${credentials.available ? t('The last checked providers are shown.') : ''}<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="retry-providers"${disabled}>${t('Try again')}</button></div>` : ''}
           ${configured.size ? html`<div class="tc-group"><div class="tc-list">${[...configured].map((id) => html`
-            <div class="tc-row tc-row--compact tc-row--key" data-key="saved-${id}"><span class="tc-tile tc-tile--sm" style="--_tile: var(${hueOf(id)})" aria-hidden="true">${initials(names.get(id) || id)}</span><div class="tc-row-main"><span class="tc-row-name">${names.get(id) || id}</span>${credentials.counts?.[id] ? html`<span class="tc-small tc-muted">${credentials.counts[id]} saved ${credentials.counts[id] === 1 ? 'account' : 'accounts'}</span>` : ''}</div><button class="tc-btn tc-btn--ghost tc-btn--ghost-muted tc-btn--xs" type="button" data-sheet="remove" data-provider="${id}" aria-label="Remove saved sign-ins for ${names.get(id) || id}"${keySheet.saving || credentials.error || credentials.available === false ? raw(' disabled') : ''}>${keySheet.removing === id ? 'Removing…' : 'Remove'}</button></div>`)}</div></div>` : credentials.available !== false && !credentials.refreshing && !credentials.error ? html`<span class="tc-hint">No saved sign-ins yet.</span>` : ''}
-          <span class="tc-hint">Remove clears every saved account for that provider.</span>
+            <div class="tc-row tc-row--compact tc-row--key" data-key="saved-${id}"><span class="tc-tile tc-tile--sm" style="--_tile: var(${hueOf(id)})" aria-hidden="true">${initials(names.get(id) || id)}</span><div class="tc-row-main"><span class="tc-row-name">${names.get(id) || id}</span>${credentials.counts?.[id] ? html`<span class="tc-small tc-muted">${ungrouped(credentials.counts[id], tn(credentials.counts[id], '{count} saved account', '{count} saved accounts'))}</span>` : ''}</div><button class="tc-btn tc-btn--ghost tc-btn--ghost-muted tc-btn--xs" type="button" data-sheet="remove" data-provider="${id}" aria-label="${t('Remove saved sign-ins for {provider}', { provider: names.get(id) || id })}"${keySheet.saving || credentials.error || credentials.available === false ? raw(' disabled') : ''}>${keySheet.removing === id ? t('Removing…') : tc('button', 'Remove')}</button></div>`)}</div></div>` : credentials.available !== false && !credentials.refreshing && !credentials.error ? html`<span class="tc-hint">${t('No saved sign-ins yet.')}</span>` : ''}
+          <span class="tc-hint">${t('Remove clears every saved account for that provider.')}</span>
         </div>`}`;
 
     } else {
       steps = keyStep(1, true);
     }
     return html`
-      <div class="tc-sheet-head">${tile(meta, 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="key-title" tabindex="-1">${isOpenCode ? 'Add a provider key' : isPi ? 'Sign in to Pi' : 'Use an API key'}</h2><span class="tc-small tc-muted">${isOpenCode ? html`Stored with OpenCode on the volume` : isPi ? html`Keys are saved in Pi’s <code>auth.json</code>` : html`Runs <code>${meta.keyCommand}</code>; the key goes in on stdin`}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close"${disabled}>${icon('x')}</button></div>
+      <div class="tc-sheet-head">${tile(meta, 'lg')}<div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="key-title" tabindex="-1">${isOpenCode ? t('Add a provider key') : isPi ? t('Sign in to {agent}', { agent: 'Pi' }) : t('Use an API key')}</h2><span class="tc-small tc-muted">${isOpenCode ? html`${t('Stored with {agent} on the volume', { agent: 'OpenCode' })}` : isPi ? html`${th('Keys are saved in {agent}’s {code}', { code: html`<code>auth.json</code>`, agent: 'Pi' })}` : html`${th('Runs {code}; the key goes in on stdin', { code: html`<code>${meta.keyCommand}</code>` })}`}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}"${disabled}>${icon('x')}</button></div>
       <div class="tc-sheet-body" aria-busy="${String(keySheet.saving)}">${steps}</div>
-      <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close"${disabled}>Cancel</button><button class="tc-btn tc-btn--primary" type="submit" data-key="key-save" disabled>${keySheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${keySheet.removing ? 'Removing…' : 'Saving…'}` : 'Save key'}</button></div>`;
+      <div class="tc-sheet-foot"><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close"${disabled}>${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="submit" data-key="key-save" disabled>${keySheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${keySheet.removing ? t('Removing…') : t('Saving…')}` : t('Save key')}</button></div>`;
   };
 
   /** Save stays disabled until every step is filled; this reads the live fields. */
@@ -2753,20 +2788,21 @@
         const label = keyProviderName(provider);
         const agent = keySheet.agent;
         const ok = await Kit.confirm(agent === 'pi' ? {
-          title: 'Remove the ' + label + ' sign-in?',
-          body: (piSavedType(provider) === 'oauth' ? 'Signs Pi out of your ' + label + ' subscription on this server.' : 'Deletes the saved ' + label + ' key from Pi.')
-            + ' Other providers and keys in the environment stay in place.',
-          confirm: 'Remove sign-in',
+          title: t('Remove the {label} sign-in?', { label }),
+          body: piSavedType(provider) === 'oauth'
+            ? t('Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.', { label, agent: 'Pi' })
+            : t('Deletes the saved {label} key from {agent}. Other providers and keys in the environment stay in place.', { label, agent: 'Pi' }),
+          confirm: t('Remove sign-in'),
         } : {
-          title: 'Remove ' + label + ' sign-ins?',
-          body: 'Removes all saved OpenCode accounts for ' + label + ', including API keys and browser sign-ins. Other providers and environment credentials stay in place.',
-          confirm: 'Remove sign-ins',
+          title: t('Remove {label} sign-ins?', { label }),
+          body: t('Removes all saved {agent} accounts for {label}, including API keys and browser sign-ins. Other providers and environment credentials stay in place.', { label, agent: 'OpenCode' }),
+          confirm: t('Remove sign-ins'),
         });
         if (!ok || keySheet.layer !== layer) return;
         keySheet.saving = true; keySheet.removing = provider; renderKeySheet();
         const res = await api('/auth/apikey/remove', { body: { agent, provider } });
-        if (!res.ok) Kit.toast(agent === 'pi' ? 'Could not remove the sign-in' : 'Could not remove saved sign-ins', { tone: 'danger', detail: res.error });
-        else Kit.toast(agent === 'pi' ? 'Removed the ' + label + ' sign-in from Pi' : 'Removed saved ' + label + ' sign-ins');
+        if (!res.ok) Kit.toast(agent === 'pi' ? t('Could not remove the sign-in') : t('Could not remove saved sign-ins'), { tone: 'danger', detail: res.error });
+        else Kit.toast(agent === 'pi' ? t('Removed the {label} sign-in from {agent}', { label, agent: 'Pi' }) : t('Removed saved {label} sign-ins', { label }));
         await (agent === 'pi' ? loadPiProviders({ fresh: true }) : loadProviders(true)); loadStatus();
         if (keySheet.layer !== layer) return;
         keySheet.saving = false; keySheet.removing = null; renderKeySheet();
@@ -2782,9 +2818,9 @@
       if (!key || (perProvider(agent) && !provider)) return;
       // Pi keeps one sign-in per provider: a key replaces a subscription.
       const confirmReplace = () => Kit.confirm({
-        title: 'Replace the ' + keyProviderName(provider) + ' subscription?',
-        body: 'Pi keeps one sign-in per provider. Saving this key signs Pi out of your ' + keyProviderName(provider) + ' subscription on this server.',
-        confirm: 'Replace with key',
+        title: t('Replace the {name} subscription?', { name: keyProviderName(provider) }),
+        body: t('{agent} keeps one sign-in per provider. Saving this key signs {agent} out of your {name} subscription on this server.', { name: keyProviderName(provider), agent: 'Pi' }),
+        confirm: t('Replace with key'),
       });
       let replace = false;
       if (agent === 'pi' && piSavedType(provider) === 'oauth') {
@@ -2799,7 +2835,7 @@
       if (!res.ok && res.data?.code === 'subscription-exists' && keySheet.layer === layer) {
         await loadPiProviders({ fresh: true });
         if (await confirmReplace() && keySheet.layer === layer) res = await api('/auth/apikey', { body: { agent, key, provider, replace: true } });
-        else res = { ok: false, error: 'The key was not saved. Your subscription sign-in is unchanged.' };
+        else res = { ok: false, error: t('The key was not saved. Your subscription sign-in is unchanged.') };
       }
       if (agent === 'opencode') await loadProviders(true);
       if (agent === 'pi') await loadPiProviders({ fresh: true });
@@ -2815,7 +2851,7 @@
       }
       const label = provider ? keyProviderName(provider) : null;
       keySheet.layer.close('saved');
-      Kit.toast(label ? 'Saved the ' + label + ' key' : 'API key saved');
+      Kit.toast(label ? t('Saved the {label} key', { label }) : t('API key saved'));
 
     });
   };
@@ -2835,7 +2871,7 @@
         ui.registry = res.data.tools;
         registryLoad.error = null;
       } else {
-        registryLoad.error = res.error || 'mise’s registry could not be read';
+        registryLoad.error = res.error || t('{mise}’s registry could not be read', { mise: 'mise' });
       }
       return ui.registry;
     });
@@ -2843,12 +2879,12 @@
   };
 
   const SECURITY = {
-    checksum: 'checksums', github_attestations: 'GitHub attestations', slsa: 'SLSA provenance',
-    cosign: 'Cosign signatures', minisign: 'Minisign signatures', gpg: 'GPG signatures',
+    checksum: t('checksums'), github_attestations: t('{gitHub} attestations', { gitHub: 'GitHub' }), slsa: t('{slsa} provenance', { slsa: 'SLSA' }),
+    cosign: t('{cosign} signatures', { cosign: 'Cosign' }), minisign: t('{minisign} signatures', { minisign: 'Minisign' }), gpg: t('{gpg} signatures', { gpg: 'GPG' }),
   };
   const describeSecurity = (types) => (types && types.length
-    ? 'Verified with ' + M.listOf(types.map((t) => SECURITY[t] || t.replace(/_/g, ' ')))
-    : 'mise checks no checksum or signature for this source');
+    ? t('Verified with {list}', { list: listOf(types.map((type) => SECURITY[type] || type.replace(/_/g, ' '))) })
+    : t('{mise} checks no checksum or signature for this source', { mise: 'mise' }));
 
   // ------------------------------------------------------------ public url --
   /**
@@ -2857,8 +2893,8 @@
    */
   // What the check from inside the container found, said as a toast's detail.
   const reachDetail = (check) => !check ? null
-    : check.reaches === 'this' ? 'Checked: it reaches this server.'
-      : 'Couldn’t confirm it from inside the container: ' + check.why + '. That’s normal for LAN and tailnet addresses; only your devices need to reach it.';
+    : check.reaches === 'this' ? t('Checked: it reaches this server.')
+      : t('Couldn’t confirm it from inside the container: {reason}. That’s normal for LAN and tailnet addresses; only your devices need to reach it.', { reason: check.why });
 
   /**
    * Take the server's answer about the public URL at once, rather than leave
@@ -2883,7 +2919,7 @@
     const res = await api('/public-url', { body: seen ? { url, check: false } : { url } });
     urlSaving = false;
     if (!res.ok) return res;
-    Kit.toast('Pairing links now point at ' + M.hostOf(res.data.publicUrl), seen ? {} : { detail: reachDetail(res.data.check), ...(res.data.check && res.data.check.reaches !== 'this' ? { tone: 'info' } : {}) });
+    Kit.toast(t('Pairing links now point at {host}', { host: M.hostOf(res.data.publicUrl) }), seen ? {} : { detail: reachDetail(res.data.check), ...(res.data.check && res.data.check.reaches !== 'this' ? { tone: 'info' } : {}) });
     applyUrl(res.data);
     return res;
   };
@@ -2895,21 +2931,21 @@
     const here = M.hereOffer(s, ui);
     const platform = s.publicUrlPlatform;
     const back = s.publicUrlSource === 'saved'
-      ? html`<button class="tc-btn tc-btn--ghost" type="button" data-sheet="clear">${platform ? 'Use ' + platform.platform + '’s address' : 'Clear'}</button>`
+      ? html`<button class="tc-btn tc-btn--ghost" type="button" data-sheet="clear">${platform ? t('Use {platform}’s address', { platform: platform.platform }) : tc('button', 'Clear')}</button>`
       : '';
     const hint = urlSheet.error ? html`<p class="tc-hint tc-hint--err" role="alert">${urlSheet.error}</p>`
-      : urlSheet.http ? html`<span class="tc-hint tc-hint--warn">Over http://, a pairing link’s token travels unencrypted. Fine on your own network; use https:// anywhere else.</span>`
-        : html`<span class="tc-hint">A domain, a tunnel’s host name, or a LAN address such as http://192.168.1.20:3773.</span>`;
+      : urlSheet.http ? html`<span class="tc-hint tc-hint--warn">${t('Over {url}, a pairing link’s token travels unencrypted. Fine on your own network; use {url2} anywhere else.', { url: 'http://', url2: 'https://' })}</span>`
+        : html`<span class="tc-hint">${t('A domain, a tunnel’s host name, or a LAN address such as {url}.', { url: 'http://192.168.1.20:3773' })}</span>`;
     return html`
-      <div class="tc-sheet-head"><span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('globe')}</span><div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="url-title">Public URL</h2><span class="tc-small tc-muted">Where your devices reach this server. Pairing links point here.</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close">${icon('x')}</button></div>
+      <div class="tc-sheet-head"><span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('globe')}</span><div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="url-title">${t('Public URL')}</h2><span class="tc-small tc-muted">${t('Where your devices reach this server. Pairing links point here.')}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button></div>
       <div class="tc-sheet-body">
-        <div class="tc-field"><label class="tc-label" for="url-input">Address</label>
+        <div class="tc-field"><label class="tc-label" for="url-input">${t('Address')}</label>
           <input id="url-input" name="url" class="tc-input tc-input--mono" type="text" inputmode="url" placeholder="https://t3.example.com" value="${s.publicUrlSource === 'env' ? '' : s.publicUrl || ''}" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="url-hint">
           <div id="url-hint">${hint}</div></div>
-        ${here ? html`<div class="tc-group"><div class="tc-list"><div class="tc-row tc-row--compact" data-key="url-here"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(here.local ? 'laptop' : 'globe')}</span><div class="tc-row-main"><span class="tc-row-name">This page’s address</span><span class="tc-status tc-mono">${here.url}</span>${here.local ? html`<span class="tc-status">Only this computer can open it.</span>` : ''}</div><button class="tc-btn tc-btn--sm" type="button" data-sheet="here">Use</button></div></div></div>` : ''}
-        ${platform && s.publicUrlSource === 'platform' ? html`<p class="tc-small tc-muted">${platform.platform} gives this service ${html`<span class="tc-mono">${M.hostOf(platform.url)}</span>`}. Set an address here only to use another, such as your own domain.</p>` : ''}
+        ${here ? html`<div class="tc-group"><div class="tc-list"><div class="tc-row tc-row--compact" data-key="url-here"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(here.local ? 'laptop' : 'globe')}</span><div class="tc-row-main"><span class="tc-row-name">${t('This page’s address')}</span><span class="tc-status tc-mono">${here.url}</span>${here.local ? html`<span class="tc-status">${t('Only this computer can open it.')}</span>` : ''}</div><button class="tc-btn tc-btn--sm" type="button" data-sheet="here">${tc('button', 'Use')}</button></div></div></div>` : ''}
+        ${platform && s.publicUrlSource === 'platform' ? html`<p class="tc-small tc-muted">${th('{platform} gives this service {host}. Set an address here only to use another, such as your own domain.', { platform: platform.platform, host: html`<span class="tc-mono">${M.hostOf(platform.url)}</span>` })}</p>` : ''}
       </div>
-      <div class="tc-sheet-foot">${back}<span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">Cancel</button><button class="tc-btn tc-btn--primary" type="submit" data-key="url-save">${urlSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>Checking` : 'Save'}</button></div>`;
+      <div class="tc-sheet-foot">${back}<span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="submit" data-key="url-save">${urlSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Checking')}` : tc('button', 'Save')}</button></div>`;
   };
 
   const syncUrlSheet = () => {
@@ -2959,7 +2995,7 @@
         const res = await api('/public-url/clear', { body: {} });
         if (!res.ok) { urlSheet.error = res.error; urlSheet.layer.render(); return; }
         urlSheet.layer.close('saved');
-        Kit.toast(res.data.publicUrl ? 'Pairing links point at ' + M.hostOf(res.data.publicUrl) + ' again' : 'Public URL cleared');
+        Kit.toast(res.data.publicUrl ? t('Pairing links point at {host} again', { host: M.hostOf(res.data.publicUrl) }) : t('Public URL cleared'));
         applyUrl(res.data);
       }
     });
@@ -2997,44 +3033,44 @@
     const st = conn.session || {};
     const s = state.status || {};
     const restartable = Boolean(s.t3 && s.t3.pid);
-    const signedIn = sheetStep(1, 'Sign in to T3' + (conn.identity ? ' as ' + conn.identity : ''), 'done', '');
+    const signedIn = sheetStep(1, conn.identity ? t('Sign in to {brand} as {identity}', { identity: conn.identity, brand: 'T3' }) : t('Sign in to {brand}', { brand: 'T3' }), 'done', '');
     let body;
     if (conn.phase === 'choose') {
-      body = html`<div class="tc-form"><p class="tc-hint">Choose how this server uses your T3 account. Both options need a sign-in and a T3 Code restart.</p><div class="tc-opts" role="group" aria-label="T3 Connect setup">
+      body = html`<div class="tc-form"><p class="tc-hint">${t('Choose how this server uses your {brand} account. Both options need a sign-in and a {product} restart.', { brand: 'T3', product: 'T3 Code' })}</p><div class="tc-opts" role="group" aria-label="${t('{connect} setup', { connect: 'T3 Connect' })}">
         ${[
-          ['managed', 'T3 Connect tunnel', 'Reach this server through T3’s relay without a public address of your own. Activity publishing can be turned on afterwards.'],
-          ['publish_only', 'Notifications only', 'Publish agent activity for mobile notifications and Live Activities. Keep connecting through your own address, such as Tailscale or a reverse proxy.'],
+          ['managed', t('{connect} tunnel', { connect: 'T3 Connect' }), t('Reach this server through {brand}’s relay without a public address of your own. Activity publishing can be turned on afterwards.', { brand: 'T3' })],
+          ['publish_only', t('Notifications only'), t('Publish agent activity for mobile notifications and Live Activities. Keep connecting through your own address, such as {tailscale} or a reverse proxy.', { tailscale: 'Tailscale' })],
         ].map(([mode, label, help]) => html`<label class="tc-opt"><input class="tc-radio" type="radio" name="connect-mode" value="${mode}"${conn.mode === mode ? raw(' checked') : ''}><span><strong>${label}</strong><small>${help}</small></span></label>`)}
         </div></div>`;
     } else if (conn.phase === 'failed') {
-      body = html`${notice('danger', 'circle-alert', 'T3 Connect did not finish', conn.error || 'The sign-in stopped before it finished.')}${st.tail ? html`<pre class="tc-log-tail">${st.tail}</pre>` : ''}`;
+      body = html`${notice('danger', 'circle-alert', t('{connect} did not finish', { connect: 'T3 Connect' }), conn.error || t('The sign-in stopped before it finished.'))}${st.tail ? html`<pre class="tc-log-tail">${st.tail}</pre>` : ''}`;
     } else if (conn.phase === 'signin') {
       body = st.url
-        ? html`${deviceSteps(st)}${sheetStep(3, 'Turn it on', '', '')}`
-        : sheetStep(1, 'Starting the sign-in', 'active', sheetWaiting('Waiting for T3 Code to print a sign-in link…'));
+        ? html`${deviceSteps(st)}${sheetStep(3, tc('button', 'Turn it on'), '', '')}`
+        : sheetStep(1, t('Starting the sign-in'), 'active', sheetWaiting(t('Waiting for {product} to print a sign-in link…', { product: 'T3 Code' })));
     } else if (conn.phase === 'authorized') {
-      body = html`${signedIn}${sheetStep(2, 'Turn it on', 'active', restartable
-        ? html`<span class="tc-hint">T3 Code makes the link when it starts. A restart takes a few seconds: open apps reconnect by themselves, and any agent turn in progress stops.</span>`
-        : notice('warn', 'triangle-alert', 'Restart the container', 'T3 Code makes the link when it starts, and here this page cannot restart it on its own.'))}`;
+      body = html`${signedIn}${sheetStep(2, tc('button', 'Turn it on'), 'active', restartable
+        ? html`<span class="tc-hint">${t('{product} makes the link when it starts. A restart takes a few seconds: open apps reconnect by themselves, and any agent turn in progress stops.', { product: 'T3 Code' })}</span>`
+        : notice('warn', 'triangle-alert', t('Restart the container'), t('{product} makes the link when it starts, and here this page cannot restart it on its own.', { product: 'T3 Code' })))}`;
     } else if (conn.phase === 'restarting') {
-      body = html`${signedIn}${sheetStep(2, 'Turn it on', 'active', sheetWaiting('Restarting T3 Code…'))}`;
+      body = html`${signedIn}${sheetStep(2, tc('button', 'Turn it on'), 'active', sheetWaiting(t('Restarting {product}…', { product: 'T3 Code' })))}`;
     } else if (conn.phase === 'linking') {
-      body = html`${signedIn}${sheetStep(2, 'Turn it on', 'active', html`${sheetWaiting('T3 Code is making the link…')}${now() - conn.since > 120_000 ? html`<span class="tc-hint">This is taking longer than usual. You can close this: Access shows when it is on.</span>` : ''}`)}`;
+      body = html`${signedIn}${sheetStep(2, tc('button', 'Turn it on'), 'active', html`${sheetWaiting(t('{product} is making the link…', { product: 'T3 Code' }))}${now() - conn.since > 120_000 ? html`<span class="tc-hint">${t('This is taking longer than usual. You can close this: Access shows when it is on.')}</span>` : ''}`)}`;
     } else if (conn.phase === 'on') {
-      body = notice('ok', 'circle-check', 'T3 Connect is on', M.connectView(s).text);
+      body = notice('ok', 'circle-check', t('{connect} is on', { connect: 'T3 Connect' }), M.connectView(s).text);
     }
     const close = (label, variant) => html`<button class="${cx('tc-btn', variant || 'tc-btn--ghost')}" type="button" data-sheet="close">${label}</button>`;
     const foot = conn.phase === 'choose'
-      ? html`${close('Cancel')}<button class="tc-btn tc-btn--primary" type="button" data-sheet="continue">Continue</button>`
+      ? html`${close(tc('button', 'Cancel'))}<button class="tc-btn tc-btn--primary" type="button" data-sheet="continue">${tc('button', 'Continue')}</button>`
       : conn.phase === 'failed'
-      ? html`${close('Close')}<button class="tc-btn tc-btn--primary" type="button" data-sheet="retry">${icon('refresh-cw')}Try again</button>`
+      ? html`${close(tc('button', 'Close'))}<button class="tc-btn tc-btn--primary" type="button" data-sheet="retry">${icon('refresh-cw')}${t('Try again')}</button>`
       : conn.phase === 'authorized'
-        ? html`${close('Later')}${restartable ? html`<button class="tc-btn tc-btn--primary" type="button" data-sheet="restart">${icon('refresh-cw')}Restart T3 Code</button>` : ''}`
-        : conn.phase === 'on' ? close('Done', 'tc-btn--primary')
-          : conn.phase === 'signin' ? html`<span class="tc-sheet-foot-note tc-desk-only"><span class="tc-kbd">Esc</span> cancels</span>${close('Cancel')}`
-            : close('Close');
+        ? html`${close(tc('button', 'Later'))}${restartable ? html`<button class="tc-btn tc-btn--primary" type="button" data-sheet="restart">${icon('refresh-cw')}${t('Restart {product}', { product: 'T3 Code' })}</button>` : ''}`
+        : conn.phase === 'on' ? close(tc('button', 'Done'), 'tc-btn--primary')
+          : conn.phase === 'signin' ? html`<span class="tc-sheet-foot-note tc-desk-only">${th('{key} cancels', { key: html`<span class="tc-kbd">Esc</span>` })}</span>${close(tc('button', 'Cancel'))}`
+            : close(tc('button', 'Close'));
     return html`
-      <div class="tc-sheet-head"><span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('globe')}</span><div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="connect-title">T3 Connect</h2><span class="tc-small tc-muted">${conn.phase === 'choose' ? 'Link this server to your T3 account' : conn.mode === 'publish_only' ? 'Notifications through your own server address' : 'Reach this server through T3’s relay'}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close">${icon('x')}</button></div>
+      <div class="tc-sheet-head"><span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('globe')}</span><div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="connect-title">T3 Connect</h2><span class="tc-small tc-muted">${conn.phase === 'choose' ? t('Link this server to your {brand} account', { brand: 'T3' }) : conn.mode === 'publish_only' ? t('Notifications through your own server address') : t('Reach this server through {brand}’s relay', { brand: 'T3' })}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button></div>
       <div class="tc-sheet-body" aria-live="polite">${body}</div>
       <div class="tc-sheet-foot">${foot}</div>`;
   };
@@ -3048,7 +3084,7 @@
     if (!conn.layer || conn.attempt !== attempt || !conn.session) return;
     const res = await api('/auth/session?id=' + encodeURIComponent(conn.session.id));
     if (!conn.layer || conn.attempt !== attempt) return;
-    if (!res.ok) return connFail(res.status === 404 ? 'The setup service no longer knows this sign-in (it may have restarted).' : res.error);
+    if (!res.ok) return connFail(res.status === 404 ? t('The setup service no longer knows this sign-in (it may have restarted).') : res.error);
     conn.session = Object.assign({}, conn.session, res.data);
     if (res.data.state === 'done') {
       conn.identity = res.data.identity || null;
@@ -3091,7 +3127,7 @@
     if (conn.phase === 'linking' && s.connect && s.connect.state === 'on') {
       conn.phase = 'on';
       connRender();
-      Kit.announce('T3 Connect is on.');
+      Kit.announce(t('{connect} is on.', { connect: 'T3 Connect' }));
       return;
     }
     connRender();
@@ -3150,10 +3186,10 @@
     const op = s.t3?.runtime?.operation;
     if (op?.id !== runtimePending) return;
     if (op.phase === 'succeeded' && s.server?.ok && s.server.version === op.version) {
-      Kit.toast('T3 Code updated', { detail: op.version + ' · ' + (op.channel === 'nightly' ? 'Nightly' : 'Stable') });
+      Kit.toast(t('{product} updated', { product: 'T3 Code' }), { detail: t('{version} · {channel}', { version: op.version, channel: op.channel === 'nightly' ? tc('status', 'Nightly') : tc('status', 'Stable') }) });
       runtimePending = null;
     } else if (['failed', 'rolled-back', 'interrupted'].includes(op.phase)) {
-      Kit.toast('T3 Code update did not finish', { tone: 'danger', detail: op.error });
+      Kit.toast(t('{product} update did not finish', { product: 'T3 Code' }), { tone: 'danger', detail: op.error });
       runtimePending = null;
     }
   };
@@ -3165,7 +3201,7 @@
     try {
       const response = await api('/t3/updates/check', { body: { channel } });
       await loadStatus();
-      if (!response.ok && !quiet) Kit.toast('Could not check T3 Code updates', { tone: 'danger', detail: response.error });
+      if (!response.ok && !quiet) Kit.toast(t('Could not check {product} updates', { product: 'T3 Code' }), { tone: 'danger', detail: response.error });
       return response.ok ? response.data : null;
     } finally {
       ui.runtimeChecking = false;
@@ -3177,7 +3213,7 @@
     if (M.runtimeView(state.status)?.busy || ui.runtimeChecking || ui.runtimeSubmitting) return;
     const checked = await checkRuntime({ channel });
     if (checked?.errors?.[channel]) {
-      Kit.toast('Could not check ' + (channel === 'nightly' ? 'Nightly' : 'Stable') + ' releases', { tone: 'danger', detail: checked.errors[channel] });
+      Kit.toast(t('Could not check {channel} releases', { channel: channel === 'nightly' ? tc('status', 'Nightly') : tc('status', 'Stable') }), { tone: 'danger', detail: checked.errors[channel] });
       return;
     }
     const target = checked?.channels?.[channel]?.version;
@@ -3186,54 +3222,54 @@
     const switching = current?.channel !== channel;
     const integrationUpdate = !switching && target === current?.version && checked.channels[channel].patchRevision === current?.expectedPatchRevision && checked.channels[channel].patchRevision !== current?.patchRevision;
     if (!switching && target === current?.version && !integrationUpdate) return;
-    const name = channel === 'nightly' ? 'Nightly' : 'Stable';
+    const name = channel === 'nightly' ? tc('status', 'Nightly') : tc('status', 'Stable');
     const ok = await Kit.confirm({
-      title: switching ? 'Switch to ' + name + '?' : integrationUpdate ? 'Install T3 integration update?' : 'Update T3 Code?',
-      body: integrationUpdate ? html`Apply the container integration and restart T3 Code. Your version stays <span class="tc-runtime-target tc-mono tc-mono--body">${target}</span> on ${name}.` : html`Install <span class="tc-runtime-target tc-mono tc-mono--body">${target}</span> and restart T3 Code. The container keeps running.`,
+      title: switching ? t('Switch to {name}?', { name }) : integrationUpdate ? t('Install {brand} integration update?', { brand: 'T3' }) : t('Update {product}?', { product: 'T3 Code' }),
+      body: integrationUpdate ? html`${th('Apply the container integration and restart {product}. Your version stays {version} on {name}.', { version: html`<span class="tc-runtime-target tc-mono tc-mono--body">${target}</span>`, name, product: 'T3 Code' })}` : html`${th('Install {version} and restart {product}. The container keeps running.', { version: html`<span class="tc-runtime-target tc-mono tc-mono--body">${target}</span>`, product: 'T3 Code' })}`,
       consequences: [
-        ...(channel === 'nightly' && switching ? [{ icon: 'moon', text: 'Nightly gives you new features earlier and can be less reliable.' }] : []),
-        { icon: 'circle-stop', text: 'Active agent turns and T3 Code terminals stop. Open apps reconnect.' },
-        ...(switching ? [{ icon: 'history', text: 'Newer releases can use a different thread store. Switching back may show earlier history; both stores are kept.' }] : []),
-        ...(switching ? [{ icon: 'globe', text: 'Devices may need pairing again when releases use different credential permissions.' }] : []),
-        { icon: 'shield-check', text: 'A failed startup restores the previous version and database.' },
+        ...(channel === 'nightly' && switching ? [{ icon: 'moon', text: t('Nightly gives you new features earlier and can be less reliable.') }] : []),
+        { icon: 'circle-stop', text: t('Active agent turns and {product} terminals stop. Open apps reconnect.', { product: 'T3 Code' }) },
+        ...(switching ? [{ icon: 'history', text: t('Newer releases can use a different thread store. Switching back may show earlier history; both stores are kept.') }] : []),
+        ...(switching ? [{ icon: 'globe', text: t('Devices may need pairing again when releases use different credential permissions.') }] : []),
+        { icon: 'shield-check', text: t('A failed startup restores the previous version and database.') },
       ],
-      confirm: switching ? 'Switch and restart' : 'Update and restart', tone: 'primary',
+      confirm: switching ? t('Switch and restart') : t('Update and restart'), tone: 'primary',
     });
     if (!ok) return;
     ui.runtimeSubmitting = true;
     render();
     try {
       const response = await api('/t3/update', { body: { channel, version: target } });
-      if (!response.ok) { Kit.toast('Could not update T3 Code', { tone: 'danger', detail: response.error }); return; }
-      if (response.data.current) Kit.toast('T3 Code is already up to date');
-      else { runtimePending = response.data.operation.id; Kit.toast('T3 Code update started', { tone: 'info', detail: 'The current version keeps running while the download is verified.' }); }
+      if (!response.ok) { Kit.toast(t('Could not update {product}', { product: 'T3 Code' }), { tone: 'danger', detail: response.error }); return; }
+      if (response.data.current) Kit.toast(t('{product} is already up to date', { product: 'T3 Code' }));
+      else { runtimePending = response.data.operation.id; Kit.toast(t('{product} update started', { product: 'T3 Code' }), { tone: 'info', detail: t('The current version keeps running while the download is verified.') }); }
       await loadStatus();
     } finally { ui.runtimeSubmitting = false; render(); }
   };
 
   const restartT3 = async () => {
     const ok = await Kit.confirm({
-      title: 'Restart T3 Code?',
-      body: 'It stops and starts again inside this container, which keeps running. It takes a few seconds.',
+      title: t('Restart {product}?', { product: 'T3 Code' }),
+      body: t('It stops and starts again inside this container, which keeps running. It takes a few seconds.'),
       consequences: [
-        { icon: 'refresh-cw', text: 'Open apps and browsers reconnect by themselves.' },
-        { icon: 'circle-stop', text: 'Any agent turn in progress stops.' },
+        { icon: 'refresh-cw', text: t('Open apps and browsers reconnect by themselves.') },
+        { icon: 'circle-stop', text: t('Any agent turn in progress stops.') },
       ],
-      confirm: 'Restart',
+      confirm: tc('button', 'Restart'),
       tone: 'primary',
     });
     if (!ok) return;
     const before = state.status && state.status.t3 && state.status.t3.pid;
     const res = await api('/t3/restart', { body: {} });
-    if (!res.ok) { Kit.toast('Could not restart T3 Code', { tone: 'danger', detail: res.error }); return; }
-    Kit.toast('Restarting T3 Code', { tone: 'info' });
+    if (!res.ok) { Kit.toast(t('Could not restart {product}', { product: 'T3 Code' }), { tone: 'danger', detail: res.error }); return; }
+    Kit.toast(t('Restarting {product}', { product: 'T3 Code' }), { tone: 'info' });
     const deadline = now() + 90_000;
     const watch = async () => {
       await loadStatus();
       const s = state.status || {};
-      if (s.server && s.server.ok && s.t3 && s.t3.pid && s.t3.pid !== before) { Kit.toast('T3 Code is back'); return; }
+      if (s.server && s.server.ok && s.t3 && s.t3.pid && s.t3.pid !== before) { Kit.toast(t('{product} is back', { product: 'T3 Code' })); return; }
       if (now() < deadline) setTimeout(watch, 1500);
-      else Kit.toast('T3 Code has not come back yet', { tone: 'danger', detail: 'Its log, in the container’s, says why.' });
+      else Kit.toast(t('{product} has not come back yet', { product: 'T3 Code' }), { tone: 'danger', detail: t('Its log, in the container’s, says why.') });
     };
     setTimeout(watch, 1500);
   };
@@ -3267,12 +3303,12 @@
     if (o.kind === 'spec') {
       return html`<li class="tc-option tc-option--rich" role="option" id="tool-opt-${i}" data-index="${i}" aria-selected="${selected}">
         <span class="tc-tile tc-tile--sm tc-tile--icon" aria-hidden="true">${icon('plus')}</span>
-        <span class="tc-option-text"><span class="tc-option-name">Use <code>${o.id}</code></span><span class="tc-option-desc">As a mise tool spec, installed from its backend</span></span></li>`;
+        <span class="tc-option-text"><span class="tc-option-name">${th('Use {code}', { code: html`<code>${o.id}</code>` })}</span><span class="tc-option-desc">${t('As a {mise} tool spec, installed from its backend', { mise: 'mise' })}</span></span></li>`;
     }
     const e = o.entry;
     const bins = (e.bins || []).filter((b) => b !== e.name);
-    const meta = o.managed ? html`<span class="tc-option-meta"><span>On ${o.managed}</span></span>`
-      : o.installed ? html`<span class="tc-option-meta">${icon('check', 'tc-icon--xs')}<span>${o.installed.version || 'Added'}</span></span>`
+    const meta = o.managed ? html`<span class="tc-option-meta"><span>${t('On {managed}', { managed: o.managed })}</span></span>`
+      : o.installed ? html`<span class="tc-option-meta">${icon('check', 'tc-icon--xs')}<span>${o.installed.version || tc('status', 'Added')}</span></span>`
         : bins.length ? html`<span class="tc-option-meta tc-mono">${bins.slice(0, 2).map((b) => html`<span>${b}</span>`)}</span>` : '';
     return html`<li class="tc-option tc-option--rich" role="option" id="tool-opt-${i}" data-index="${i}" aria-selected="${selected}"${o.managed ? raw(' aria-disabled="true"') : ''}>
       <span class="tc-tile tc-tile--sm" style="--_tile: var(--id-toolchain)" aria-hidden="true">${M.monogram(e.name)}</span>
@@ -3286,10 +3322,10 @@
     const prefix = M.specPrefix(q);
     if (prefix) {
       return html`<div class="tc-combobox-note tc-combobox-note--stack" role="status"><span>${prefix.noun
-        ? html`Name the ${prefix.noun} after <code>${prefix.backend}:</code>, for example`
-        : html`Name the tool after <code>${prefix.backend}:</code>.`}</span>${prefix.example ? html`<span class="tc-chips">${specExample(prefix.example)}</span>` : ''}</div>`;
+        ? html`${th('Name the {type} after {code}, for example', { type: prefix.noun, code: html`<code>${prefix.backend}:</code>` })}`
+        : html`${th('Name the tool after {code}.', { code: html`<code>${prefix.backend}:</code>` })}`}</span>${prefix.example ? html`<span class="tc-chips">${specExample(prefix.example)}</span>` : ''}</div>`;
     }
-    return html`<div class="tc-combobox-note tc-combobox-note--stack" role="status"><span>Nothing in mise’s registry matches. A backend spec works too, such as</span><span class="tc-chips">${M.SPEC_SAMPLES.map(specExample)}</span></div>`;
+    return html`<div class="tc-combobox-note tc-combobox-note--stack" role="status"><span>${t('Nothing in {mise}’s registry matches. A backend spec works too, such as', { mise: 'mise' })}</span><span class="tc-chips">${M.SPEC_SAMPLES.map(specExample)}</span></div>`;
   };
 
   const toolPicker = () => {
@@ -3299,12 +3335,12 @@
     return html`
       <div class="tc-combobox">
         <div class="tc-palette-input">${icon('search', 'tc-muted')}<input id="tool-q" role="combobox" aria-expanded="true" aria-controls="tool-list" aria-autocomplete="list" aria-activedescendant="${options.length ? 'tool-opt-' + toolSheet.active : ''}" placeholder="kubectl, terraform, json, npm:prettier…" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
-        ${loading ? spinnerNote('Loading mise’s registry…')
-          : options.length ? html`<ul class="tc-listbox tc-listbox--rich" id="tool-list" role="listbox" aria-label="${q ? 'Matching tools' : 'Suggested tools'}">${options.map(toolOption)}</ul>`
+        ${loading ? spinnerNote(t('Loading {mise}’s registry…', { mise: 'mise' }))
+          : options.length ? html`<ul class="tc-listbox tc-listbox--rich" id="tool-list" role="listbox" aria-label="${q ? t('Matching tools') : t('Suggested tools')}">${options.map(toolOption)}</ul>`
             : noToolMatch(q)}
       </div>
-      <span class="tc-hint">${registryLoad.error ? registryLoad.error + '. A backend spec still works.'
-        : ui.registry ? (q ? '' : 'A few to start with. ') + 'Search ' + ui.registry.length.toLocaleString() + ' tools by name, command or what they do.' : ''}</span>`;
+      <span class="tc-hint">${registryLoad.error ? t('{error}. A backend spec still works.', { error: registryLoad.error })
+        : ui.registry ? (q ? tn(ui.registry.length, 'Search {count} tools by name, command or what they do.', 'Search {count} tools by name, command or what they do.') : tn(ui.registry.length, 'A few to start with. Search {count} tools by name, command or what they do.', 'A few to start with. Search {count} tools by name, command or what they do.')) : ''}</span>`;
   };
 
   // The sheet serves two things: adding a tool (or picking another release of
@@ -3327,29 +3363,29 @@
       const current = sheetCurrent();
       const kept = ((sheetFacts() || {}).managedVersions || []).filter((v) => v !== current);
       return html`<span class="tc-hint">${current
-        ? html`On <span class="tc-mono">${current}</span>. T3 Code switches to the release you pick once it is installed and runs; ${current} keeps working until then.`
-        : html`T3 Code is pointed at the release you pick once it is installed and runs.`}${kept.length ? html` Also on the volume: <span class="tc-mono">${kept.join(', ')}</span>.` : ''}</span>
-        ${tool.id === 'opencode' ? html`<span class="tc-hint">Stable and Nightly support OpenCode 2 (T3 Code 0.1.2+). Switching from v1 migrates OpenCode’s database. Regular updates stay on the selected major version.</span>` : ''}`;
+        ? html`${th('On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.', { version: html`<span class="tc-mono">${current}</span>`, current, product: 'T3 Code' })}`
+        : html`${t('{product} is pointed at the release you pick once it is installed and runs.', { product: 'T3 Code' })}`}${kept.length ? html` ${th('Also on the volume: {versions}.', { versions: html`<span class="tc-mono">${T3I18n.list(kept, { type: 'unit' })}</span>` })}` : ''}</span>
+        ${tool.id === 'opencode' ? html`<span class="tc-hint">${t('Stable and Nightly support {openCode2} ({product} {version}+). Switching from v1 migrates {agent}’s database. Regular updates stay on the selected major version.', { openCode2: 'OpenCode 2', product: 'T3 Code', version: '0.1.2', agent: 'OpenCode' })}</span>` : ''}`;
     }
     const info = toolSheet.info;
     const bins = (info && info.bins && info.bins.length ? info.bins : tool.bins) || [];
     const rows = [
-      ['Source', info ? html`<code>${pathBreaks(info.backend || tool.id)}</code>` : toolSheet.infoError ? html`<span class="tc-muted">${toolSheet.infoError}</span>` : html`<span class="tc-muted"><span class="tc-spinner tc-info" aria-hidden="true"></span> Asking mise…</span>`],
+      [t('Source'), info ? html`<code>${pathBreaks(info.backend || tool.id)}</code>` : toolSheet.infoError ? html`<span class="tc-muted">${toolSheet.infoError}</span>` : html`<span class="tc-muted"><span class="tc-spinner tc-info" aria-hidden="true"></span> ${t('Asking {mise}…', { mise: 'mise' })}</span>`],
     ];
-    if (info) rows.push(['Downloads', describeSecurity(info.security)]);
-    if (bins.length) rows.push(['Provides', html`${bins.slice(0, 6).map((b, i) => html`${i ? ' ' : ''}<code>${b}</code>`)}${bins.length > 6 ? ' and ' + (bins.length - 6) + ' more' : ''}`]);
+    if (info) rows.push([t('Downloads'), describeSecurity(info.security)]);
+    if (bins.length) rows.push([t('Provides'), html`${bins.slice(0, 6).map((b, i) => html`${i ? ' ' : ''}<code>${b}</code>`)}${bins.length > 6 ? ungrouped(bins.length - 6, tn(bins.length - 6, ' and {count} more', ' and {count} more')) : ''}`]);
     const installed = addedTool(tool.id);
     const shadows = (info && info.shadows) || [];
     return html`
       <dl class="tc-kv tc-kv--sheet">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>
-      ${installed && installed.version && toolSheet.mode !== 'version' ? html`<span class="tc-hint">${tool.name} ${installed.version} is already added. Installing switches it to the release below.</span>` : ''}
-      ${shadows.length ? html`<span class="tc-hint">The image already has ${M.listOf(shadows.map((b) => b))}. Once added, this one comes first in terminals and for agents.</span>` : ''}`;
+      ${installed && installed.version && toolSheet.mode !== 'version' ? html`<span class="tc-hint">${t('{name} {version} is already added. Installing switches it to the release below.', { name: tool.name, version: installed.version })}</span>` : ''}
+      ${shadows.length ? html`<span class="tc-hint">${t('The image already has {list}. Once added, this one comes first in terminals and for agents.', { list: listOf(shadows) })}</span>` : ''}`;
   };
 
   const releaseOf = (version) => (toolSheet.releases || []).find((r) => r.version === version) || null;
   const releaseAgeText = () => {
     const ms = state.status && state.status.releaseAgeMs;
-    return Number.isFinite(ms) && ms > 0 ? M.duration(ms / 1000).replace(/^1 day$/, 'a day') : 'a day';
+    return Number.isFinite(ms) && ms > 0 ? M.duration(ms / 1000) : t('a day');
   };
 
   /** The labels beside one release in the list: newest, installed, on the volume, how new. */
@@ -3357,14 +3393,14 @@
     const facts = sheetFacts() || {};
     const current = sheetCurrent();
     const tags = [];
-    if (r.supported === false) tags.push('too old for T3');
-    else if (r.waiting) tags.push(r.releasedAt ? 'out ' + M.relTime(r.releasedAt, now()) : 'new');
-    else if (r.prerelease) tags.push('preview');
-    if (r.requiresNightly) tags.push('requires Nightly');
+    if (r.supported === false) tags.push(t('too old for {brand}', { brand: 'T3' }));
+    else if (r.waiting) tags.push(r.releasedAt ? t('out {time}', { time: M.relTime(r.releasedAt, now()) }) : tc('status', 'new'));
+    else if (r.prerelease) tags.push(tc('status', 'preview'));
+    if (r.requiresNightly) tags.push(t('requires Nightly'));
     if (r.minimumT3Version) tags.push('T3 Code ' + r.minimumT3Version + '+');
-    if (r.version === toolSheet.offered) tags.push('newest');
-    if (r.version === current) tags.push('installed');
-    else if ((facts.managedVersions || []).includes(r.version)) tags.push('on the volume');
+    if (r.version === toolSheet.offered) tags.push(tc('status', 'newest'));
+    if (r.version === current) tags.push(tc('status', 'installed'));
+    else if ((facts.managedVersions || []).includes(r.version)) tags.push(t('on the volume'));
     return tags.length ? html`<span class="tc-option-meta">${tags.map((tag) => html`<span>${tag}</span>`)}</span>` : '';
   };
 
@@ -3375,18 +3411,18 @@
     const exact = q ? M.resolveRelease(list, q) : null;
     const picked = exact ? releaseOf(exact) : null;
     const typedPrefix = q && exact && exact !== q;
-    const hint = q && !M.isVersionSpec(q) ? { err: true, text: 'That is not a version mise can install.' }
-      : noSuchRelease(q) ? { err: true, text: 'None of its releases starts with ' + q + (toolSheet.offered ? '. The newest is ' + toolSheet.offered + '.' : '.') }
-        : picked && picked.supported === false ? { err: true, text: picked.version + ' is older than T3 Code supports.' }
-          : picked && picked.waiting ? { text: picked.version + ' came out ' + (picked.releasedAt ? M.relTime(picked.releasedAt, now()) : 'recently') + '. mise offers a release as the newest once it has been out ' + releaseAgeText() + ', in case it is pulled; naming it installs it now.' }
-            : typedPrefix ? { text: 'Installs ' + exact + ', the newest ' + q + ' release mise offers, recorded exactly.' }
-              : { text: (list ? list.length.toLocaleString() + ' releases. ' : '') + 'Pick one, or type a prefix to take the newest under it.' };
+    const hint = q && !M.isVersionSpec(q) ? { err: true, text: t('That is not a version {mise} can install.', { mise: 'mise' }) }
+      : noSuchRelease(q) ? { err: true, text: toolSheet.offered ? t('None of its releases starts with {prefix}. The newest is {version}.', { prefix: q, version: toolSheet.offered }) : t('None of its releases starts with {prefix}.', { prefix: q }) }
+        : picked && picked.supported === false ? { err: true, text: t('{version} is older than {product} supports.', { version: picked.version, product: 'T3 Code' }) }
+          : picked && picked.waiting ? { text: t('{version} came out {time}. {mise} offers a release as the newest once it has been out {age}, in case it is pulled; naming it installs it now.', { version: picked.version, time: picked.releasedAt ? M.relTime(picked.releasedAt, now()) : t('recently'), age: releaseAgeText(), mise: 'mise' }) }
+            : typedPrefix ? { text: t('Installs {version}, the newest {prefix} release {mise} offers, recorded exactly.', { version: exact, prefix: q, mise: 'mise' }) }
+              : { text: list ? tn(list.length, '{count} releases. Pick one, or type a prefix to take the newest under it.', '{count} releases. Pick one, or type a prefix to take the newest under it.') : t('Pick one, or type a prefix to take the newest under it.') };
     return html`
       <div class="tc-combobox">
-        <div class="tc-palette-input">${icon('history', 'tc-muted')}<input id="ver-q" class="tc-mono" role="combobox" aria-expanded="true" aria-controls="ver-list" aria-autocomplete="list" aria-activedescendant="${filtered.length ? 'ver-opt-' + toolSheet.versionActive : ''}" aria-label="Version" placeholder="${toolSheet.offered ? toolSheet.offered + ', or a prefix' : '1.8.2, or a prefix like 3.12'}" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
-        ${!list && !toolSheet.versionsError ? spinnerNote('Asking mise for releases…')
-          : toolSheet.versionsError ? html`<div class="tc-combobox-note">${toolSheet.versionsError}. Type a version instead.</div>`
-            : filtered.length ? html`<ul class="tc-listbox tc-listbox--releases" id="ver-list" role="listbox" aria-label="Releases">${filtered.map((r, i) => html`
+        <div class="tc-palette-input">${icon('history', 'tc-muted')}<input id="ver-q" class="tc-mono" role="combobox" aria-expanded="true" aria-controls="ver-list" aria-autocomplete="list" aria-activedescendant="${filtered.length ? 'ver-opt-' + toolSheet.versionActive : ''}" aria-label="${t('Version')}" placeholder="${toolSheet.offered ? t('{version}, or a prefix', { version: toolSheet.offered }) : t('{version}, or a prefix like {version2}', { version: '1.8.2', version2: '3.12' })}" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+        ${!list && !toolSheet.versionsError ? spinnerNote(t('Asking {mise} for releases…', { mise: 'mise' }))
+          : toolSheet.versionsError ? html`<div class="tc-combobox-note">${t('{versionsError}. Type a version instead.', { versionsError: toolSheet.versionsError })}</div>`
+            : filtered.length ? html`<ul class="tc-listbox tc-listbox--releases" id="ver-list" role="listbox" aria-label="${t('Releases')}">${filtered.map((r, i) => html`
               <li class="tc-option" role="option" id="ver-opt-${i}" data-version="${r.version}" aria-selected="${String(i === toolSheet.versionActive)}"${r.supported === false ? raw(' aria-disabled="true"') : ''}><span class="tc-mono">${r.version}</span>${releaseMeta(r)}</li>`)}</ul>`
               : ''}
       </div>
@@ -3429,41 +3465,41 @@
     const canInstall = Boolean(tool) && !toolSheet.saving && !unsupported
       && (mode === 'latest' || (M.isVersionSpec(version) && !noSuchRelease(version)));
     // The button names the exact release: a typed prefix shows what it resolves to.
-    const label = !tool ? 'Install' : 'Install ' + tool.name + (exact ? ' ' + exact : '');
+    const label = !tool ? tc('button', 'Install') : exact ? t('Install {name} {version}', { name: tool.name, version: exact }) : t('Install {name}', { name: tool.name });
     const headTile = agent && tool ? tile(Object.assign({ mono: tool.id.slice(0, 2).toUpperCase(), hue: '--id-toolchain' }, M.AGENTS[tool.id]), 'lg')
       : tool ? html`<span class="tc-tile tc-tile--lg" style="--_tile: var(--id-toolchain)" aria-hidden="true">${M.monogram(tool.name)}</span>`
         : html`<span class="tc-tile tc-tile--lg tc-tile--icon" aria-hidden="true">${icon('plus')}</span>`;
     return html`
       <div class="tc-sheet-head">
         ${headTile}
-        <div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="tool-title">${editing && tool ? 'Install a specific version of ' + tool.name : 'Add a tool'}</h2>
-          <span class="tc-small tc-muted">${agent ? 'Pinned to the exact release you pick, from mise' : editing ? 'Pinned to the exact release you pick' : 'From mise’s registry, pinned to an exact release'}</span></div>
+        <div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="tool-title">${editing && tool ? t('Install a specific version of {name}', { name: tool.name }) : tc('button', 'Add a tool')}</h2>
+          <span class="tc-small tc-muted">${agent ? t('Pinned to the exact release you pick, from {mise}', { mise: 'mise' }) : editing ? t('Pinned to the exact release you pick') : t('From {mise}’s registry, pinned to an exact release', { mise: 'mise' })}</span></div>
         <span class="tc-spacer"></span>
-        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close">${icon('x')}</button>
+        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button>
       </div>
       <div class="tc-sheet-body">
-        ${editing ? '' : html`<div class="tc-sheet-step" data-state="${tool ? 'done' : 'active'}"><span class="tc-step-mark">${tool ? icon('check') : '1'}</span><div class="tc-sheet-step-body">
-          ${tool ? html`<span class="tc-sheet-step-title">Tool</span>
+        ${editing ? '' : html`<div class="tc-sheet-step" data-state="${tool ? 'done' : 'active'}"><span class="tc-step-mark">${tool ? icon('check') : displayNumber(1)}</span><div class="tc-sheet-step-body">
+          ${tool ? html`<span class="tc-sheet-step-title">${t('Tool')}</span>
             <div class="tc-tool-picked"><div class="tc-tool-picked-text"><span class="tc-row-name">${tool.name}</span>${tool.description ? html`<span class="tc-small tc-muted">${tool.description}</span>` : ''}</div>
-              <button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="change">Change</button></div>
+              <button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="change">${tc('button', 'Change')}</button></div>
             ${toolDetails(tool)}`
-          : html`<label class="tc-sheet-step-title" for="tool-q">Tool</label>${toolPicker()}`}
+          : html`<label class="tc-sheet-step-title" for="tool-q">${t('Tool')}</label>${toolPicker()}`}
         </div></div>`}
         ${editing && tool ? toolDetails(tool) : ''}
-        ${tool ? html`<div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">${editing ? '1' : '2'}</span><div class="tc-sheet-step-body">
-          <span class="tc-sheet-step-title" id="ver-label">Version</span>
+        ${tool ? html`<div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">${displayNumber(editing ? 1 : 2)}</span><div class="tc-sheet-step-body">
+          <span class="tc-sheet-step-title" id="ver-label">${t('Version')}</span>
           ${editing ? '' : html`<div class="tc-seg tc-seg--fill" role="group" aria-labelledby="ver-label">
-            <button type="button" aria-pressed="${String(mode === 'latest')}" data-sheet="ver-latest">Newest${newest ? html` <span class="tc-mono">${newest}</span>` : ''}</button>
-            <button type="button" aria-pressed="${String(mode === 'pick')}" data-sheet="ver-pick">Choose a version</button></div>`}
+            <button type="button" aria-pressed="${String(mode === 'latest')}" data-sheet="ver-latest">${t('Newest')}${newest ? html` <span class="tc-mono">${newest}</span>` : ''}</button>
+            <button type="button" aria-pressed="${String(mode === 'pick')}" data-sheet="ver-pick">${t('Choose a version')}</button></div>`}
           ${mode === 'pick' ? versionPicker()
-            : html`<span class="tc-hint">${newest ? 'mise’s newest release, recorded exactly; Update moves it on later.'
-              : toolSheet.versionsError ? 'mise resolves its newest release when it installs.' : 'Looking up the newest release…'}</span>`}
+            : html`<span class="tc-hint">${newest ? t('{mise}’s newest release, recorded exactly; Update moves it on later.', { mise: 'mise' })
+              : toolSheet.versionsError ? t('{mise} resolves its newest release when it installs.', { mise: 'mise' }) : t('Looking up the newest release…')}</span>`}
         </div></div>` : ''}
         ${toolSheet.error ? html`<p class="tc-hint tc-hint--err" role="alert">${toolSheet.error}</p>` : ''}
       </div>
       <div class="tc-sheet-foot">
-        <button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">Cancel</button>
-        <button class="tc-btn tc-btn--primary" type="submit" data-key="tool-install"${canInstall ? '' : raw(' disabled')}>${toolSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>Starting` : html`${icon('download')}${label}`}</button>
+        <button class="tc-btn tc-btn--ghost" type="button" data-sheet="close">${tc('button', 'Cancel')}</button>
+        <button class="tc-btn tc-btn--primary" type="submit" data-key="tool-install"${canInstall ? '' : raw(' disabled')}>${toolSheet.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Starting')}` : html`${icon('download')}${label}`}</button>
       </div>`;
   };
 
@@ -3497,11 +3533,11 @@
         toolSheet.releases = res.data.releases || [];
         toolSheet.offered = res.data.latest || null;
         if (agent && tool.id === 'opencode' && res.data.degraded?.length) {
-          toolSheet.versionsWarning = res.data.degraded.map((item) => item.tool === 'npm:@opencode/cli' ? 'OpenCode 2' : 'OpenCode 1').join(' and ') + ' releases could not be loaded. Try reopening this picker.';
+          toolSheet.versionsWarning = t('{list} releases could not be loaded. Try reopening this picker.', { list: listOf(res.data.degraded.map((item) => item.tool === 'npm:@opencode/cli' ? 'OpenCode 2' : 'OpenCode 1')) });
         }
         toolSheet.versionActive = activeRelease(toolSheet.versionQuery);
       } else {
-        toolSheet.versionsError = res.error || 'mise could not list its releases';
+        toolSheet.versionsError = res.error || t('{mise} could not list its releases', { mise: 'mise' });
       }
       renderToolSheet();
     });
@@ -3525,7 +3561,7 @@
     const agent = toolSheet.target === 'harness';
     const version = chosenVersion();
     if (toolSheet.versionMode === 'pick' && (!M.isVersionSpec(version) || noSuchRelease(version))) {
-      toolSheet.error = 'Pick a release, or type one such as 1.8.2 or a prefix such as 3.12.';
+      toolSheet.error = t('Pick a release, or type one such as {version} or a prefix such as {version2}.', { version: '1.8.2', version2: '3.12' });
       renderToolSheet();
       focusIn('#ver-q');
       return;
@@ -3537,15 +3573,15 @@
       const toV1 = /^1\./.test(target) && /^2\./.test(current);
       if (toV2 || toV1) {
         const confirmed = await Kit.confirm({
-          title: toV2 ? 'Install OpenCode 2?' : 'Switch back to OpenCode 1?',
+          title: toV2 ? t('Install {openCode2}?', { openCode2: 'OpenCode 2' }) : t('Switch back to {openCode1}?', { openCode1: 'OpenCode 1' }),
           body: toV2
-            ? 'Requires T3 Code 0.1.2 or newer. Stop running OpenCode sessions before switching. OpenCode 2 converts its shared database on first use.'
-            : 'Stop running OpenCode sessions before switching. Installing OpenCode 1 does not restore a database or configuration converted by OpenCode 2.',
+            ? t('Requires {product} {version} or newer. Stop running {agent} sessions before switching. {openCode2} converts its shared database on first use.', { product: 'T3 Code', version: '0.1.2', agent: 'OpenCode', openCode2: 'OpenCode 2' })
+            : t('Stop running {agent} sessions before switching. Installing {openCode1} does not restore a database or configuration converted by {openCode2}.', { agent: 'OpenCode', openCode1: 'OpenCode 1', openCode2: 'OpenCode 2' }),
           consequences: [
-            { icon: 'shield-check', text: 'Keep a backup of your OpenCode data before switching' },
-            { icon: 'info', text: 'OpenCode 1 and 2 must not run together against the same data' },
+            { icon: 'shield-check', text: t('Keep a backup of your {agent} data before switching', { agent: 'OpenCode' }) },
+            { icon: 'info', text: t('{openCode1} and 2 must not run together against the same data', { openCode1: 'OpenCode 1' }) },
           ],
-          confirm: toV2 ? 'Install OpenCode 2' : 'Install OpenCode 1',
+          confirm: toV2 ? t('Install {openCode2}', { openCode2: 'OpenCode 2' }) : t('Install {openCode1}', { openCode1: 'OpenCode 1' }),
         });
         if (!confirmed) return;
       }
@@ -3568,7 +3604,7 @@
     // Refused before it started (a name managed elsewhere, a version mise
     // does not have): say so here, where it can be fixed.
     notices.delete((agent ? 'harness:' : 'package:') + tool.id);
-    toolSheet.error = res.error || 'Could not install ' + tool.name;
+    toolSheet.error = res.error || t('Could not install {name}', { name: tool.name });
     renderToolSheet();
   };
 
@@ -3723,22 +3759,22 @@
   const deviceRenameChanged = () => deviceRename.label.trim() !== deviceRename.initial.trim();
   const deviceRenameBody = () => html`
     <div class="tc-dialog-body tc-device-rename-body">
-      <div class="tc-device-rename-head"><div><h2 class="tc-dialog-title" id="device-title">Rename device</h2><p class="tc-dialog-desc" id="device-desc">Choose a name you can recognise.</p></div><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-device-close aria-label="Close"${deviceRename.saving ? raw(' disabled') : ''}>${icon('x')}</button></div>
+      <div class="tc-device-rename-head"><div><h2 class="tc-dialog-title" id="device-title">${t('Rename device')}</h2><p class="tc-dialog-desc" id="device-desc">${t('Choose a name you can recognise.')}</p></div><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-device-close aria-label="${tc('button', 'Close')}"${deviceRename.saving ? raw(' disabled') : ''}>${icon('x')}</button></div>
       <div class="tc-device-rename-context" id="device-current"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(deviceRename.device.icon)}</span><div class="tc-row-main"><span class="tc-device-rename-name" title="${deviceRename.device.name}">${deviceRename.device.name}</span><span class="tc-status">${deviceRename.device.kind}</span></div></div>
       <div class="tc-field">
-        <div class="tc-device-rename-label"><label class="tc-label" for="device-label">Device label</label><span class="tc-hint" id="device-count" aria-label="${deviceRename.label.length} of 64 characters">${String(deviceRename.label.length)} / 64</span></div>
-        <input id="device-label" name="label" class="tc-input" value="${deviceRename.label}" maxlength="64" placeholder="e.g. Work phone" autocomplete="off" spellcheck="false" aria-invalid="${String(deviceRename.invalid)}" aria-describedby="device-hint device-count${deviceRename.error ? ' device-error' : ''}"${deviceRename.saving ? raw(' disabled') : ''}>
-        <span class="tc-hint" id="device-hint">Leave blank to use the original device name.</span>
+        <div class="tc-device-rename-label"><label class="tc-label" for="device-label">${t('Device label')}</label><span class="tc-hint" id="device-count" aria-label="${t('{count} of {limit} characters', { count: displayNumber(deviceRename.label.length), limit: displayNumber(64) })}">${displayNumber(deviceRename.label.length)} / ${displayNumber(64)}</span></div>
+        <input id="device-label" name="label" class="tc-input" value="${deviceRename.label}" maxlength="64" placeholder="${t('e.g. Work phone')}" autocomplete="off" spellcheck="false" aria-invalid="${String(deviceRename.invalid)}" aria-describedby="device-hint device-count${deviceRename.error ? ' device-error' : ''}"${deviceRename.saving ? raw(' disabled') : ''}>
+        <span class="tc-hint" id="device-hint">${t('Leave blank to use the original device name.')}</span>
         ${deviceRename.error ? html`<div class="tc-device-rename-error" id="device-error" role="alert">${icon('circle-alert')}<span>${deviceRename.error}</span></div>` : ''}
       </div>
     </div>
-    <div class="tc-dialog-foot tc-device-rename-foot"><button class="tc-btn tc-btn--ghost" type="button" data-device-close${deviceRename.saving ? raw(' disabled') : ''}>Cancel</button><button class="tc-btn tc-btn--primary" type="submit" data-key="device-save"${deviceRename.saving || !deviceRenameChanged() ? raw(' disabled') : ''}>${deviceRename.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>Saving` : 'Save changes'}</button></div>`;
+    <div class="tc-dialog-foot tc-device-rename-foot"><button class="tc-btn tc-btn--ghost" type="button" data-device-close${deviceRename.saving ? raw(' disabled') : ''}>${tc('button', 'Cancel')}</button><button class="tc-btn tc-btn--primary" type="submit" data-key="device-save"${deviceRename.saving || !deviceRenameChanged() ? raw(' disabled') : ''}>${deviceRename.saving ? html`<span class="tc-spinner" aria-hidden="true"></span>${tc('status', 'Saving')}` : t('Save changes')}</button></div>`;
 
   const openDeviceRename = (id, trigger) => {
     if (deviceRename.layer || access.pending('session', id)) return;
     closeAccessNotice();
     const device = M.deviceRows((state.status || {}).sessions, now()).find((row) => row.id === id);
-    if (!device) { accessToast('This device is no longer paired.', { tone: 'info' }); return; }
+    if (!device) { accessToast(t('This device is no longer paired.'), { tone: 'info' }); return; }
     Object.assign(deviceRename, { device, label: device.label, initial: device.label, saving: false, error: null, invalid: false });
     const layer = Kit.open({
       kind: 'center',
@@ -3771,7 +3807,7 @@
     panel.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (deviceRename.saving || !deviceRenameChanged()) return;
-      const operation = access.begin('session', id, 'Saving name…');
+      const operation = access.begin('session', id, t('Saving name…'));
       if (!operation) return;
       const label = panel.querySelector('#device-label').value.trim();
       deviceRename.saving = true;
@@ -3779,13 +3815,13 @@
       deviceRename.invalid = false;
       renderForm();
       render();
-      Kit.announce('Saving device name.');
+      Kit.announce(t('Saving device name.'));
       const res = await api('/devices/rename', { body: { id, label } });
       access.finish(operation, res.ok ? { session: res.data.session } : { error: res.error });
       if (res.ok) {
         if (state.status) state.status = access.reconcile(state.status, state.status);
         loadStatus();
-        accessToast(res.data.label ? 'Device renamed' : 'Original device name restored');
+        accessToast(res.data.label ? t('Device renamed') : t('Original device name restored'));
       }
       render();
       if (deviceRename.layer !== layer) {
@@ -3800,22 +3836,22 @@
 
   const confirmRevoke = async (kind, id) => {
     closeAccessNotice();
-    const operation = access.begin(kind, id, 'Awaiting confirmation…');
+    const operation = access.begin(kind, id, t('Awaiting confirmation…'));
     if (!operation) return;
     const s = state.status || {};
     let label = id;
     if (kind === 'session') {
       const c = (s.sessions || []).find((x) => x.sessionId === id);
-      label = c ? M.deviceName(c) : 'this device';
+      label = c ? M.deviceName(c) : t('this device');
     } else {
       const l = (s.pairings || []).find((x) => x.id === id);
-      label = (l && l.label) || 'Unlabelled';
+      label = (l && l.label) || t('Unlabelled');
     }
     const ok = await Kit.confirm(kind === 'session'
-      ? { title: 'Revoke ' + label + '?', body: label + ' loses access immediately and has to be paired again with a new link.', confirm: 'Revoke' }
-      : { title: 'Revoke this link?', body: '“' + label + '” has not been used yet. Revoking it means the link stops working.', confirm: 'Revoke link' });
+      ? { title: t('Revoke {label}?', { label }), body: t('{label} loses access immediately and has to be paired again with a new link.', { label }), confirm: tc('button', 'Revoke') }
+      : { title: t('Revoke this link?'), body: t('“{label}” has not been used yet. Revoking it means the link stops working.', { label }), confirm: t('Revoke link') });
     if (!ok) { access.finish(operation); render(); return; }
-    operation.verb = kind === 'session' ? 'Revoking access…' : 'Revoking link…';
+    operation.verb = kind === 'session' ? t('Revoking access…') : t('Revoking link…');
     render();
     Kit.announce(operation.verb);
     const res = await api('/revoke', { body: { kind, id } });
@@ -3825,7 +3861,7 @@
       if (kind === 'pairing' && pair.minted?.id === id) pair.minted.outcome = 'revoked';
     }
     render();
-    if (!res.ok) { accessToast('Could not revoke', { tone: 'danger', detail: res.error }); return; }
+    if (!res.ok) { accessToast(t('Could not revoke'), { tone: 'danger', detail: res.error }); return; }
     // Disabling then removing the trigger can leave keyboard focus on body.
     // Move it to another item (or the section heading), unless the user has
     // already moved on to another control while the request was in flight.
@@ -3834,7 +3870,7 @@
       const next = heading?.closest('section')?.querySelector('button:not([disabled])') || heading;
       if (next) { if (next === heading) next.tabIndex = -1; next.focus({ preventScroll: true }); }
     }
-    accessToast(kind === 'session' ? 'Revoked ' + label : 'Link revoked');
+    accessToast(kind === 'session' ? t('Revoked {label}', { label }) : t('Link revoked'));
     await loadStatus();
   };
 
@@ -3922,7 +3958,7 @@
     },
     diagnostics: (a, el) => {
       const report = M.redactedDiagnostics(state.status, state.ports, { console: { base: BASE || '/', route: state.route, viewport: innerWidth + 'x' + innerHeight } });
-      Kit.copy(JSON.stringify(report, null, 2), el && el.closest('[data-cmd]'), 'Diagnostics copied');
+      Kit.copy(JSON.stringify(report, null, 2), el && el.closest('[data-cmd]'), t('Diagnostics copied'));
     },
     // One check for everything: the agents and tools, and T3 Code's own release.
     'updates.check': (a, el) => {
@@ -3937,13 +3973,13 @@
       const row = rowFor(a.target, a.id);
       const error = row && M.rowError(row, a.source);
       if (!error) return;
-      openErrorDetails({ ...error, description: error.text + '. Full diagnostic from the last operation:' }, el);
+      openErrorDetails({ ...error, description: t('{error}. Full diagnostic from the last operation:', { error: error.text }) }, el);
     },
     'setup.errors': (a, el) => {
       const failures = M.setupFailures(state.status);
       if (!failures.length) return;
-      const detail = failures.map((item) => (item.name || item.id) + '\n' + (item.error || (item.state === 'pending' ? 'Not attempted before first start stopped.' : 'The installer returned no further details.'))).join('\n\n');
-      openErrorDetails({ title: 'Setup failures', description: 'Retry from a row to try again now. A restart retries these installs too.', detail }, el);
+      const detail = failures.map((item) => (item.name || item.id) + '\n' + (item.error || (item.state === 'pending' ? t('Not attempted before first start stopped.') : t('The installer returned no further details.')))).join('\n\n');
+      openErrorDetails({ title: t('Setup failures'), description: t('Retry from a row to try again now. A restart retries these installs too.'), detail }, el);
     },
     // The palette's way in: the Updates page, at its switches.
     'auto.settings': () => {
@@ -3957,31 +3993,32 @@
     'auto.schedule': (a, el) => openSchedule(a.id, el),
     'volume.fix': (a, el) => openVolumeFix(a.id, el),
     'key.menu': (a, el) => Kit.menu(el, {
-      label: 'Setup key actions',
-      head: { title: 'Setup key', tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('key-round')}</span>` },
-      items: [{ label: 'Make a new key…', icon: 'refresh-cw', run: () => run('key.replace', {}, el) }],
+      label: t('Setup key actions'),
+      head: { title: t('Setup key'), tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('key-round')}</span>` },
+      items: [{ label: t('Make a new key…'), icon: 'refresh-cw', run: () => run('key.replace', {}, el) }],
     }),
     'url.menu': (a, el) => Kit.menu(el, {
-      label: 'Public URL actions',
-      head: { title: 'Public URL', tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('link')}</span>` },
-      items: [{ label: 'Use another address…', icon: 'globe', run: () => openUrlSheet(el) }],
+      label: t('Public URL actions'),
+      head: { title: t('Public URL'), tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('link')}</span>` },
+      items: [{ label: t('Use another address…'), icon: 'globe', run: () => openUrlSheet(el) }],
     }),
 
     'row.menu': (a, el) => {
       const row = rowFor(a.target, a.id);
       if (!row || !row.menu.length) return;
-      const status = row.status.text;
+      const status = Kit.isPhone() ? (T3I18n.locale === 'en' ? row.status.text.toLowerCase() : row.status.text) : '';
+      const sub = row.version && status ? t('{version} · {status}', { version: row.version, status }) : row.version || status;
       Kit.menu(el, {
-        label: row.name + ' actions',
-        head: { title: row.name, sub: [row.version, Kit.isPhone() ? status.toLowerCase() : null].filter(Boolean).join(' · '), tile: tile(row, 'lg') },
+        label: t('{name} actions', { name: row.name }),
+        head: { title: row.name, sub, tile: tile(row, 'lg') },
         items: row.menu.map((m) => m.sep ? m : Object.assign({}, m, { run: () => run(m.cmd, Object.assign({ target: row.target, id: row.id }, m.args), el) })),
       });
     },
     'harness.install': (a) => callLifecycle('harness', 'install', a.id),
     'harness.enable': async (a) => {
       const res = await api('/harnesses/enable', { body: { id: a.id } });
-      if (res.ok) Kit.toast('Turned ' + nameOf('harness', a.id) + ' on in T3 Code');
-      else Kit.toast('Could not turn ' + nameOf('harness', a.id) + ' on', { tone: 'danger', detail: res.error });
+      if (res.ok) Kit.toast(t('Turned {name} on in {product}', { name: nameOf('harness', a.id), product: 'T3 Code' }));
+      else Kit.toast(t('Could not turn {name} on', { name: nameOf('harness', a.id) }), { tone: 'danger', detail: res.error });
       loadStatus();
     },
     // A release named in full installs even while mise still holds it back.
@@ -4025,7 +4062,7 @@
       const here = ui.here;
       if (!here) return;
       const res = await saveUrl(here.url, { seen: true });
-      if (!res.ok && res.error) Kit.toast('Could not set the public URL', { tone: 'danger', detail: res.error });
+      if (!res.ok && res.error) Kit.toast(t('Could not set the public URL'), { tone: 'danger', detail: res.error });
     },
     'url.edit': (a, el) => openUrlSheet(el),
 
@@ -4034,15 +4071,15 @@
     'connect.restart': (a, el) => openConnect(el, { restart: true }),
     'connect.off': async () => {
       const ok = await Kit.confirm({
-        title: 'Turn T3 Connect off?',
-        body: 'This server leaves T3’s relay. Devices that reach it through T3 Connect lose it until it is on again.',
-        consequences: [{ icon: 'check', text: 'Your T3 sign-in is kept: turning it on again asks for no new code.' }],
-        confirm: 'Turn off',
+        title: t('Turn {connect} off?', { connect: 'T3 Connect' }),
+        body: t('This server leaves {brand}’s relay. Devices that reach it through {connect} lose it until it is on again.', { brand: 'T3', connect: 'T3 Connect' }),
+        consequences: [{ icon: 'check', text: t('Your {brand} sign-in is kept: turning it on again asks for no new code.', { brand: 'T3' }) }],
+        confirm: tc('button', 'Turn off'),
       });
       if (!ok) return;
       const res = await api('/connect/unlink', { body: {} });
-      if (!res.ok) { Kit.toast('Could not turn T3 Connect off', { tone: 'danger', detail: res.error }); return; }
-      Kit.toast('T3 Connect is off');
+      if (!res.ok) { Kit.toast(t('Could not turn {connect} off', { connect: 'T3 Connect' }), { tone: 'danger', detail: res.error }); return; }
+      Kit.toast(t('{connect} is off', { connect: 'T3 Connect' }));
       loadStatus();
     },
     't3.restart': () => restartT3(),
@@ -4053,7 +4090,7 @@
     'key.show': async () => {
       if (state.route !== 'server') go('server');
       const res = await api('/setup-key/reveal', { body: {} });
-      if (!res.ok) { Kit.toast('Could not read the setup key', { tone: 'danger', detail: res.error }); return; }
+      if (!res.ok) { Kit.toast(t('Could not read the setup key'), { tone: 'danger', detail: res.error }); return; }
       keyView.value = res.data.key;
       render();
     },
@@ -4062,22 +4099,22 @@
       if (state.route !== 'server') go('server');
       const t3Session = viaT3(state.status);
       const ok = await Kit.confirm({
-        title: 'Replace the setup key?',
-        body: 'A new key is generated and kept on the volume, and the current one stops working at once.',
+        title: t('Replace the setup key?'),
+        body: t('A new key is generated and kept on the volume, and the current one stops working at once.'),
         consequences: [
-          { icon: 'log-out', text: 'Browsers signed in with the current key are signed out, and need the new one.' },
-          { icon: 'check', text: t3Session ? 'This browser stays in, through its T3 Code session.' : 'This browser stays signed in.' },
-          { icon: 'terminal', text: 't3-expose in the container picks the new key up by itself.' },
+          { icon: 'log-out', text: t('Browsers signed in with the current key are signed out, and need the new one.') },
+          { icon: 'check', text: t3Session ? t('This browser stays in, through its {product} session.', { product: 'T3 Code' }) : t('This browser stays signed in.') },
+          { icon: 'terminal', text: t('{t3expose} in the container picks the new key up by itself.', { t3expose: 't3-expose' }) },
         ],
-        confirm: 'Replace key',
+        confirm: t('Replace key'),
       });
       if (!ok) return;
       const res = await api('/setup-key/replace', { body: {} });
-      if (!res.ok) { Kit.toast('Could not replace the setup key', { tone: 'danger', detail: res.error }); return; }
+      if (!res.ok) { Kit.toast(t('Could not replace the setup key'), { tone: 'danger', detail: res.error }); return; }
       // Shown at once: the old key must not stay on screen while status reloads.
       keyView.value = res.data.key;
       render();
-      Kit.toast('Setup key replaced', { detail: 'Copy the new one now: it is the key the setup page asks for from here on.' });
+      Kit.toast(t('Setup key replaced'), { detail: t('Copy the new one now: it is the key the setup page asks for from here on.') });
       await loadStatus();
     },
 
@@ -4106,12 +4143,12 @@
       const d = M.deviceRows((state.status || {}).sessions, now()).find((row) => row.id === a.id);
       if (!d) return;
       Kit.menu(el, {
-        label: d.name + ' actions',
+        label: t('{name} actions', { name: d.name }),
         head: { title: d.name, sub: d.status, tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon(d.icon)}</span>` },
         items: [
-          { label: 'Rename…', icon: 'pencil', run: () => openDeviceRename(d.id, el) },
+          { label: t('Rename…'), icon: 'pencil', run: () => openDeviceRename(d.id, el) },
           { sep: true },
-          { label: 'Revoke…', icon: 'log-out', danger: true, run: () => confirmRevoke('session', d.id) },
+          { label: t('Revoke…'), icon: 'log-out', danger: true, run: () => confirmRevoke('session', d.id) },
         ],
       });
     },
@@ -4121,16 +4158,16 @@
       const l = M.linkRows((state.status || {}).pairings, null, now()).find((row) => row.id === a.id);
       if (!l) return;
       Kit.menu(el, {
-        label: 'Link ' + l.name + ' actions',
+        label: t('Link {name} actions', { name: l.name }),
         head: { title: l.name, sub: l.status, tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('link')}</span>` },
-        items: [{ label: 'Revoke link…', icon: 'trash-2', danger: true, run: () => confirmRevoke('pairing', l.id) }],
+        items: [{ label: t('Revoke link…'), icon: 'trash-2', danger: true, run: () => confirmRevoke('pairing', l.id) }],
       });
     },
     'connect.menu': (a, el) => {
       const view = M.connectView(state.status);
       if (!(view.menu || []).length) return;
       Kit.menu(el, {
-        label: 'T3 Connect actions',
+        label: t('{connect} actions', { connect: 'T3 Connect' }),
         head: { title: 'T3 Connect', sub: view.badge ? view.badge.text : null, tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg" aria-hidden="true">${icon('globe')}</span>` },
         items: view.menu.map((m) => m.sep ? m : Object.assign({}, m, { run: () => run(m.cmd, m.args || {}, el) })),
       });
@@ -4145,28 +4182,28 @@
     },
     'context.preview.retry': () => loadInstructionsPreview(true),
     'context.edit': (a, el) => openContextEditor(el),
-    'context.menu': (a, el) => Kit.menu(el, { label: 'Shared instructions actions', items: [
-      { label: 'Upload…', icon: 'upload', run: async () => { await openContextEditor(el); if (!contextEditor.loading && !contextEditor.readError) contextEditor.layer?.panel.querySelector('#cx-file')?.click(); } },
-      { label: 'Download', icon: 'download', run: async () => {
+    'context.menu': (a, el) => Kit.menu(el, { label: t('Shared instructions actions'), items: [
+      { label: t('Upload…'), icon: 'upload', run: async () => { await openContextEditor(el); if (!contextEditor.loading && !contextEditor.readError) contextEditor.layer?.panel.querySelector('#cx-file')?.click(); } },
+      { label: tc('button', 'Download'), icon: 'download', run: async () => {
         const response = await api('/context/agents-md');
         if (response.ok) downloadMarkdown('AGENTS.md', response.data.content || '');
-        else Kit.toast('Couldn’t download instructions', { tone: 'danger', detail: response.error });
-      } }, { sep: true }, { label: 'Delete…', icon: 'trash-2', danger: true, run: () => run('context.delete') },
+        else Kit.toast(t('Couldn’t download instructions'), { tone: 'danger', detail: response.error });
+      } }, { sep: true }, { label: t('Delete…'), icon: 'trash-2', danger: true, run: () => run('context.delete') },
     ] }),
     'context.delete': async () => {
       const view = M.contextView(state.status);
       if (!view.present) return;
       const confirmed = await Kit.confirm({
-        title: 'Delete the shared AGENTS.md?',
-        body: 'The shared file and its managed links are removed. Native fallback and project instructions can still apply. Backups are kept.',
-        confirm: 'Delete',
+        title: t('Delete the shared {file}?', { file: 'AGENTS.md' }),
+        body: t('The shared file and its managed links are removed. Native fallback and project instructions can still apply. Backups are kept.'),
+        confirm: tc('button', 'Delete'),
       });
       if (!confirmed) return;
       const current = await api('/context/agents-md');
-      if (!current.ok) { Kit.toast('Could not delete instructions', { tone: 'danger', detail: current.error }); return; }
+      if (!current.ok) { Kit.toast(t('Could not delete instructions'), { tone: 'danger', detail: current.error }); return; }
       const result = await api('/context/agents-md', { body: { delete: true, revision: current.data.revision } });
-      if (!result.ok) { Kit.toast('Could not delete instructions', { tone: 'danger', detail: result.error }); return; }
-      Kit.toast('Deleted the shared AGENTS.md');
+      if (!result.ok) { Kit.toast(t('Could not delete instructions'), { tone: 'danger', detail: result.error }); return; }
+      Kit.toast(t('Deleted the shared {file}', { file: 'AGENTS.md' }));
       await loadStatus();
     },
     'context.provider.edit': (a, el) => {
@@ -4186,27 +4223,30 @@
       try {
         if (a.mode === 'shared' && row.mode === 'separate') {
           const confirmed = await Kit.confirm({
-            title: row.name + ': read the shared AGENTS.md?',
-            body: 'Its own ' + row.ownFile + ' is backed up, and comes back if you choose it again. Its contents aren’t added to the shared file.',
-            confirm: 'Use shared', tone: 'primary',
+            title: t('{name}: read the shared {file}?', { name: row.name, file: 'AGENTS.md' }),
+            body: t('Its own {file} is backed up, and comes back if you choose it again. Its contents aren’t added to the shared file.', { file: row.ownFile }),
+            confirm: t('Use shared'), tone: 'primary',
           });
           if (!confirmed) return;
         }
         if (a.mode === 'none') {
           const confirmed = await Kit.confirm({
-            title: row.name + ': remove these global instructions?',
-            body: (row.mode === 'separate'
-              ? 'Its own ' + row.ownFile + ' is backed up, and comes back if you choose it again.'
-              : 'It stops reading the shared AGENTS.md. A file of its own backed up earlier is kept for later.')
-              + (row.fallbackPaths.length ? ' Its other global instruction files are also backed up so they cannot become active.' : ''),
+            title: t('{name}: remove these global instructions?', { name: row.name }),
+            body: row.mode === 'separate'
+              ? row.fallbackPaths.length
+                ? t('Its own {file} is backed up, and comes back if you choose it again. Its other global instruction files are also backed up so they cannot become active.', { file: row.ownFile })
+                : t('Its own {file} is backed up, and comes back if you choose it again.', { file: row.ownFile })
+              : row.fallbackPaths.length
+                ? t('It stops reading the shared {file}. A file of its own backed up earlier is kept for later. Its other global instruction files are also backed up so they cannot become active.', { file: 'AGENTS.md' })
+                : t('It stops reading the shared {file}. A file of its own backed up earlier is kept for later.', { file: 'AGENTS.md' }),
             consequences: row.fallbackPaths.map(file => ({ icon: 'file-text', text: file })),
-            confirm: 'Disconnect instructions',
+            confirm: t('Disconnect instructions'),
           });
           if (!confirmed) return;
         }
         const result = await api('/context/agents-md', { body: { provider: a.id, mode: a.mode, sourceRevision: row.sourceRevision } });
-        if (!result.ok) { Kit.toast('Couldn’t change what ' + row.name + ' reads', { tone: 'danger', detail: result.error }); return; }
-        Kit.toast(row.name + (a.mode === 'shared' ? ' reads the shared AGENTS.md' : a.mode === 'none' ? ' has no managed global instructions' : ' reads its own ' + row.ownFile));
+        if (!result.ok) { Kit.toast(t('Couldn’t change what {name} reads', { name: row.name }), { tone: 'danger', detail: result.error }); return; }
+        Kit.toast(a.mode === 'shared' ? t('{name} reads the shared {file}', { name: row.name, file: 'AGENTS.md' }) : a.mode === 'none' ? t('{name} has no managed global instructions', { name: row.name }) : t('{name} reads its own {file}', { name: row.name, file: row.ownFile }));
         await loadStatus();
         if (a.mode === 'separate') openContextEditor(el, a.id);
       } finally {
@@ -4221,13 +4261,13 @@
       const p = M.portRows(state.ports, ui, now()).find((row) => row.port === port);
       if (!p || p.state !== 'open') return;
       Kit.menu(el, {
-        label: 'Port ' + port + ' actions',
-        head: { title: 'Port ' + port, sub: M.hostOf(p.url), tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg tc-tile--port-state" data-live aria-hidden="true">${icon('globe')}</span>` },
+        label: t('Port {port} actions', { port }),
+        head: { title: t('Port {port}', { port }), sub: M.hostOf(p.url), tile: html`<span class="tc-tile tc-tile--icon tc-tile--lg tc-tile--port-state" data-live aria-hidden="true">${icon('globe')}</span>` },
         items: [
-          ...(Kit.isPhone() ? [] : [{ label: p.expanded ? 'Hide the QR code' : 'Show a QR code', icon: 'qr-code', run: () => run('port.qr', { id: String(port) }, el) }]),
-          { label: 'Open the link', icon: 'external-link', run: () => window.open(p.url, '_blank', 'noopener') },
+          ...(Kit.isPhone() ? [] : [{ label: p.expanded ? t('Hide the QR code') : t('Show a QR code'), icon: 'qr-code', run: () => run('port.qr', { id: String(port) }, el) }]),
+          { label: t('Open the link'), icon: 'external-link', run: () => window.open(p.url, '_blank', 'noopener') },
           { sep: true },
-          { label: 'Stop publishing', icon: 'circle-stop', run: () => stopPort(port) },
+          { label: t('Stop publishing'), icon: 'circle-stop', run: () => stopPort(port) },
         ],
       });
     },
@@ -4249,10 +4289,10 @@
     try {
       const result = command(args || {}, el || null);
       if (result && typeof result.catch === 'function') {
-        result.catch((error) => Kit.toast('Something went wrong', { tone: 'danger', detail: String(error && error.message || error) }));
+        result.catch((error) => Kit.toast(t('Something went wrong'), { tone: 'danger', detail: String(error && error.message || error) }));
       }
     } catch (error) {
-      Kit.toast('Something went wrong', { tone: 'danger', detail: String(error && error.message || error) });
+      Kit.toast(t('Something went wrong'), { tone: 'danger', detail: String(error && error.message || error) });
     }
   };
 
@@ -4306,7 +4346,7 @@
   // -------------------------------------------------------------- palette --
   const openPalette = () => {
     const layer = Kit.palette({
-      items: () => [...M.paletteItems(state.status || {}, state.ports, ui, now()), ...skillsUI.paletteItems().map(item => ({ ...item, group: 'Instructions & skills', keywords: item.desc || '' })), ...gatewaysUI.paletteItems(), ...filesUI.paletteItems(), ...credentialsUI.paletteItems()],
+      items: () => [...M.paletteItems(state.status || {}, state.ports, ui, now()), ...skillsUI.paletteItems().map(item => ({ ...item, group: t('Instructions & skills'), keywords: item.desc || '' })), ...gatewaysUI.paletteItems(), ...filesUI.paletteItems(), ...credentialsUI.paletteItems()],
       search: M.searchPalette,
       run: (item) => {
         const { cmd, ...args } = item.cmd;

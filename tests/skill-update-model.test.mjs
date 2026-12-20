@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { withI18n } from './lib/i18n.mjs';
 import vm from 'node:vm';
-const context = vm.createContext({});
+const context = withI18n(vm.createContext({}));
 vm.runInContext(await readFile(new URL('../docker/setup/client/skill-model.js', import.meta.url), 'utf8') + '\nglobalThis.model=T3SkillModel;', context);
 const S = context.model, plain = value => JSON.parse(JSON.stringify(value));
 
@@ -43,7 +44,7 @@ test('hook copy explains native events, matchers, timeouts and scoped plugin nam
   assert.equal(S.hookLabel('sessionStart'), 'When a session starts');
   assert.equal(S.hookLabel('futureEvent'), 'Future event');
   assert.deepEqual(plain(S.hookMatcher({ eventName: 'sessionStart', matcher: 'startup|resume|clear|compact' })), { text: 'on startup, resume, clear or compact' });
-  assert.deepEqual(plain(S.hookMatcher({ eventName: 'preToolUse', matcher: 'shell' })), { text: 'for tools matching ', code: 'shell' });
+  assert.deepEqual(plain(S.hookMatcher({ eventName: 'preToolUse', matcher: 'shell' })), { tool: true, code: 'shell' });
   assert.equal(S.hookTimeout({ eventName: 'userPromptSubmit', timeoutSec: 15 }), '15 seconds. The prompt waits for it.');
   assert.equal(S.hookTimeout({ timeoutSec: 1, async: true }), '1 second. Runs in the background.');
   assert.equal(S.hookTimeout({ timeoutSec: 0 }), 'No limit');

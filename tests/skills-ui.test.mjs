@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { withI18n } from './lib/i18n.mjs';
 import vm from 'node:vm';
 import test from 'node:test';
 
@@ -13,7 +14,7 @@ const skills = [
 ].map(row => ({ ...row, path: '/skills/' + row.id + '/SKILL.md', resolvedPath: '/skills/' + row.id + '/SKILL.md', description: '', canEdit: row.scope === 'user' }));
 async function fixture(rows = skills, storage = new Map(), onRequest, installed = ['codex', 'cursor']) {
   const requests = [], installs = [], updates = [], menus = [];
-  const context = vm.createContext({
+  const context = withI18n(vm.createContext({
     Kit: { html: (parts, ...values) => parts.reduce((text, part, i) => text + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), ''), raw: value => value, icon: () => '', announce() {}, isPhone: () => false, menu: (_, config) => { menus.push(config); return config.items.find(item => item.label?.startsWith('Review'))?.run(); } },
     T3Model: { plural: (count, name) => `${count} ${name}${count === 1 ? '' : 's'}`, listOf: names => names.join(', '), absTime: String, relTime: String },
     T3C: { agentMark: () => '' },
@@ -23,7 +24,7 @@ async function fixture(rows = skills, storage = new Map(), onRequest, installed 
     T3SkillUpdate: { create: () => ({ open: (provider, id) => updates.push({ provider, id }), close: () => true }) },
     document: { getElementById: () => null, querySelector: () => null },
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-  });
+  }));
   vm.runInContext(model + '\n' + source + '\nglobalThis.create = T3SkillsUI.create;', context);
   const ui = context.create({ render() {}, getStatus: () => ({ harnesses: installed.map(id => ({ installed: true, id })) }), api: async (url, options) => {
     requests.push({ url, options });

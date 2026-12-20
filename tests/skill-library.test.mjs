@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { withI18n } from './lib/i18n.mjs';
 import vm from 'node:vm';
 
-const context = vm.createContext({});
+const context = withI18n(vm.createContext({}));
 vm.runInContext(fs.readFileSync(new URL('../docker/setup/client/skill-model.js', import.meta.url), 'utf8'), context);
 const model = vm.runInContext('T3SkillModel', context);
 const plain = value => JSON.parse(JSON.stringify(value));

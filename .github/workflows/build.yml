@@ -100,6 +100,13 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/services-ui/node_modules"
           node scripts/services-ui-audit.mjs
           node scripts/access-fixture-audit.mjs
+      - name: Every console page speaks the chosen language
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/services-ui/node_modules"
+          node scripts/setup-i18n-audit.mjs --strict
+          node scripts/setup-i18n-audit.mjs --strict --phone
       - name: Retain Services browser evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -34,7 +34,7 @@
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     reveal.setAttribute('aria-pressed', String(show));
-    reveal.setAttribute('aria-label', show ? 'Hide the setup key' : 'Show the setup key');
+    reveal.setAttribute('aria-label', show ? t('Hide the setup key') : t('Show the setup key'));
     reveal.innerHTML = T3C.icon(show ? 'eye-off' : 'eye');
     input.focus();
   });
@@ -88,11 +88,11 @@
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!input.value.trim()) {
-      showError('Enter the setup key.');
+      showError(t('Enter the setup key.'));
       return;
     }
     submit.disabled = true;
-    submit.textContent = 'Unlocking';
+    submit.textContent = t('Unlocking');
     try {
       const res = await fetch(BASE + '/login', {
         method: 'POST',
@@ -109,12 +109,12 @@
         return;
       }
       showError(res.status === 401
-        ? 'That key was not accepted. Keys are case-sensitive; paste it rather than typing it.'
-        : 'The console did not answer (HTTP ' + res.status + '). Try again in a moment.');
+        ? t('That key was not accepted. Keys are case-sensitive; paste it rather than typing it.')
+        : t('The console did not answer (HTTP {status}). Try again in a moment.', { status: res.status }));
     } catch {
-      showError('Could not reach the console. Check the connection and try again.');
+      showError(t('Could not reach the console. Check the connection and try again.'));
     }
     submit.disabled = false;
-    submit.textContent = 'Unlock';
+    submit.textContent = t('Unlock');
   });
 })();

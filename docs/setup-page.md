@@ -100,6 +100,20 @@ styles from anywhere else, which helps over a slow tunnel.
 
 `T3_SETUP_ENABLED=0` turns the setup page off.
 
+## Language
+
+Setup speaks the language T3 Code is set to: English, Deutsch, Español,
+Français, 日本語, 한국어, Polski, Português (Brasil), Русский, Svenska or
+中文（简体）. It is one setting, saved in this browser. Change it in T3 Code
+(**Settings → General → Language**) or in Setup (**Server → This console →
+Language**, or **More → Appearance** on a phone), and the other follows: T3
+Code switches at once, and Setup reloads in the new language. **System
+default** follows the browser's languages. Setup's entry in T3 Code's
+Settings, its pages and its command palette rows follow T3 Code's language
+too. Messages that come from the server itself, such as an error a tool
+reported, are shown as they came. How translations are written and checked:
+[Setup translations](setup-translations.md).
+
 ## Opening it from T3 Code
 
 If the setup page is reachable at `/__setup` on the same hostname as T3 Code

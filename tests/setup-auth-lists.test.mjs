@@ -64,7 +64,11 @@ if(action==='list') {
   assert.equal(warm.authLists.session.available,true);assert.deepEqual(warm.sessions,[]);
   // Native hosts get only registry-derived navigation, never status internals.
   const anonymous = await (await fetch(`http://127.0.0.1:${port}/hello`)).json();
-  assert.deepEqual(anonymous, { service: 't3-setup', signedIn: false });
+  // Only the static words the bridge draws inside T3, in the asking page's language.
+  assert.deepEqual(anonymous, { service: 't3-setup', signedIn: false, locale: 'en', labels: {
+    setup: 'Setup', entry: 'Setup', pages: 'Setup pages', frame: 'T3 Code setup', needsYou: '', settings: 'Settings', back: 'Back to Settings',
+    openTab: 'Open in a new tab', retry: 'Try again', slow: 'Setup is taking longer than expected',
+    slowHint: 'You can try again or open the console in a new tab.', pill: 'Pair a device or manage this server', pillLabel: 'Open the T3 Code setup console' } });
   const hellos = await Promise.all(Array.from({length: 4}, () => request('/hello')));
   for (const hello of hellos) {
     assert.equal(hello.protocol, 2); assert.equal(hello.signedIn, true);

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 import { readFileSync } from 'node:fs';
 import { publicTypes, envNames, resolveEnvName } from '../docker/setup/credentials/types.mjs';
 import { normalize } from '../docker/setup/credentials/model.mjs';
-const ctx = vm.createContext({ URL });
+const ctx = withI18n(vm.createContext({ URL }));
 for (const file of ['routes', 'model', 'mcp-command', 'credential-model']) vm.runInContext(readFileSync(new URL('../docker/setup/client/' + file + '.js', import.meta.url), 'utf8'), ctx);
 const S = vm.runInContext('T3CredentialModel', ctx), plain = value => JSON.parse(JSON.stringify(value));
 // Templates reach the page over HTTP, so they have to survive JSON.
@@ -132,6 +133,8 @@ test('result precedence, attention filtering and metadata searches agree with th
   assert.equal(Boolean(S.needsAttention(profile, [{ id: profile.id }])), true);
   assert.equal(S.state({ id: 'server', type: 'ssh', fields: { auth: 'password' }, hostKey: null, test: { code: 'ok' } }).code, 'host-key-untrusted');
   assert.equal(S.state(profile).action, 'Test');
+  assert.equal(S.state(profile).actionId, 'test');
+  assert.equal(S.day(new Date(2026, 8, 12, 12)), '12 Sept');
   assert.equal(S.matches(profile, 'x-key'), true); assert.equal(S.matches(profile, 'api.example'), true); assert.equal(S.matches(profile, 'secret'), false);
   assert.deepEqual(plain(S.changes(api, { ...api, fields: { ...api.fields, authName: 'X-Other' }, secretChangedAt: 'changed' })), ['authName']);
   assert.deepEqual(plain(S.changes({ fields: { auth: 'key', publicKey: 'a' } }, { fields: { auth: 'key', publicKey: 'b' } })), [], 'a derived key is not an edit');

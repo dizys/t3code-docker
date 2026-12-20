@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 
 const source = await readFile(new URL('../docker/setup/client/service-model.js', import.meta.url), 'utf8');
-const model = vm.runInNewContext(source + '\nT3ServiceModel;');
+const model = vm.runInNewContext(source + '\nT3ServiceModel;', withI18n(vm.createContext({})));
 const tailscale = (connection, extra = {}) => ({ domain: 'system', id: 'tailscale', enabled: true, artifact: {}, observation: { state: 'running', connection }, ...extra });
 const actions = (resource, operations) => Array.from(model.authenticationActions(resource, operations));
 

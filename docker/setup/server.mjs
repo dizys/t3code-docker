@@ -25,6 +25,7 @@ import {
   createTtlCache,
 } from "./cache.mjs";
 import { loadAssets, renderConsole, renderUnlock, contentSecurityPolicy } from "./page.mjs";
+import { DEFAULT_LOCALE, LOCALES, i18nGlobals, requestLocale } from "./i18n.mjs";
 import { parseListeners, processLabel, looksLikeDatabase } from "./ports.mjs";
 import { createFilesService, FILES_ROUTES, FILES_POST_ROUTES, filesFailure } from "./files.mjs";
 import { createHoldControl } from './files/hold.mjs';
@@ -225,19 +226,26 @@ const servicesAPI = createServicesAPI();
 
 // The page's own view model, run here once so that the count T3 Code's
 // settings show beside Setup is the one the console's own badges add up to.
-const Presentation = (() => {
-  // ui.js registers DOM behavior only after loading. The server evaluates its
-  // source icon table once, without creating a DOM or running those handlers.
-  const context = vm.createContext({ URL, window: {}, document: { readyState: "loading", addEventListener() {} }, navigator: {} });
-  for (const path of ["client/routes.js", "client/model.js", "design/ui.js"]) {
-    const { code } = ASSETS.console.find((script) => script.path === path);
-    vm.runInContext(code, context, { filename: path });
+// One per language a request asks for, since its page titles are text.
+const presentations = new Map();
+const presentationFor = (locale = DEFAULT_LOCALE) => {
+  if (!presentations.has(locale)) {
+    // ui.js registers DOM behavior only after loading. The server evaluates its
+    // source icon table once, without creating a DOM or running those handlers.
+    const context = vm.createContext({ URL, window: {}, document: { readyState: "loading", addEventListener() {} }, navigator: {}, ...i18nGlobals(locale) });
+    for (const path of ["client/i18n.js", "client/routes.js", "client/model.js", "design/ui.js"]) {
+      const { code } = ASSETS.console.find((script) => script.path === path);
+      vm.runInContext(code, context, { filename: path });
+    }
+    const presentation = vm.runInContext("({ model: T3Model, routes: T3Routes, icons: window.T3C.icons, i18n: T3I18n })", context);
+    presentation.navIcons = presentation.model.navIcons(presentation.icons);
+    presentation.palette = presentation.routes.paletteEntries();
+    presentations.set(locale, presentation);
   }
-  return vm.runInContext("({ model: T3Model, routes: T3Routes, icons: window.T3C.icons })", context);
-})();
+  return presentations.get(locale);
+};
+const Presentation = presentationFor();
 const Model = Presentation.model;
-const NAV_ICONS = Model.navIcons(Presentation.icons);
-const PALETTE = Presentation.routes.paletteEntries();
 
 const health = async () => {
   try {
@@ -2639,15 +2647,42 @@ const viewerOf = async (req, ip) => {
 // the T3 Code settings entry. Ports are left out: listing them is the costly
 // part of a poll, and a failed publish is rare. Kept briefly, since T3 asks
 // each time its settings open.
-let navigationCache = { at: 0, nav: null }, navigationLoading = null;
-const helloNav = () => {
-  if (navigationCache.nav && Date.now() - navigationCache.at < 10_000) return Promise.resolve(navigationCache.nav);
+let navigationCache = { at: 0, status: null }, navigationLoading = null;
+const helloStatus = () => {
+  if (navigationCache.status && Date.now() - navigationCache.at < 10_000) return Promise.resolve(navigationCache.status);
   if (!navigationLoading) navigationLoading = (async () => {
-    const nav = Model.navModel(await status(), null, null, null);
-    navigationCache = { at: Date.now(), nav };
-    return nav;
+    const current = await status();
+    navigationCache = { at: Date.now(), status: current };
+    return current;
   })().finally(() => { navigationLoading = null; });
   return navigationLoading;
+};
+/** Setup's navigation in one language, from the shared status snapshot. */
+const helloNav = async (locale) => presentationFor(locale).model.navModel(await helloStatus(), null, null, null);
+
+/**
+ * The few words the bridge draws inside T3 Code itself, in the language of
+ * the T3 page asking. The count comes in the same answer, so the label and
+ * the badge agree.
+ */
+const bridgeLabels = (locale, attention) => {
+  const { t, tn } = presentationFor(locale).i18n;
+  return {
+    setup: t("Setup"),
+    entry: attention > 0 ? tn(attention, "Setup, {count} thing needs you", "Setup, {count} things need you") : t("Setup"),
+    pages: t("Setup pages"),
+    frame: t("T3 Code setup"),
+    needsYou: attention > 0 ? tn(attention, "{count} thing needs you", "{count} things need you") : "",
+    // T3's own words, as T3 Code translates them (its catalogs are the glossary).
+    settings: t("Settings"),
+    back: t("Back to Settings"),
+    openTab: t("Open in a new tab"),
+    retry: t("Try again"),
+    slow: t("Setup is taking longer than expected"),
+    slowHint: t("You can try again or open the console in a new tab."),
+    pill: t("Pair a device or manage this server"),
+    pillLabel: t("Open the T3 Code setup console"),
+  };
 };
 
 /**
@@ -2718,9 +2753,15 @@ const server = createServer(async (req, res) => {
       // A signed-in T3 Code client is someone around: auto-update waits.
       if (authed) noteActivity();
       const body = { service: "t3-setup", signedIn: authed };
+      // The bridge names T3's current language, which it knows before T3's cookie does.
+      const asked = raw.searchParams.get("locale");
+      const helloLocale = LOCALES.includes(asked) ? asked : requestLocale(req);
       if (authed) {
-        const nav = await helloNav().catch(() => Model.navModel(null, null, null, null));
-        Object.assign(body, { attention: nav.attention, protocol: 2, nav, icons: NAV_ICONS, palette: PALETTE });
+        const locale = helloLocale, presentation = presentationFor(locale);
+        const nav = await helloNav(locale).catch(() => presentation.model.navModel(null, null, null, null));
+        Object.assign(body, { attention: nav.attention, protocol: 2, nav, icons: presentation.navIcons, palette: presentation.palette, locale, labels: bridgeLabels(locale, nav.attention) });
+      } else {
+        Object.assign(body, { locale: helloLocale, labels: bridgeLabels(helloLocale, 0) });
       }
       return sendJson(res, 200, body);
     }
@@ -2763,12 +2804,13 @@ const server = createServer(async (req, res) => {
     }
 
     if (route === "/") {
-      if (authed) return sendPage(req, res, (nonce) => renderConsole({ assets: ASSETS, nonce, mount, embed, host, layout }));
+      const locale = requestLocale(req);
+      if (authed) return sendPage(req, res, (nonce) => renderConsole({ assets: ASSETS, nonce, mount, embed, host, layout, locale }));
       // The host the browser asked for, for the card's eyebrow; escaped by the template.
       // Forwarded host names require the same explicit trust as the scheme.
       const hostname = String(forwardedHost(req.headers, { trusted: proxyHeadersTrusted(req) }) ?? "").split(",")[0].trim().slice(0, 200);
       return sendPage(req, res, (nonce) => renderUnlock({
-        assets: ASSETS, nonce, mount, host, hostname, layout, publicUrl: publicUrl().url, error: raw.searchParams.get("error") === "1", embed,
+        assets: ASSETS, nonce, mount, host, hostname, layout, publicUrl: publicUrl().url, error: raw.searchParams.get("error") === "1", embed, locale,
       }));
     }
 

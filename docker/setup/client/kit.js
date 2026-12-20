@@ -429,7 +429,7 @@ const Kit = (() => {
           ${header || html`<div class="tc-sheet-head tc-menu-head">${head && head.tile ? head.tile : ''}<div class="tc-menu-head-text"><h2 class="tc-sheet-title" id="${titleId}">${(head && head.title) || label}</h2>${head && head.sub ? html`<span class="tc-small tc-muted">${head.sub}</span>` : ''}</div></div>`}
           ${groups ? content() : html`<div class="tc-sheet-actions">${status || ''}${content()}</div>`}
           ${footer ? html`<div class="tc-menu-foot">${footer}</div>` : ''}
-          ${cancel ? html`<div class="tc-sheet-cancel"><button class="tc-btn tc-btn--block tc-btn--lg" type="button" data-menu-cancel>Cancel</button></div>` : ''}`,
+          ${cancel ? html`<div class="tc-sheet-cancel"><button class="tc-btn tc-btn--block tc-btn--lg" type="button" data-menu-cancel>${t('Cancel')}</button></div>` : ''}`,
         backdrop: 'close', onClose: closed,
       });
       wireMenu(layer, entries);
@@ -502,7 +502,7 @@ const Kit = (() => {
           ${consequences && consequences.length ? html`<ul class="tc-consequences">${consequences.map((c) => html`<li>${icon(c.icon)}<span>${c.text}</span></li>`)}</ul>` : ''}
         </div>
         <div class="tc-dialog-foot">
-          <button class="tc-btn tc-btn--ghost" type="button" data-initial-focus data-answer="no">Cancel</button>
+          <button class="tc-btn tc-btn--ghost" type="button" data-initial-focus data-answer="no">${t('Cancel')}</button>
           <button class="${cx('tc-btn', tone === 'primary' ? 'tc-btn--primary' : 'tc-btn--danger-solid')}" type="button" data-answer="yes" data-confirm>${confirmLabel}</button>
         </div>`,
       backdrop: 'close',
@@ -542,7 +542,7 @@ const Kit = (() => {
     node.className = 'tc-toast';
     node.setAttribute('data-tone', tone);
     node.setAttribute('role', tone === 'danger' ? 'alert' : 'status');
-    node.innerHTML = String(html`${icon(tone === 'danger' ? 'circle-alert' : tone === 'warn' ? 'triangle-alert' : tone === 'info' ? 'info' : 'circle-check')}<span class="tc-toast-text"><span>${text}</span>${opts.detail ? html`<small>${opts.detail}</small>` : ''}</span>${actions.map((action,index)=>html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-toast-action="${index}">${action.label}</button>`)}${sticky ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-toast-close aria-label="Dismiss">${icon('x')}</button>` : ''}`);
+    node.innerHTML = String(html`${icon(tone === 'danger' ? 'circle-alert' : tone === 'warn' ? 'triangle-alert' : tone === 'info' ? 'info' : 'circle-check')}<span class="tc-toast-text"><span>${text}</span>${opts.detail ? html`<small>${opts.detail}</small>` : ''}</span>${actions.map((action,index)=>html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-toast-action="${index}">${action.label}</button>`)}${sticky ? html`<button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-toast-close aria-label="${tc('button', 'Dismiss')}">${icon('x')}</button>` : ''}`);
     let timer = null;
     const leave = () => {
       if (!node.isConnected || node.hasAttribute('data-leaving')) return;
@@ -557,7 +557,7 @@ const Kit = (() => {
     node.addEventListener('focusout', arm);
     node.addEventListener('click', (e) => {
       if (e.target.closest('[data-toast-close]')) leave();
-      else if (e.target.closest('[data-toast-action]')) { const action=actions[Number(e.target.closest('[data-toast-action]').dataset.toastAction)];leave();Promise.resolve().then(()=>action.run()).catch(error=>toast('Couldn’t finish this action',{tone:'danger',detail:error.message})); }
+      else if (e.target.closest('[data-toast-action]')) { const action=actions[Number(e.target.closest('[data-toast-action]').dataset.toastAction)];leave();Promise.resolve().then(()=>action.run()).catch(error=>toast(t('Couldn’t finish this action'),{tone:'danger',detail:error.message})); }
     });
     host.appendChild(node);
     const live = [...host.children].filter((n) => !n.hasAttribute('data-leaving'));
@@ -587,25 +587,25 @@ const Kit = (() => {
         sel.addRange(range);
       }
     }
-    const said = ok ? (message || 'Copied') : 'Press ' + window.T3C.copyKeys + ' to copy';
+    const said = ok ? (message || t('Copied')) : t('Press {keys} to copy', { keys: window.T3C.copyKeys });
     if (button && button.isConnected) {
       const label = button.querySelector('[data-label]');
       if (label) {
         const was = label.textContent;
-        label.textContent = ok ? 'Copied' : 'Press ' + window.T3C.copyKeys;
+        label.textContent = ok ? t('Copied') : t('Press {keys}', { keys: window.T3C.copyKeys });
         setTimeout(() => { if (label.isConnected) label.textContent = was; }, 1600);
       } else if (ok) {
         const was = button.innerHTML;
         const wasLabel = button.getAttribute('aria-label');
         button.innerHTML = String(icon('check'));
-        button.setAttribute('aria-label', 'Copied');
+        button.setAttribute('aria-label', t('Copied'));
         setTimeout(() => {
           if (!button.isConnected) return;
           button.innerHTML = was;
           if (wasLabel) button.setAttribute('aria-label', wasLabel);
         }, 1600);
       }
-      if (!label) (ok ? announce : (t) => toast(t, { tone: 'info' }))(said);
+      if (!label) (ok ? announce : (text) => toast(text, { tone: 'info' }))(said);
       else announce(said);
     } else {
       toast(said, { tone: ok ? 'ok' : 'info' });
@@ -685,7 +685,7 @@ const Kit = (() => {
     const optionId = (i) => 'palette-opt-' + i;
     const layer = open({
       kind: 'palette',
-      panel: { class: 'tc-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
+      panel: { class: 'tc-palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Command palette') },
       backdrop: 'close',
       focus: 'input',
       render: () => {
@@ -702,11 +702,11 @@ const Kit = (() => {
           rows.push(html`<li class="tc-option" role="option" id="${optionId(i)}" data-key="o-${item.id}" data-index="${i}" aria-selected="${String(i === selected)}">${icon(item.icon)}<span class="tc-truncate">${raw(markMatch(item.label, item.match))}</span>${meta}</li>`);
         });
         return html`
-          <div class="tc-palette-input">${icon('search', 'tc-muted')}<input type="text" role="combobox" aria-expanded="true" aria-controls="${listId}" aria-autocomplete="list" aria-activedescendant="${results.length ? optionId(selected) : ''}" aria-label="Search actions" placeholder="Search actions, agents, ports…" autocomplete="off" spellcheck="false"></div>
+          <div class="tc-palette-input">${icon('search', 'tc-muted')}<input type="text" role="combobox" aria-expanded="true" aria-controls="${listId}" aria-autocomplete="list" aria-activedescendant="${results.length ? optionId(selected) : ''}" aria-label="${t('Search actions')}" placeholder="${t('Search actions, agents, ports…')}" autocomplete="off" spellcheck="false"></div>
           ${results.length
-            ? html`<ul class="tc-listbox" role="listbox" id="${listId}" aria-label="Results">${rows}</ul>`
-            : html`<div class="tc-palette-empty" role="status">Nothing matches “${query}”.</div>`}
-          <div class="tc-palette-foot"><span><span class="tc-kbd">↑</span><span class="tc-kbd">↓</span>Navigate</span><span><span class="tc-kbd">↵</span>Run</span><span style="margin-left:auto"><span class="tc-kbd">Esc</span>Close</span></div>`;
+            ? html`<ul class="tc-listbox" role="listbox" id="${listId}" aria-label="${tc('heading', 'Results')}">${rows}</ul>`
+            : html`<div class="tc-palette-empty" role="status">${t('Nothing matches “{query}”.', { query })}</div>`}
+          <div class="tc-palette-foot"><span><span class="tc-kbd">↑</span><span class="tc-kbd">↓</span>${t('Navigate')}</span><span><span class="tc-kbd">↵</span>${tc('button', 'Run')}</span><span style="margin-left:auto"><span class="tc-kbd">Esc</span>${tc('button', 'Close')}</span></div>`;
       },
     });
     const input = layer.panel.querySelector('input');

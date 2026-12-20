@@ -11,10 +11,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { withI18n } from './lib/i18n.mjs';
 import { compareVersions } from "../docker/harness/version.mjs";
 
 // In the page's order: the route table, then the model that reads it.
-const context = vm.createContext({ URL });
+const context = withI18n(vm.createContext({ URL }));
 for (const file of ["routes.js", "model.js"]) {
   const source = readFileSync(new URL(`../docker/setup/client/${file}`, import.meta.url), "utf8");
   vm.runInContext(source, context, { filename: file });
@@ -440,7 +441,7 @@ test("toolchains follow the same rules without sign-in", () => {
   const uv = tool(s, "uv");
   assert.equal(uv.state, "missing");
   assert.equal(uv.dim, true);
-  assert.deepEqual(plain(uv.status), { dot: null, text: "Not installed · left out of", code: "T3_PREINSTALL" });
+  assert.deepEqual(plain(uv.status), { dot: null, text: "Not installed · left out of {code}", code: "T3_PREINSTALL" });
   assert.equal(tool(statusWith({ toolchains: [toolchain("uv", { installed: false })], setup: { state: "off", items: [] } }), "uv").status.text, "Not installed");
 });
 

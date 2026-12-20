@@ -114,12 +114,14 @@
   // it against the current authenticated registry again at activation time.
   const nativePaletteItem = (detail, items) => detail && detail.protocol === 1 && routeKey(detail.id)
     ? items.find(item => item.id === detail.id) || null : null;
-  const paletteMeta = (item, attention) => item.id === 'setup' && safeCount(attention) && attention > 0
-    ? (attention + (attention === 1 ? ' thing needs' : ' things need') + ' you · ' + item.meta).slice(0,500) : item.meta;
+  const paletteMeta = (item, attention, labels) => item.id === 'setup' && safeCount(attention) && attention > 0
+    ? ((labels && labels.needsYou ? labels.needsYou : attention + (attention === 1 ? ' thing needs' : ' things need') + ' you') + ' · ' + item.meta).slice(0,500) : item.meta;
 
   const readHello = body => {
     if (!body || body.service !== 't3-setup') return null;
     const result = {signedIn:body.signedIn === true,attention:safeCount(body.attention) ? body.attention : 0};
+    const labels = readLabels(body.labels);
+    if (labels) result.labels = labels;
     if (result.signedIn && body.protocol === 2) {
       const nav = readNav(body.nav), icons = readIcons(body.icons);
       const palette = nav && readPalette(body.palette,nav);
@@ -132,9 +134,41 @@
   const badgeText = (count) => (count > 99 ? '99+' : count > 0 ? String(count) : '');
 
   /** How the entry reads to a screen reader, count included. */
-  const entryLabel = (count) => (count > 0
-    ? 'Setup, ' + count + (count === 1 ? ' thing needs' : ' things need') + ' you'
-    : 'Setup');
+  const entryLabel = (count, labels) => labels
+    ? (count > 0 && labels.entry ? labels.entry : labels.setup)
+    : (count > 0 ? 'Setup, ' + count + (count === 1 ? ' thing needs' : ' things need') + ' you' : 'Setup');
+
+  // T3 Code's languages and how it matches a saved choice to one
+  // (client-runtime/locales.ts). The bridge names T3's language when it asks
+  // the console, so Setup's words inside T3 follow a change right away.
+  const LOCALES = ['en', 'de', 'es', 'fr', 'ja', 'ko', 'pl', 'pt-BR', 'ru', 'sv', 'zh'];
+  const matchLocale = (tag) => {
+    const normalized = String(tag).trim().toLowerCase().replaceAll('_', '-');
+    const base = normalized.split(/-[0-9a-z](?=-|$)/)[0];
+    const exact = LOCALES.find((locale) => locale.toLowerCase() === normalized || locale.toLowerCase() === base);
+    if (exact || /^zh-(hant|tw|hk|mo)\b/.test(normalized)) return exact;
+    return LOCALES.find((locale) => locale.toLowerCase() === normalized.split('-')[0]);
+  };
+  /** T3's active language from its saved settings (JSON text) and the browser's languages. */
+  const t3Locale = (settingsText, languages) => {
+    let saved = 'en';
+    try { const value = JSON.parse(settingsText || 'null'); if (value && typeof value.language === 'string' && value.language) saved = value.language; } catch { /* T3's default */ }
+    if (LOCALES.includes(saved)) return saved;
+    for (const tag of languages || []) { const found = matchLocale(tag); if (found) return found; }
+    return 'en';
+  };
+  /** The console's words for the bridge, in T3's language; null when malformed. */
+  const readLabels = (value) => {
+    if (!value || typeof value !== 'object') return null;
+    const labels = {};
+    // The first five are always sent; the rest arrived later and may be absent.
+    for (const key of ['setup', 'entry', 'pages', 'frame', 'needsYou', 'settings', 'back', 'openTab', 'retry', 'slow', 'slowHint', 'pill', 'pillLabel']) {
+      if (value[key] === undefined && !['setup', 'entry', 'pages', 'frame', 'needsYou'].includes(key)) continue;
+      if (typeof value[key] !== 'string' || value[key].length > 200) return null;
+      labels[key] = value[key];
+    }
+    return labels.setup && labels.pages && labels.frame ? labels : null;
+  };
 
   /** A message from the console in our pane, not from another frame or origin. */
   const fromConsole = (event, frame, origin) => Boolean(frame
@@ -281,7 +315,7 @@
 
   if (typeof document === 'undefined') {
     globalThis.T3SetupBridge = {
-      PROBE_PATHS, isSettingsPath, embedUrl, readHello, badgeText, entryLabel, fromConsole,
+      PROBE_PATHS, isSettingsPath, embedUrl, readHello, badgeText, entryLabel, fromConsole, t3Locale, readLabels,
       PALETTE_ITEMS, paletteMatches, paletteStep, paletteOwnsFirst, paletteActiveIndex,
       APPEARANCE_COLORS, appearanceFromStyles, layoutFor, settingsPath, readNav, readIcons, readIconNodes, readPalette, navDiff,
       nativePaletteItem, paletteMeta,
@@ -298,6 +332,33 @@
     path: location.pathname,
     tab: null,         // one pane, never reparented during resize
     nav: null, icons: Object.create(null), paletteItems: PALETTE_ITEMS, pendingRoute: null,
+    locale: 'en',      // T3's language, as the console was last asked in
+    labels: null,      // the console's words for the bridge in that language
+  };
+  const currentLocale = () => { try { return t3Locale(localStorage.getItem('t3code:client-settings:v1'), navigator.languages); } catch { return 'en'; } };
+  state.locale = currentLocale();
+  /** One of the bridge's own words, in T3's language once the console has said it. */
+  const word = (key) => (state.labels && state.labels[key]) || { setup: 'Setup', pages: 'Setup pages', frame: 'T3 Code setup', settings: 'Settings', back: 'Back to Settings',
+    openTab: 'Open in a new tab', retry: 'Try again', slow: 'Setup is taking longer than expected',
+    slowHint: 'You can try again or open the console in a new tab.', pill: 'Pair a device or manage this server',
+    pillLabel: 'Open the T3 Code setup console' }[key];
+  /** Puts the bridge's words in T3's new language on what is already drawn. */
+  const relabel = () => {
+    const each = (selector, apply) => { for (const el of document.querySelectorAll(selector)) apply(el); };
+    // The label is the row's only plain span: the badge and the dot are classed.
+    each('[' + ENTRY + '] button > span:not([class^="t3-setup-"])', (el) => { el.textContent = word('setup'); });
+    each('.t3-setup-external > span:not([class^="t3-setup-"])', (el) => { el.textContent = word('openTab'); });
+    each('.t3-setup-pill', (el) => { el.title = word('pill'); el.setAttribute('aria-label', word('pillLabel')); });
+    each('[' + ENTRY + '] button', (el) => el.setAttribute('aria-label', entryLabel(state.attention, state.labels)));
+    each('.t3-setup-pill > span', (el) => { el.textContent = word('setup'); });
+    each('.t3-setup-tip', (el) => { el.textContent = word('setup'); });
+    each('.t3-setup-nav', (el) => el.setAttribute('aria-label', word('pages')));
+    each('.t3-setup-title strong', (el) => { el.textContent = word('setup'); });
+    each('.t3-setup-back', (el) => { el.setAttribute('aria-label', word('back')); const text = el.querySelector('span:last-child'); if (text) text.textContent = word('settings'); });
+    each('.t3-setup-pane', (el) => el.setAttribute('aria-label', word('setup')));
+    each('.t3-setup-frame', (el) => el.setAttribute('title', word('frame')));
+    each('#t3-setup-cmd-label', (el) => { el.textContent = word('setup'); });
+    each('[data-t3-setup-host]', (el) => el.setAttribute('aria-label', word('setup')));
   };
   const ENTRY = 'data-t3-setup-entry';
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
@@ -536,7 +597,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
   const hello = async () => {
     for (const path of state.base ? [state.base] : PROBE_PATHS) {
       try {
-        const answer = readHello(await getJson(path + 'hello'));
+        const answer = readHello(await getJson(path + 'hello?locale=' + encodeURIComponent(state.locale)));
         if (answer) {
           state.base = path;
           return answer;
@@ -581,6 +642,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     const answer = await hello();
     if (!answer) return;
     state.attention = answer.signedIn ? answer.attention : 0;
+    if (answer.labels) state.labels = answer.labels;
     if(answer.nav){if(!state.tab)state.nav=answer.nav;state.icons=answer.icons;state.paletteItems=answer.palette;}
     if(!answer.signedIn){state.nav=null;state.icons=Object.create(null);state.paletteItems=PALETTE_ITEMS;}
     publishNativePalette();
@@ -597,10 +659,11 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     link.href = state.base;
     link.target = '_blank';
     link.rel = 'noopener';
-    link.title = 'Pair a device or manage this server';
-    link.setAttribute('aria-label', 'Open the T3 Code setup console');
+    link.title = word('pill');
+    link.setAttribute('aria-label', word('pillLabel'));
     link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
-      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SETTINGS_ICON + '</svg><span>Setup</span>';
+      + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SETTINGS_ICON + '</svg><span></span>';
+    link.querySelector('span').textContent = word('setup');
     document.body.appendChild(link);
   };
 
@@ -663,7 +726,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
   const hideTip = () => {clearTimeout(tooltipTimer);tooltipTimer=null;tooltip?.remove();tooltip=null;for(const button of document.querySelectorAll('[aria-describedby="t3-setup-tip"]'))button.removeAttribute('aria-describedby');};
   const showTip = button => {
     hideTip(); if(!button.isConnected || state.tab) return;
-    tooltip=node('div',{class:'t3-setup-tip',role:'tooltip',id:'t3-setup-tip'},'Setup');
+    tooltip=node('div',{class:'t3-setup-tip',role:'tooltip',id:'t3-setup-tip'},word('setup'));
     tooltip.append(node('small',{},'Agents, devices, files and updates on this server'));
     document.body.append(tooltip);
     const b=button.getBoundingClientRect(),t=tooltip.getBoundingClientRect();
@@ -681,7 +744,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
       const pin=node('div',{class:'t3-setup-pin',[ENTRY]:''});
       const menu=node('ul',{'data-sidebar':'menu',class:host.source.closest('ul')?.className||''});
       const item=node('li',{'data-sidebar':'menu-item',class:host.source.parentElement.className});
-      const button=row(host,'button','Setup','server-cog');
+      const button=row(host,'button',word('setup'),'server-cog');
       button.append(node('span',{class:'t3-setup-badge',hidden:''}),svg('chevron-right','t3-setup-chev'),node('span',{class:'t3-setup-dot','aria-hidden':'true'}));
       button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();openTab(button);});
       button.addEventListener('pointerenter',()=>{hideTip();tooltipTimer=setTimeout(()=>showTip(button),600);});
@@ -702,7 +765,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
       const badge=pin.querySelector('.t3-setup-badge'),text=badgeText(state.attention),button=pin.querySelector('button');
       if(badge.textContent!==text)badge.textContent=text;
       if(badge.hidden!==!text)badge.hidden=!text;
-      setAttr(button,'aria-label',entryLabel(state.attention));setAttr(button,'data-active',Boolean(state.tab));
+      setAttr(button,'aria-label',entryLabel(state.attention,state.labels));setAttr(button,'data-active',Boolean(state.tab));
       setAttr(pin.querySelector('.t3-setup-dot'),'data-on',text?'':null);
     }
   };
@@ -775,14 +838,14 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     updateOverflow(tab);
   };
   const drawNav = tab => {
-    const nav=node('nav',{class:'t3-setup-nav','aria-label':'Setup pages','data-state':'opening'});
+    const nav=node('nav',{class:'t3-setup-nav','aria-label':word('pages'),'data-state':'opening'});
     tab.nav=nav;tab.rows=new Map();tab.groupNodes=new Map();
-    tab.back=row(tab.host,'button','Settings','chevron-left');tab.back.classList.add('t3-setup-back');tab.back.setAttribute('aria-label','Back to Settings');
+    tab.back=row(tab.host,'button',word('settings'),'chevron-left');tab.back.classList.add('t3-setup-back');tab.back.setAttribute('aria-label',word('back'));
     tab.back.addEventListener('click',()=>closeTab(true));
     const title=node('div',{class:'t3-setup-title'}),tile=node('span',{class:'t3-setup-tile'}),text=node('div');
-    tile.append(svg('server-cog'));text.append(node('strong',{},'Setup'),node('span',{title:location.host},location.host));title.append(tile,text);
+    tile.append(svg('server-cog'));text.append(node('strong',{},word('setup')),node('span',{title:location.host},location.host));title.append(tile,text);
     tab.groups=node('div',{class:'t3-setup-groups'});tab.groups.addEventListener('scroll',()=>updateOverflow(tab));
-    tab.external=row(tab.host,'a','Open in a new tab','external-link');setAttr(tab.external,'target','_blank');setAttr(tab.external,'rel','noopener');
+    tab.external=row(tab.host,'a',word('openTab'),'external-link');tab.external.classList.add('t3-setup-external');setAttr(tab.external,'target','_blank');setAttr(tab.external,'rel','noopener');
     const footer=node('div',{class:'t3-setup-foot'}),status=node('div',{class:'t3-setup-server'}),line=node('div',{class:'t3-setup-server-row'});
     tab.statusDot=node('span',{class:'t3-setup-status','aria-hidden':'true'});tab.statusText=node('strong');tab.version=node('div',{class:'t3-setup-server-version'});
     line.append(tab.statusDot,tab.statusText);status.append(line,tab.version);footer.append(status,tab.external);
@@ -827,15 +890,15 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     if(!state.nav){window.open(state.base+'#'+route,'_blank','noopener');return;}
     const host=settingsHost();if(!host || !state.base)return;
     hideTip();
-    const pane=node('div',{class:'t3-setup-pane',role:'region','aria-label':'Setup'}),frame=node('iframe',{class:'t3-setup-frame',title:'T3 Code setup',allow:'clipboard-read; clipboard-write'});
+    const pane=node('div',{class:'t3-setup-pane',role:'region','aria-label':word('setup')}),frame=node('iframe',{class:'t3-setup-frame',title:word('frame'),allow:'clipboard-read; clipboard-write'});
     const loading=node('div',{class:'t3-setup-loading','aria-hidden':'true'});
     const tab={host,pane,frame,trigger,route,nav:null,masks:new Map(),modalMasks:new Map(),modal:false,priorHost:host.nav.getAttribute('data-t3-setup-host'),media:matchMedia('(min-width: 768px)')};
     state.tab=tab;
     tab.loadTimer=setTimeout(()=>{
       if(state.tab!==tab||pane.hasAttribute('data-ready'))return;
       const failure=node('div',{class:'t3-setup-load-error',role:'status'});
-      failure.append(node('strong',{},'Setup is taking longer than expected'),node('p',{},'You can try again or open the console in a new tab.'));
-      const actions=node('div'),retry=node('button',{type:'button'},'Try again'),back=node('button',{type:'button'},'Back to Settings'),external=node('a',{href:state.base,target:'_blank',rel:'noopener'},'Open in a new tab');
+      failure.append(node('strong',{},word('slow')),node('p',{},word('slowHint')));
+      const actions=node('div'),retry=node('button',{type:'button'},word('retry')),back=node('button',{type:'button'},word('back')),external=node('a',{href:state.base,target:'_blank',rel:'noopener'},word('openTab'));
       retry.addEventListener('click',()=>{const route=tab.route;closeTab(false);openTab(trigger,route);});back.addEventListener('click',()=>closeTab(true));
       actions.append(retry,back,external);failure.append(actions);pane.append(failure);loading.hidden=true;
     },12000);
@@ -917,7 +980,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     return state.paletteItems.filter(item=>item.route===null || routes.has(item.route));
   };
   const publishNativePalette = () => {
-    const items=availableNativeItems().map(item=>({id:item.id,title:item.title,meta:paletteMeta(item,state.attention),icon:item.icon,terms:[...item.terms]}));
+    const items=availableNativeItems().map(item=>({id:item.id,title:item.title,meta:paletteMeta(item,state.attention,state.labels),icon:item.icon,terms:[...item.terms]}));
     const snapshot={protocol:1,items,icons:items.length?state.icons:{}};
     const signature=JSON.stringify(snapshot);
     if(signature===nativePaletteSignature)return;
@@ -1026,7 +1089,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     label.id = 't3-setup-cmd-label';
     label.setAttribute('data-slot', 'command-group-label');
     label.className = looks.label || 't3-setup-cmd-label';
-    label.textContent = 'Setup';
+    label.textContent = word('setup');
     group.appendChild(label);
     items.forEach((item, index) => {
       const row = document.createElement('div');
@@ -1052,7 +1115,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
       title.appendChild(name);
       const meta = document.createElement('span');
       meta.className = twoLine ? twoLine.meta : 't3-setup-cmd-meta';
-      meta.textContent = paletteMeta(item,state.attention);
+      meta.textContent = paletteMeta(item,state.attention,state.labels);
       text.append(title, meta);
       row.append(icon, text);
       group.appendChild(row);
@@ -1108,7 +1171,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
       host = document.createElement('div');
       host.setAttribute('data-t3-setup-host', '');
       host.setAttribute('role', 'listbox');
-      host.setAttribute('aria-label', 'Setup');
+      host.setAttribute('aria-label', word('setup'));
       host.className = 't3-setup-cmd-host';
       region.appendChild(host);
     }
@@ -1311,6 +1374,10 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
   /** Draw what this screen should have: the pill before pairing, the entry in settings. */
   const sync = () => {
     if (!state.base) return;
+    // T3 re-renders its settings when its language changes; ask the console
+    // again in the new one, so Setup's entry and pages follow at once.
+    const locale = currentLocale();
+    if (locale !== state.locale) { state.locale = locale; void refreshAttention(true).then(relabel); }
     // T3 not answering is not the same as T3 saying "not paired": fall back to
     // the pairing screen's own path then.
     const unpaired = state.paired === false || (state.paired === null && /^\/pair\/?$/.test(location.pathname));
@@ -1381,6 +1448,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     state.paired = paired;
     state.attention = answer.signedIn ? answer.attention : 0;
     state.checkedAt = Date.now();
+    if (answer.labels) state.labels = answer.labels;
     if(answer.nav){state.nav=answer.nav;state.icons=answer.icons;state.paletteItems=answer.palette;}
     publishNativePalette();
     if(!isSettingsPath(location.pathname))forget();

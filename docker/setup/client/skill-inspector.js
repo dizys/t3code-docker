@@ -2,10 +2,10 @@
 const T3SkillInspector = (() => {
   'use strict';
   const { html, raw, icon } = Kit;
-  const S = T3SkillModel, M = T3Model;
+  const S = T3SkillModel;
   const disabled = value => value ? raw(' disabled') : '';
   const bytes = value => T3Model.formatBytes(value || 0);
-  const code = (text, label = 'SKILL.md contents') => {
+  const code = (text, label = t('{file} contents', { file: 'SKILL.md' })) => {
     const doc = T3CodeText.documentOf(String(text), 'markdown');
     return html`<pre class="tc-code" tabindex="0" aria-label="${label}">${doc.lines.map((line, index) => html`<span><code>${T3CodeText.tokens(line || '\n', doc.modes[index]).map(token => token.tone ? html`<span class="${token.tone}">${token.text}</span>` : token.text)}${line.slice(4000)}</code></span>`)}</pre>`;
   };
@@ -26,7 +26,7 @@ const T3SkillInspector = (() => {
         selectedKey: skill?.unified ? (skill.installations.find(row => row.canEdit)?.key || skill.installations[0]?.key) : key,
         generated: true, loading: !creating, saving: false, linking: false, linkError: null, error: null, layer: null };
       active = view;
-      const editor = T3CodeEditor.create({ id: 'skill-content', label: 'SKILL.md contents', describedBy: 'skill-editor-meta' });
+      const editor = T3CodeEditor.create({ id: 'skill-content', label: t('{file} contents', { file: 'SKILL.md' }), describedBy: 'skill-editor-meta' });
       const findCurrent = lookup => getLibrary().rows.find(row => row.key === lookup) || getLibrary().physicalRows?.find(row => row.key === lookup);
       let selected = skill?.unified ? skill.installations.find(row => row.key === view.selectedKey) : skill;
       const row = () => {
@@ -55,7 +55,7 @@ const T3SkillInspector = (() => {
         const fresh = loadedIdentity === identity(current);
         return { ...view.data, path: current.path, resolvedPath: current.resolvedPath,
           canEdit: fresh && current.canEdit, canRemove: fresh && current.canRemove,
-          readOnlyReason: current.readOnlyReason || (!fresh ? 'Refresh skill details before editing or removing this installation.' : null) };
+          readOnlyReason: current.readOnlyReason || (!fresh ? t('Refresh skill details before editing or removing this installation.') : null) };
       };
       const dirty = () => view.draft !== view.original || (creating && Boolean(view.slug));
       const readDetails = async (current, preserveDraft = false) => {
@@ -82,7 +82,7 @@ const T3SkillInspector = (() => {
       view.close = async reason => {
         if (view.saving) return false;
         if (view.editing && dirty()) {
-          const yes = await Kit.confirm({ title: 'Discard this skill draft?', body: 'Your unsaved changes will be lost. You can keep editing and download a copy first.', confirm: 'Discard draft', tone: 'danger' });
+          const yes = await Kit.confirm({ title: t('Discard this skill draft?'), body: t('Your unsaved changes will be lost. You can keep editing and download a copy first.'), confirm: t('Discard draft'), tone: 'danger' });
           if (!yes || active !== view) return false;
         }
         view.layer.close(reason); return true;
@@ -93,82 +93,82 @@ const T3SkillInspector = (() => {
           const file = detail(), status = getStatus(), target = file.resolvedPath || file.path;
           const stateVolume = status?.paths?.stateKind === 'durable' && S.contains(status.paths.state, target);
           const homeVolume = status?.paths?.volumeKind === 'durable' && S.contains(status.paths.volume, target);
-          return html`<section class="tc-insp-section"><div class="tc-insp-label">Where it lives<span class="tc-spacer"></span><span class="tc-hint">${M.plural(installations.length, 'copy', 'copies')}</span></div>
-            <div class="tc-field"><label class="tc-label" for="skill-location">Location</label><select class="tc-select" id="skill-location" aria-describedby="skill-location-hint"${disabled(view.loading || view.saving || view.linking)}>${installations.map(installation => html`<option value="${installation.key}"${installation.key === row().key ? raw(' selected') : ''}>${S.displayPath(S.directory(installation.path), library.home)} · ${installation.groupLabel}</option>`)}</select>
-              <p class="tc-hint" id="skill-location-hint">Same name in ${M.plural(installations.length, 'folder')}. Editing, removal and source tracking apply to the selected location only. Other copies stay in place.</p></div>
+          return html`<section class="tc-insp-section"><div class="tc-insp-label">${t('Where it lives')}<span class="tc-spacer"></span><span class="tc-hint">${S.ungrouped(installations.length, tn(installations.length, '{count} copy', '{count} copies'))}</span></div>
+            <div class="tc-field"><label class="tc-label" for="skill-location">${t('Location')}</label><select class="tc-select" id="skill-location" aria-describedby="skill-location-hint"${disabled(view.loading || view.saving || view.linking)}>${installations.map(installation => html`<option value="${installation.key}"${installation.key === row().key ? raw(' selected') : ''}>${S.displayPath(S.directory(installation.path), library.home)} · ${installation.groupLabel}</option>`)}</select>
+              <p class="tc-hint" id="skill-location-hint">${S.ungrouped(installations.length, tn(installations.length, 'Same name in {count} folder. Editing, removal and source tracking apply to the selected location only. Other copies stay in place.', 'Same name in {count} folders. Editing, removal and source tracking apply to the selected location only. Other copies stay in place.'))}</p></div>
             <dl class="tc-group tc-pathlist">${installations.map(installation => html`<dt title="${installation.path}">${installation.groupLabel}</dt><dd><code>${S.displayPath(S.directory(installation.path), library.home)}</code></dd>`)}
-              ${stateVolume || homeVolume ? html`<dt>Kept on</dt><dd>${icon('hard-drive', 'tc-icon--sm')}<span>${stateVolume ? 'State volume' : 'Home volume'}, survives a recreate</span></dd>` : ''}</dl>
+              ${stateVolume || homeVolume ? html`<dt>${t('Kept on')}</dt><dd>${icon('hard-drive', 'tc-icon--sm')}<span>${stateVolume ? t('State volume, survives a recreate') : t('Home volume, survives a recreate')}</span></dd>` : ''}</dl>
           </section>`;
         }
         const file = detail(), status = getStatus(), target = file.resolvedPath || file.path;
         const stateVolume = status?.paths?.stateKind === 'durable' && S.contains(status.paths.state, target);
         const homeVolume = status?.paths?.volumeKind === 'durable' && S.contains(status.paths.volume, target);
         const folder = S.directory(file.path);
-        return html`<section class="tc-insp-section"><div class="tc-insp-label">Where it lives</div><dl class="tc-group tc-pathlist">
-          <dt>Folder</dt><dd><code>${S.displayPath(folder, library.home)}</code><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-inspect-copy-path aria-label="Copy skill folder path">${icon('copy')}</button></dd>
-          ${file.resolvedPath && file.resolvedPath !== file.path ? html`<dt>Linked to</dt><dd><code>${S.displayPath(S.directory(file.resolvedPath), library.home)}</code></dd>` : ''}
-          ${stateVolume || homeVolume ? html`<dt>Kept on</dt><dd>${icon('hard-drive', 'tc-icon--sm')}<span>${stateVolume ? 'State volume' : 'Home volume'}, survives a recreate</span></dd>` : ''}
+        return html`<section class="tc-insp-section"><div class="tc-insp-label">${t('Where it lives')}</div><dl class="tc-group tc-pathlist">
+          <dt>${t('Folder')}</dt><dd><code>${S.displayPath(folder, library.home)}</code><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-inspect-copy-path aria-label="${t('Copy skill folder path')}">${icon('copy')}</button></dd>
+          ${file.resolvedPath && file.resolvedPath !== file.path ? html`<dt>${t('Linked to')}</dt><dd><code>${S.displayPath(S.directory(file.resolvedPath), library.home)}</code></dd>` : ''}
+          ${stateVolume || homeVolume ? html`<dt>${t('Kept on')}</dt><dd>${icon('hard-drive', 'tc-icon--sm')}<span>${stateVolume ? t('State volume, survives a recreate') : t('Home volume, survives a recreate')}</span></dd>` : ''}
         </dl></section>`;
       };
-      const updateStatus = current => current.update?.status === 'available' ? 'Update available' : current.update?.status === 'current' ? 'Up to date' : current.update?.status === 'error' ? 'Couldn’t check' : 'Not checked yet';
-      const sourceCheck = (location = 'section') => html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-key="inspector-source-check-${location}" data-inspect-check-source${disabled(view.loading || view.saving || getLibrary().checking(row().key))}>${getLibrary().checking(row().key) ? html`<span class="tc-spinner" aria-hidden="true"></span>Checking…` : html`${icon('refresh-cw')}${row().update ? 'Check again' : 'Check for updates'}`}</button>`;
+      const updateStatus = current => current.update?.status === 'available' ? t('Update available') : current.update?.status === 'current' ? t('Up to date') : current.update?.status === 'error' ? t('Couldn’t check') : t('Not checked yet');
+      const sourceCheck = (location = 'section') => html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-key="inspector-source-check-${location}" data-inspect-check-source${disabled(view.loading || view.saving || getLibrary().checking(row().key))}>${getLibrary().checking(row().key) ? html`<span class="tc-spinner" aria-hidden="true"></span>${t('Checking…')}` : html`${icon('refresh-cw')}${row().update ? t('Check again') : t('Check for updates')}`}</button>`;
       const renderBanner = () => {
         if (view.editing) return '';
         const current = row();
-        return current?.update?.status === 'available' ? html`<div class="tc-insp-banner">${icon('arrow-up')}<div><strong>Update available</strong><span>A newer version is on <code>${current.origin.source}</code>. Review what changes before you update.</span></div><button class="tc-btn tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading || view.saving)}>Review update…</button></div>`
-          : current?.update?.status === 'error' ? html`<div class="tc-notice tc-notice--warn">${icon('triangle-alert')}<div class="tc-notice-body"><span class="tc-notice-title">Couldn’t check for updates</span><span class="tc-notice-desc">${current.update.error}</span></div><div class="tc-notice-actions">${sourceCheck('banner')}</div></div>` : '';
+        return current?.update?.status === 'available' ? html`<div class="tc-insp-banner">${icon('arrow-up')}<div><strong>${t('Update available')}</strong><span>${th('A newer version is on {source}. Review what changes before you update.', { source: html`<code>${current.origin.source}</code>` })}</span></div><button class="tc-btn tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading || view.saving)}>${t('Review update…')}</button></div>`
+          : current?.update?.status === 'error' ? html`<div class="tc-notice tc-notice--warn">${icon('triangle-alert')}<div class="tc-notice-body"><span class="tc-notice-title">${t('Couldn’t check for updates')}</span><span class="tc-notice-desc">${current.update.error}</span></div><div class="tc-notice-actions">${sourceCheck('banner')}</div></div>` : '';
       };
       const renderOrigin = () => {
         const current = row();
         if (view.editing) return '';
         if (!current?.origin) {
           if (!current?.canEdit) return '';
-          return html`<section class="tc-insp-section"><div class="tc-insp-label">Source<span class="tc-spacer"></span><span class="tc-hint">Optional</span></div><div class="tc-group"><div class="tc-src-link"><p class="tc-hint">Link the repository this skill came from to check it for updates. Linking changes no files.</p><label class="tc-label" for="skill-link-source">Repository, skill link or owner/repo</label><div class="tc-source-input">${icon('link')}<input class="tc-input tc-mono" id="skill-link-source" data-key="skill-link-source" placeholder="owner/repo or https://…" maxlength="2048" autocapitalize="none" spellcheck="false"${disabled(view.loading || view.saving || view.linking)}><button class="tc-btn tc-btn--sm" type="button" data-inspect-link-source${disabled(view.loading || view.saving || view.linking)}>${view.linking ? 'Linking…' : 'Link source'}</button></div>${view.linkError ? html`<p class="tc-hint tc-hint--err" role="alert">${view.linkError}</p>` : ''}</div></div></section>`;
+          return html`<section class="tc-insp-section"><div class="tc-insp-label">${tc('field', 'Source')}<span class="tc-spacer"></span><span class="tc-hint">${t('Optional')}</span></div><div class="tc-group"><div class="tc-src-link"><p class="tc-hint">${t('Link the repository this skill came from to check it for updates. Linking changes no files.')}</p><label class="tc-label" for="skill-link-source">${t('Repository, skill link or {example}', { example: 'owner/repo' })}</label><div class="tc-source-input">${icon('link')}<input class="tc-input tc-mono" id="skill-link-source" data-key="skill-link-source" placeholder="${t('{example} or {url}', { example: 'owner/repo', url: 'https://…' })}" maxlength="2048" autocapitalize="none" spellcheck="false"${disabled(view.loading || view.saving || view.linking)}><button class="tc-btn tc-btn--sm" type="button" data-inspect-link-source${disabled(view.loading || view.saving || view.linking)}>${view.linking ? t('Linking…') : t('Link source')}</button></div>${view.linkError ? html`<p class="tc-hint tc-hint--err" role="alert">${view.linkError}</p>` : ''}</div></div></section>`;
         }
-        return html`<section class="tc-insp-section"><div class="tc-insp-label">Source<span class="tc-spacer"></span><span class="tc-hint">${current.origin.manual ? 'Linked by you' : 'Tracked for updates'}</span></div><div class="tc-group"><dl class="tc-pathlist"><dt>Repository</dt><dd>${icon('git-branch', 'tc-icon--sm')}<code>${current.origin.source}</code><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-inspect-copy-source aria-label="Copy repository address">${icon('copy')}</button>${Kit.isPhone() ? '' : html`<span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-unlink-source${disabled(view.loading || view.saving)}>Unlink…</button>`}</dd>${current.update ? html`<dt>Branch</dt><dd><code>${current.update.ref || 'Default branch'}</code></dd>` : ''}<dt>Skill</dt><dd><code>${current.origin.name}</code><span class="tc-hint">in that repository</span></dd></dl><div class="tc-src-status"><span class="tc-dot${current.update?.status === 'error' ? ' tc-dot--warn' : ''}"${current.update?.status === 'available' ? raw(' data-accent') : ''}></span><strong>${updateStatus(current)}</strong>${current.update?.checkedAt ? html`<span class="tc-hint" title="${T3Model.absTime(current.update.checkedAt)}">· checked ${T3Model.relTime(current.update.checkedAt, Date.now())}</span>` : ''}<span class="tc-spacer"></span>${sourceCheck()}</div><div class="tc-src-auto"><div class="tc-row-main"><span class="tc-src-auto-name" id="skill-auto-name">Auto-update</span><span class="tc-src-auto-desc" id="skill-auto-desc">${current.origin.reviewFirst ? 'Your copy differed from the source when you linked it, so review its first update yourself.' : 'Installs new versions while the server is idle, when Skills is on in Automatic updates. Skips skills with local edits.'}</span></div><label class="tc-switch-hit" for="skill-auto-toggle"><button class="tc-switch" id="skill-auto-toggle" data-key="skill-auto-toggle" type="button" role="switch" aria-checked="${String(Boolean(current.origin.autoUpdate))}" aria-labelledby="skill-auto-name" aria-describedby="skill-auto-desc" data-inspect-auto-update${view.saving ? raw(' aria-busy="true"') : ''}${disabled(view.loading || view.saving)}></button></label></div></div><p class="tc-hint">Updates replace this folder for every agent that reads it. Local edits stay until then.</p></section>`;
+        return html`<section class="tc-insp-section"><div class="tc-insp-label">${tc('field', 'Source')}<span class="tc-spacer"></span><span class="tc-hint">${current.origin.manual ? t('Linked by you') : t('Tracked for updates')}</span></div><div class="tc-group"><dl class="tc-pathlist"><dt>${t('Repository')}</dt><dd>${icon('git-branch', 'tc-icon--sm')}<code>${current.origin.source}</code><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--xs" type="button" data-inspect-copy-source aria-label="${t('Copy repository address')}">${icon('copy')}</button>${Kit.isPhone() ? '' : html`<span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-unlink-source${disabled(view.loading || view.saving)}>${t('Unlink…')}</button>`}</dd>${current.update ? html`<dt>${t('Branch')}</dt><dd><code>${current.update.ref || t('Default branch')}</code></dd>` : ''}<dt>${tc('field', 'Skill')}</dt><dd><code>${current.origin.name}</code><span class="tc-hint">${t('in that repository')}</span></dd></dl><div class="tc-src-status"><span class="tc-dot${current.update?.status === 'error' ? ' tc-dot--warn' : ''}"${current.update?.status === 'available' ? raw(' data-accent') : ''}></span><strong>${updateStatus(current)}</strong>${current.update?.checkedAt ? html`<span class="tc-hint" title="${T3Model.absTime(current.update.checkedAt)}">${t('· checked {time}', { time: T3Model.relTime(current.update.checkedAt, Date.now()) })}</span>` : ''}<span class="tc-spacer"></span>${sourceCheck()}</div><div class="tc-src-auto"><div class="tc-row-main"><span class="tc-src-auto-name" id="skill-auto-name">${t('Auto-update')}</span><span class="tc-src-auto-desc" id="skill-auto-desc">${current.origin.reviewFirst ? t('Your copy differed from the source when you linked it, so review its first update yourself.') : t('Installs new versions while the server is idle, when Skills is on in Automatic updates. Skips skills with local edits.')}</span></div><label class="tc-switch-hit" for="skill-auto-toggle"><button class="tc-switch" id="skill-auto-toggle" data-key="skill-auto-toggle" type="button" role="switch" aria-checked="${String(Boolean(current.origin.autoUpdate))}" aria-labelledby="skill-auto-name" aria-describedby="skill-auto-desc" data-inspect-auto-update${view.saving ? raw(' aria-busy="true"') : ''}${disabled(view.loading || view.saving)}></button></label></div></div><p class="tc-hint">${t('Updates replace this folder for every agent that reads it. Local edits stay until then.')}</p></section>`;
       };
       const renderPlugin = () => {
         const id = row()?.byProvider.codex?.pluginId;
         if (!id || view.editing) return '';
         const summary = getLibrary().hookSummary.plugins.find(plugin => plugin.id === id);
         const trusted = summary?.hooks.filter(hook => hook.trustStatus === 'trusted').length || 0;
-        return html`<section class="tc-insp-section"><div class="tc-insp-label">Plugin</div><div class="tc-group"><dl class="tc-pathlist"><dt>Plugin</dt><dd><span>${S.pluginName(id)}</span><code>${id}</code>${getLibrary().viewPlugin ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-plugin>View plugin</button>` : ''}</dd><dt>Hooks</dt><dd><span class="${summary?.waiting.length ? 'tc-warning' : ''}">${summary?.waiting.length ? summary.waiting.length + ' waiting for review' : trusted ? trusted + ' trusted' : summary?.hooks.length ? T3Model.plural(summary.hooks.length, 'hook') : getLibrary().hooksReady ? 'None' : 'Not read yet'}</span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-hooks>Review hooks…</button></dd></dl></div><p class="tc-hint">Hook trust is separate from skill availability.</p></section>`;
+        return html`<section class="tc-insp-section"><div class="tc-insp-label">${t('Plugin')}</div><div class="tc-group"><dl class="tc-pathlist"><dt>${t('Plugin')}</dt><dd><span>${S.pluginName(id)}</span><code>${id}</code>${getLibrary().viewPlugin ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-plugin>${t('View plugin')}</button>` : ''}</dd><dt>${t('Hooks')}</dt><dd><span class="${summary?.waiting.length ? 'tc-warning' : ''}">${summary?.waiting.length ? t('{count} waiting for review', { count: T3I18n.number(summary.waiting.length, { useGrouping: false }) }) : trusted ? t('{count} trusted', { count: T3I18n.number(trusted, { useGrouping: false }) }) : summary?.hooks.length ? S.ungrouped(summary.hooks.length, tn(summary.hooks.length, '{count} hook', '{count} hooks')) : getLibrary().hooksReady ? tc('status', 'None') : t('Not read yet')}</span><button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-hooks>${t('Review hooks…')}</button></dd></dl></div><p class="tc-hint">${t('Hook trust is separate from skill availability.')}</p></section>`;
       };
-      const renderFiles = () => html`<section class="tc-insp-section"><div class="tc-insp-label">Files<span class="tc-spacer"></span><span class="tc-hint">${view.data?.files ? T3Model.plural(view.data.files.length, 'file') : ''}</span></div>
-        ${view.loading ? html`<p class="tc-hint">Reading file details…</p>` : view.data?.files ? html`<div class="tc-group"><ul class="tc-files">${view.data.files.map(file => html`<li data-depth="${Math.min(4, file.name.split('/').length - 1)}" title="${file.name}">${icon(file.linked ? 'link' : file.executable ? 'terminal' : 'file-text')}<span class="tc-file-name">${file.name}</span><span class="tc-files-size">${bytes(file.bytes)}</span></li>`)}</ul><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Scripts are never run here.</span></div></div>` : html`<p class="tc-hint">${view.data?.filesError || (view.data?.removalFiles ? T3Model.plural(view.data.removalFiles, 'file') : 'File details are unavailable.')}</p>`}
+      const renderFiles = () => html`<section class="tc-insp-section"><div class="tc-insp-label">${t('Files')}<span class="tc-spacer"></span><span class="tc-hint">${view.data?.files ? S.ungrouped(view.data.files.length, tn(view.data.files.length, '{count} file', '{count} files')) : ''}</span></div>
+        ${view.loading ? html`<p class="tc-hint">${t('Reading file details…')}</p>` : view.data?.files ? html`<div class="tc-group"><ul class="tc-files">${view.data.files.map(file => html`<li data-depth="${Math.min(4, file.name.split('/').length - 1)}" title="${file.name}">${icon(file.linked ? 'link' : file.executable ? 'terminal' : 'file-text')}<span class="tc-file-name">${file.name}</span><span class="tc-files-size">${bytes(file.bytes)}</span></li>`)}</ul><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>${t('Scripts are never run here.')}</span></div></div>` : html`<p class="tc-hint">${view.data?.filesError || (view.data?.removalFiles ? S.ungrouped(view.data.removalFiles, tn(view.data.removalFiles, '{count} file', '{count} files')) : t('File details are unavailable.'))}</p>`}
       </section>`;
       const renderAvailability = () => {
         const current = row(), installed = getLibrary().installed;
-        return html`<section class="tc-insp-section"><div class="tc-insp-label">Available to<span class="tc-spacer"></span><span class="tc-hint">${installed.filter(id => !getLibrary().errors[id] && S.available(current.byProvider[id])).length} of ${installed.length} agents</span></div>
+        return html`<section class="tc-insp-section"><div class="tc-insp-label">${t('Available to')}<span class="tc-spacer"></span><span class="tc-hint">${t('{available} of {total} agents', { available: T3I18n.number(installed.filter(id => !getLibrary().errors[id] && S.available(current.byProvider[id])).length, { useGrouping: false }), total: T3I18n.number(installed.length, { useGrouping: false }) })}</span></div>
           <div class="tc-group tc-avail">${S.providers.filter(provider => installed.includes(provider.id)).sort((a, b) => Number(Boolean(current.byProvider[b.id])) - Number(Boolean(current.byProvider[a.id]))).map(provider => {
             const found = current.byProvider[provider.id], unavailable = getLibrary().errors[provider.id];
-            return html`<div class="tc-avail-row" data-reach="${unavailable ? 'unknown' : found ? 'found' : 'none'}"><span class="tc-tile tc-tile--mark" aria-hidden="true">${raw(T3C.agentMark(provider.id))}</span><div class="tc-row-main"><span class="tc-avail-name">${provider.name}</span>${unavailable ? html`<span class="tc-avail-note">Couldn’t check this agent’s skills</span>` : !found ? html`<span class="tc-avail-note">Not in a folder ${provider.name} reads</span>` : found.effectiveStateText ? html`<span class="tc-avail-note">${found.effectiveStateText}</span>` : ''}</div>
-              ${unavailable ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-rescan${disabled(view.loading || view.saving)}>Rescan</button>` : found ? availability(current, provider.id, true) : html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-copy-to="${provider.id}"${disabled(view.loading || view.saving)}>Copy to ${provider.name}</button>`}</div>`;
-          })}</div><p class="tc-hint">Settings apply to new sessions.${Object.values(current.byProvider).some(entry => entry.stateAuthority === 'placement') ? ' Moving a skill also affects other agents reading that folder.' : ' Each agent keeps its own setting.'}</p></section>`;
+            return html`<div class="tc-avail-row" data-reach="${unavailable ? 'unknown' : found ? 'found' : 'none'}"><span class="tc-tile tc-tile--mark" aria-hidden="true">${raw(T3C.agentMark(provider.id))}</span><div class="tc-row-main"><span class="tc-avail-name">${provider.name}</span>${unavailable ? html`<span class="tc-avail-note">${t('Couldn’t check this agent’s skills')}</span>` : !found ? html`<span class="tc-avail-note">${t('Not in a folder {agent} reads', { agent: provider.name })}</span>` : found.effectiveStateText ? html`<span class="tc-avail-note">${found.effectiveStateText}</span>` : ''}</div>
+              ${unavailable ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-rescan${disabled(view.loading || view.saving)}>${t('Rescan')}</button>` : found ? availability(current, provider.id, true) : html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-inspect-copy-to="${provider.id}"${disabled(view.loading || view.saving)}>${t('Copy to {agent}', { agent: provider.name })}</button>`}</div>`;
+          })}</div><p class="tc-hint">${Object.values(current.byProvider).some(entry => entry.stateAuthority === 'placement') ? t('Settings apply to new sessions. Moving a skill also affects other agents reading that folder.') : t('Settings apply to new sessions. Each agent keeps its own setting.')}</p></section>`;
       };
       const renderEditor = () => html`<section class="tc-insp-section"><div class="tc-editor-toolbar"><label class="tc-insp-label" for="skill-content">SKILL.md</label><div class="tc-editor-tools">
-        ${view.editing ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-upload${disabled(view.loading || view.saving)}>Upload</button><input id="skill-file" type="file" accept=".md,text/markdown" hidden>` : ''}
-        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-copy aria-label="Copy SKILL.md"${disabled(view.loading || !view.data && !creating)}>${icon('copy')}</button>
-        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-download aria-label="Download SKILL.md"${disabled(view.loading || !view.data && !creating)}>${icon('download')}</button></div></div>
-        ${view.loading ? html`<p class="tc-hint" role="status">Reading SKILL.md…</p>` : view.data || creating ? html`${editor.markup()}<div class="tc-editor-meta" id="skill-editor-meta"><span data-editor-bytes>${bytes(new TextEncoder().encode(view.draft).length)}</span><span data-editor-dirty>${view.editing && dirty() ? 'Unsaved changes' : view.editing ? 'Saved' : 'Read-only'}</span></div>` : ''}</section>`;
+        ${view.editing ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-upload${disabled(view.loading || view.saving)}>${t('Upload')}</button><input id="skill-file" type="file" accept=".md,text/markdown" hidden>` : ''}
+        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-copy aria-label="${t('Copy {file}', { file: 'SKILL.md' })}"${disabled(view.loading || !view.data && !creating)}>${icon('copy')}</button>
+        <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-download aria-label="${t('Download {file}', { file: 'SKILL.md' })}"${disabled(view.loading || !view.data && !creating)}>${icon('download')}</button></div></div>
+        ${view.loading ? html`<p class="tc-hint" role="status">${t('Reading {file}…', { file: 'SKILL.md' })}</p>` : view.data || creating ? html`${editor.markup()}<div class="tc-editor-meta" id="skill-editor-meta"><span data-editor-bytes>${bytes(new TextEncoder().encode(view.draft).length)}</span><span data-editor-dirty>${view.editing && dirty() ? t('Unsaved changes') : view.editing ? t('Saved') : t('Read-only')}</span></div>` : ''}</section>`;
       const footer = () => {
         const file = detail();
-        if (!creating && !view.data) return html`<span class="tc-hint">${view.loading ? 'Reading skill details…' : 'Rescan to load the current installation.'}</span><span class="tc-spacer"></span><button class="tc-btn" type="button" data-inspect-rescan${disabled(view.loading)}>Rescan library</button>`;
-        if (view.editing) return html`<button class="tc-btn tc-btn--ghost" type="button" data-inspect-cancel${disabled(view.saving)}>Cancel</button><span class="tc-spacer"></span><button class="tc-btn tc-btn--primary" type="button" data-inspect-save${disabled(view.loading || view.saving || !creating && !file?.canEdit || creating && !view.slug.trim())}>${view.saving ? 'Saving' : creating ? 'Create skill' : 'Save changes'}</button>`;
+        if (!creating && !view.data) return html`<span class="tc-hint">${view.loading ? t('Reading skill details…') : t('Rescan to load the current installation.')}</span><span class="tc-spacer"></span><button class="tc-btn" type="button" data-inspect-rescan${disabled(view.loading)}>${t('Rescan library')}</button>`;
+        if (view.editing) return html`<button class="tc-btn tc-btn--ghost" type="button" data-inspect-cancel${disabled(view.saving)}>${tc('button', 'Cancel')}</button><span class="tc-spacer"></span><button class="tc-btn tc-btn--primary" type="button" data-inspect-save${disabled(view.loading || view.saving || !creating && !file?.canEdit || creating && !view.slug.trim())}>${view.saving ? t('Saving') : creating ? t('Create skill') : t('Save changes')}</button>`;
         if (file?.readOnlyReason) return html`<span class="tc-hint">${icon('lock', 'tc-icon--sm')}${file.readOnlyReason}</span>`;
         const current = row(), tracked = Boolean(current?.origin), available = current?.update?.status === 'available';
-        if (Kit.isPhone()) return html`<button class="tc-btn tc-btn--icon" type="button" data-inspect-menu aria-label="Skill actions"${disabled(view.loading)}>${icon('ellipsis')}</button><span class="tc-spacer"></span>${tracked && !available ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading)}>Review source…</button>` : ''}${file?.canEdit ? html`<button class="tc-btn${available ? '' : ' tc-btn--primary'}" type="button" data-inspect-edit${disabled(view.loading)}>${!Kit.isPhone() ? icon('pencil') : ''}Edit SKILL.md</button>` : ''}${available ? html`<button class="tc-btn tc-btn--primary" type="button" data-inspect-review-source${disabled(view.loading)}>${!Kit.isPhone() ? icon('arrow-up') : ''}Review update…</button>` : ''}`;
-        return html`${file?.canRemove ? html`<button class="tc-btn tc-btn--danger" type="button" data-inspect-remove${disabled(view.loading || view.saving)}>Remove…</button>` : ''}<span class="tc-spacer"></span>${tracked ? !available ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading)}>Review source…</button>` : '' : html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-reinstall${disabled(view.loading || view.saving)}>Reinstall from source…</button>`}${file?.canEdit ? html`<button class="tc-btn${available ? '' : ' tc-btn--primary'}" type="button" data-inspect-edit${disabled(view.loading || view.saving)}>${!Kit.isPhone() ? icon('pencil') : ''}Edit SKILL.md</button>` : ''}${available ? html`<button class="tc-btn tc-btn--primary" type="button" data-inspect-review-source${disabled(view.loading)}>${!Kit.isPhone() ? icon('arrow-up') : ''}Review update…</button>` : ''}`;
+        if (Kit.isPhone()) return html`<button class="tc-btn tc-btn--icon" type="button" data-inspect-menu aria-label="${t('Skill actions')}"${disabled(view.loading)}>${icon('ellipsis')}</button><span class="tc-spacer"></span>${tracked && !available ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading)}>${t('Review source…')}</button>` : ''}${file?.canEdit ? html`<button class="tc-btn${available ? '' : ' tc-btn--primary'}" type="button" data-inspect-edit${disabled(view.loading)}>${!Kit.isPhone() ? icon('pencil') : ''}${t('Edit {file}', { file: 'SKILL.md' })}</button>` : ''}${available ? html`<button class="tc-btn tc-btn--primary" type="button" data-inspect-review-source${disabled(view.loading)}>${!Kit.isPhone() ? icon('arrow-up') : ''}${t('Review update…')}</button>` : ''}`;
+        return html`${file?.canRemove ? html`<button class="tc-btn tc-btn--danger" type="button" data-inspect-remove${disabled(view.loading || view.saving)}>${t('Remove…')}</button>` : ''}<span class="tc-spacer"></span>${tracked ? !available ? html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-review-source${disabled(view.loading)}>${t('Review source…')}</button>` : '' : html`<button class="tc-btn tc-btn--ghost tc-btn--sm" type="button" data-inspect-reinstall${disabled(view.loading || view.saving)}>${t('Reinstall from source…')}</button>`}${file?.canEdit ? html`<button class="tc-btn${available ? '' : ' tc-btn--primary'}" type="button" data-inspect-edit${disabled(view.loading || view.saving)}>${!Kit.isPhone() ? icon('pencil') : ''}${t('Edit {file}', { file: 'SKILL.md' })}</button>` : ''}${available ? html`<button class="tc-btn tc-btn--primary" type="button" data-inspect-review-source${disabled(view.loading)}>${!Kit.isPhone() ? icon('arrow-up') : ''}${t('Review update…')}</button>` : ''}`;
       };
       view.layer = Kit.open({ kind: 'sheet', returnTo: document.activeElement,
         panel: { class: 'tc-sheet tc-skill-inspector' + (Kit.isPhone() ? ' tc-sheet--bottom' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'skill-view-title' },
         focus: '[data-inspect-close]', backdrop: 'ignore', onEscape: () => { if (!editor.escape()) void view.close('escape'); },
         onRender: layer => editor.sync(layer.panel, { value: view.draft, disabled: view.loading || view.saving, readOnly: !view.editing || !creating && !detail()?.canEdit }),
         onClose: () => { editor.destroy(); window.removeEventListener('beforeunload', beforeUnload); if (active === view) active = null; },
-        render: () => html`<div class="tc-insp-head"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('file-text')}</span><div class="tc-insp-title"><h2 id="skill-view-title">${creating ? 'New skill' : skill.name}</h2><div class="tc-insp-meta">${creating ? 'Write instructions for your agents' : html`${skill.unified ? 'Unified · ' + M.plural(skill.installations.length, 'location') : skill.groupLabel}<span>·</span>${detail()?.canEdit ? 'Editable' : 'Read-only'}${view.data?.files ? html`<span>·</span>${T3Model.plural(view.data.files.length, 'file')}` : ''}${view.data ? html`<span>·</span>${bytes(view.data.bytes)}` : ''}`}</div></div><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-close aria-label="Close skill inspector"${disabled(view.saving)}>${icon('x')}</button></div>
+        render: () => html`<div class="tc-insp-head"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('file-text')}</span><div class="tc-insp-title"><h2 id="skill-view-title">${creating ? t('New skill') : skill.name}</h2><div class="tc-insp-meta">${creating ? t('Write instructions for your agents') : html`${skill.unified ? S.ungrouped(skill.installations.length, tn(skill.installations.length, 'Unified · {count} location', 'Unified · {count} locations')) : skill.groupLabel}<span>·</span>${detail()?.canEdit ? t('Editable') : t('Read-only')}${view.data?.files ? html`<span>·</span>${S.ungrouped(view.data.files.length, tn(view.data.files.length, '{count} file', '{count} files'))}` : ''}${view.data ? html`<span>·</span>${bytes(view.data.bytes)}` : ''}`}</div></div><button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-inspect-close aria-label="${t('Close skill inspector')}"${disabled(view.saving)}>${icon('x')}</button></div>
           <div class="tc-insp-body" aria-busy="${String(view.loading || view.saving)}">
-            ${view.error ? html`<div class="tc-notice tc-notice--danger" role="alert">${icon('circle-alert')}<div><strong>${view.data || creating ? 'Couldn’t complete this change' : 'Couldn’t read this skill'}</strong><p>${view.error}</p></div></div>` : ''}
-            ${creating ? html`<section class="tc-insp-section"><label class="tc-label" for="skill-target">Location</label><select class="tc-select" id="skill-target"${disabled(view.saving)}>${targets.map(target => html`<option value="${target.value}"${target.value === view.target ? raw(' selected') : ''}>${S.nameOf(target.provider)} · ${target.name}</option>`)}</select><p class="tc-hint">Other agents may read this folder too. Shared file changes affect everyone using it.</p><label class="tc-label" for="skill-slug">Folder name</label><input class="tc-input tc-mono" id="skill-slug" data-key="skill-slug" value="${view.slug}" placeholder="my-skill" maxlength="64" spellcheck="false" autocapitalize="none"${disabled(view.saving)}><p class="tc-hint">Lowercase letters, numbers and hyphens. The frontmatter name must match.</p></section>` : html`${renderBanner()}<p class="tc-insp-desc">${row()?.description || skill.description}</p>${renderOrigin()}${renderAvailability()}${renderLocations()}${renderFiles()}`}
+            ${view.error ? html`<div class="tc-notice tc-notice--danger" role="alert">${icon('circle-alert')}<div><strong>${view.data || creating ? t('Couldn’t complete this change') : t('Couldn’t read this skill')}</strong><p>${view.error}</p></div></div>` : ''}
+            ${creating ? html`<section class="tc-insp-section"><label class="tc-label" for="skill-target">${t('Location')}</label><select class="tc-select" id="skill-target"${disabled(view.saving)}>${targets.map(target => html`<option value="${target.value}"${target.value === view.target ? raw(' selected') : ''}>${S.nameOf(target.provider)} · ${target.name}</option>`)}</select><p class="tc-hint">${t('Other agents may read this folder too. Shared file changes affect everyone using it.')}</p><label class="tc-label" for="skill-slug">${t('Folder name')}</label><input class="tc-input tc-mono" id="skill-slug" data-key="skill-slug" value="${view.slug}" placeholder="${t('my-skill')}" maxlength="64" spellcheck="false" autocapitalize="none"${disabled(view.saving)}><p class="tc-hint">${t('Lowercase letters, numbers and hyphens. The frontmatter name must match.')}</p></section>` : html`${renderBanner()}<p class="tc-insp-desc">${row()?.description || skill.description}</p>${renderOrigin()}${renderAvailability()}${renderLocations()}${renderFiles()}`}
             ${!creating ? renderPlugin() : ''}${renderEditor()}
           </div><div class="tc-sheet-foot tc-insp-foot">${footer()}</div>` });
       window.addEventListener('beforeunload', beforeUnload);
@@ -177,7 +177,7 @@ const T3SkillInspector = (() => {
         const save = view.layer.panel.querySelector('[data-inspect-save]');
         if (save) save.disabled = view.loading || view.saving || (creating && !view.slug.trim());
         const size = view.layer.panel.querySelector('[data-editor-bytes]'); if (size) size.textContent = bytes(new TextEncoder().encode(view.draft).length);
-        const changed = view.layer.panel.querySelector('[data-editor-dirty]'); if (changed) changed.textContent = dirty() ? 'Unsaved changes' : 'Saved';
+        const changed = view.layer.panel.querySelector('[data-editor-dirty]'); if (changed) changed.textContent = dirty() ? t('Unsaved changes') : t('Saved');
       };
       view.layer.panel.addEventListener('input', event => {
         if (event.target.id === 'skill-content') { view.draft = event.target.value; view.generated = false; }
@@ -191,7 +191,7 @@ const T3SkillInspector = (() => {
         if (event.target.id === 'skill-target') view.target = event.target.value;
         if (event.target.id === 'skill-location' && skill?.unified) {
           if (view.saving || view.editing && (view.draft !== view.original)) {
-            const yes = await Kit.confirm({ title: 'Switch location?', body: 'Your unsaved changes will be lost. You can keep editing and download a copy first.', confirm: 'Discard draft', tone: 'danger' });
+            const yes = await Kit.confirm({ title: t('Switch location?'), body: t('Your unsaved changes will be lost. You can keep editing and download a copy first.'), confirm: t('Discard draft'), tone: 'danger' });
             if (!yes || active !== view) { event.target.value = row().key; return; }
           }
           view.selectedKey = event.target.value; view.data = null; view.draft = view.original = ''; view.error = null; view.linkError = null;
@@ -223,57 +223,57 @@ const T3SkillInspector = (() => {
           const response = await api('/context/skills/auto', { body: { provider: current.provider, id: current.byProvider[current.provider].id, autoUpdate: on } });
           view.saving = false;
           if (!response.ok) { view.error = response.error; repaint(); return; }
-          Kit.toast(on ? 'Auto-update on for ' + current.name : 'Auto-update off for ' + current.name + '. Manual checks still work.');
+          Kit.toast(on ? t('Auto-update on for {skill}', { skill: current.name }) : t('Auto-update off for {skill}. Manual checks still work.', { skill: current.name }));
           await refresh();
           view.layer.panel.querySelector('#skill-auto-toggle')?.focus({ preventScroll: true });
           return;
         }
-        if (action === 'data-inspect-copy-source') { Kit.copy(row().origin.source, button, 'Repository address copied'); return; }
+        if (action === 'data-inspect-copy-source') { Kit.copy(row().origin.source, button, t('Repository address copied')); return; }
         if (action === 'data-inspect-rescan') { if (await view.close('refresh')) await refresh(); return; }
         if (action === 'data-inspect-link-source') {
           const field = view.layer.panel.querySelector('#skill-link-source');
           const source = field?.value?.trim() || '';
-          if (!source) { view.linkError = 'Enter a repository, skill link or owner/repo.'; repaint(); field?.focus(); return; }
+          if (!source) { view.linkError = t('Enter a repository, skill link or {example}.', { example: 'owner/repo' }); repaint(); field?.focus(); return; }
           view.linking = true; view.linkError = null; repaint();
           const current = row();
           const link = async body => api('/context/skills/link', { body: { provider: current.provider, id: current.byProvider[current.provider].id, source, ...body } });
           let response = await link({});
           if (!response.ok && response.code === 'mismatch') {
-            const yes = await Kit.confirm({ title: 'Link a differently named skill?', body: response.error, confirm: 'Link anyway', tone: 'primary' });
+            const yes = await Kit.confirm({ title: t('Link a differently named skill?'), body: response.error, confirm: t('Link anyway'), tone: 'primary' });
             if (yes && active === view) response = await link({ allowNameMismatch: true });
             else { view.linking = false; if (active === view) repaint(); return; }
           }
           view.linking = false;
           if (!response.ok) { view.linkError = response.error; repaint(); return; }
-          Kit.toast('Linked ' + current.name + ' to its source');
+          Kit.toast(t('Linked {skill} to its source', { skill: current.name }));
           await refresh();
           return;
         }
         if (action === 'data-inspect-unlink-source') {
           const current = row();
-          const yes = await Kit.confirm({ title: 'Unlink source for ' + current.name + '?', body: 'Keeps the files. Stops update checks and auto-updates for this skill. You can link it again later.', confirm: 'Unlink source', tone: 'danger' });
+          const yes = await Kit.confirm({ title: t('Unlink source for {skill}?', { skill: current.name }), body: t('Keeps the files. Stops update checks and auto-updates for this skill. You can link it again later.'), confirm: t('Unlink source'), tone: 'danger' });
           if (!yes || active !== view) return;
           view.saving = true; repaint();
           const response = await api('/context/skills/unlink', { body: { provider: current.provider, id: current.byProvider[current.provider].id } });
           view.saving = false;
           if (!response.ok) { view.error = response.error; repaint(); return; }
-          Kit.toast('Unlinked source');
+          Kit.toast(t('Unlinked source'));
           await refresh();
           return;
         }
         if (action === 'data-inspect-menu') {
-          Kit.menu(button, { label: 'Skill actions', items: [
-            { label: 'Copy path', icon: 'copy', run: () => act('data-inspect-copy-path') },
-            { label: 'Download SKILL.md', icon: 'download', run: download },
-            { label: row()?.origin ? row().update?.status === 'available' ? 'Review update…' : 'Review source…' : 'Reinstall from source…', icon: 'download', run: () => act(row()?.origin ? 'data-inspect-review-source' : 'data-inspect-reinstall') },
-            ...(row()?.origin && detail()?.canEdit ? [{ label: 'Unlink source…', icon: 'link', run: () => act('data-inspect-unlink-source') }] : []),
-            ...(detail()?.canRemove ? [{ sep: true }, { label: 'Remove…', icon: 'trash-2', danger: true, run: () => act('data-inspect-remove') }] : []),
+          Kit.menu(button, { label: t('Skill actions'), items: [
+            { label: t('Copy path'), icon: 'copy', run: () => act('data-inspect-copy-path') },
+            { label: t('Download {file}', { file: 'SKILL.md' }), icon: 'download', run: download },
+            { label: row()?.origin ? row().update?.status === 'available' ? t('Review update…') : t('Review source…') : t('Reinstall from source…'), icon: 'download', run: () => act(row()?.origin ? 'data-inspect-review-source' : 'data-inspect-reinstall') },
+            ...(row()?.origin && detail()?.canEdit ? [{ label: t('Unlink source…'), icon: 'link', run: () => act('data-inspect-unlink-source') }] : []),
+            ...(detail()?.canRemove ? [{ sep: true }, { label: t('Remove…'), icon: 'trash-2', danger: true, run: () => act('data-inspect-remove') }] : []),
           ] }); return;
         }
         if ((action === 'data-inspect-close') || (action === 'data-inspect-cancel')) { await view.close('close'); return; }
-        if ((action === 'data-inspect-copy')) { Kit.copy(view.draft, button, 'Skill Markdown copied'); return; }
+        if ((action === 'data-inspect-copy')) { Kit.copy(view.draft, button, t('Skill Markdown copied')); return; }
         if ((action === 'data-inspect-download')) { download(); return; }
-        if ((action === 'data-inspect-copy-path')) { Kit.copy(S.directory(detail().path), button, 'Skill folder path copied'); return; }
+        if ((action === 'data-inspect-copy-path')) { Kit.copy(S.directory(detail().path), button, t('Skill folder path copied')); return; }
         if ((action === 'data-inspect-upload')) { view.layer.panel.querySelector('#skill-file').click(); return; }
         if ((action === 'data-inspect-edit')) { if (!detail()?.canEdit || view.loading) return; view.editing = true; repaint(); view.layer.panel.querySelector('#skill-content')?.focus(); return; }
         if (action === 'data-inspect-review-source') {
@@ -290,7 +290,7 @@ const T3SkillInspector = (() => {
         if (!remove && !(action === 'data-inspect-save') || view.saving || view.loading) return;
         if (!creating && !(remove ? detail()?.canRemove : detail()?.canEdit)) return;
         if (remove) {
-          const yes = await Kit.confirm({ title: 'Remove ' + skill.name + '?', body: view.data.removalKind === 'directory' ? 'Removes this local skill folder and its supporting files. Other agents using this folder lose it too.' : view.data.removalLinkedTarget ? 'Removes this installation entry. Linked target files are kept.' : 'Removes this Markdown file. Other files stay in place.', consequences: [{ icon: 'trash-2', text: view.data.removalPath }], confirm: 'Remove skill', tone: 'danger' });
+          const yes = await Kit.confirm({ title: t('Remove {skill}?', { skill: skill.name }), body: view.data.removalKind === 'directory' ? t('Removes this local skill folder and its supporting files. Other agents using this folder lose it too.') : view.data.removalLinkedTarget ? t('Removes this installation entry. Linked target files are kept.') : t('Removes this Markdown file. Other files stay in place.'), consequences: [{ icon: 'trash-2', text: view.data.removalPath }], confirm: t('Remove skill'), tone: 'danger' });
           if (!yes || active !== view) return;
         }
         view.saving = true; view.error = null; repaint();
@@ -300,7 +300,7 @@ const T3SkillInspector = (() => {
         view.saving = false;
         if (!response.ok) { view.error = response.error; repaint(); return; }
         view.editing = false; view.layer.close('saved');
-        Kit.toast(remove ? 'Removed local skill installation' : creating ? 'Created skill' : 'Saved SKILL.md');
+        Kit.toast(remove ? t('Removed local skill installation') : creating ? t('Created skill') : t('Saved {file}', { file: 'SKILL.md' }));
         await refresh();
       };
       view.layer.panel.addEventListener('click', event => {

@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 
 const source = path => readFileSync(new URL('../docker/setup/' + path, import.meta.url), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 const load = (pages = []) => {
-  const context = vm.createContext({ URL, window: {}, document: { readyState: 'loading', addEventListener() {} }, navigator: {} });
+  const context = withI18n(vm.createContext({ URL, window: {}, document: { readyState: 'loading', addEventListener() {} }, navigator: {} }));
   const routes = source('client/routes.js').replace('const PAGES = [', 'const PAGES = [' + pages.map(p => JSON.stringify(p) + ',').join(''));
   for (const code of [routes, source('client/model.js'), source('design/ui.js')]) vm.runInContext(code, context);
   return { R: vm.runInContext('T3Routes', context), M: vm.runInContext('T3Model', context), icons: context.window.T3C.icons };

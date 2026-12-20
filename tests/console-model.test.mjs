@@ -11,10 +11,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { withI18n } from './lib/i18n.mjs';
 import { compareVersions } from "../docker/harness/version.mjs";
 
 // In the page's order: the route table, then the model that reads it.
-const context = vm.createContext({ URL });
+const context = withI18n(vm.createContext({ URL }));
 for (const file of ["routes.js", "model.js"]) {
   const source = readFileSync(new URL(`../docker/setup/client/${file}`, import.meta.url), "utf8");
   vm.runInContext(source, context, { filename: file });

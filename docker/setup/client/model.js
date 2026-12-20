@@ -577,29 +577,29 @@ const T3Model = (() => {
     return 'Provides ' + listOf(shown);
   };
 
-  const toolRow = (t, target, status, ui, now) => {
+  const toolRow = (tool, target, status, ui, now) => {
     const isPackage = target === 'package';
     const meta = isPackage
-      ? { name: t.name || t.id, mono: monogram(t.name || t.id), detail: providesText(t.name || t.id, t.bins) }
-      : TOOLCHAINS[t.id] || SOURCE_CONTROL[t.id] || { name: t.name || t.id, mono: String(t.id || '?').slice(0, 2) };
+      ? { name: tool.name || tool.id, mono: monogram(tool.name || tool.id), detail: providesText(tool.name || tool.id, tool.bins) }
+      : TOOLCHAINS[tool.id] || SOURCE_CONTROL[tool.id] || { name: tool.name || tool.id, mono: String(tool.id || '?').slice(0, 2) };
     const cmd = (verb) => target + '.' + verb;
-    const act = activityOf(status, target, t.id, ui);
-    const version = t.version || null;
+    const act = activityOf(status, target, tool.id, ui);
+    const version = tool.version || null;
     // A stale server/cache may still name a Rust channel. It is not a release
     // number and must not become an update arrow or a newer-version offer.
-    const latest = target === 'toolchain' && t.id === 'rust' && !parseVersion(t.latestVersion).numeric
-      ? null : t.latestVersion || null;
-    const updateAvailable = Boolean(t.installed && isNewer(latest, version));
-    const held = t.installed ? heldRelease(t, version, status, now) : null;
+    const latest = target === 'toolchain' && tool.id === 'rust' && !parseVersion(tool.latestVersion).numeric
+      ? null : tool.latestVersion || null;
+    const updateAvailable = Boolean(tool.installed && isNewer(latest, version));
+    const held = tool.installed ? heldRelease(tool, version, status, now) : null;
     const runningKind = act.serverQueued ? null : (act.ownOp && act.ownOp.kind) || (act.pending && act.pending.kind)
-      || (t.inProgress ? t.operation || 'install' : null) || (act.fromSetup ? 'install' : null) || act.busy;
-    const planned = ((status.setup && status.setup.items) || []).some((i) => (i.kind === 'toolchain' || i.kind === 'source-control') && i.id === t.id);
+      || (tool.inProgress ? tool.operation || 'install' : null) || (act.fromSetup ? 'install' : null) || act.busy;
+    const planned = ((status.setup && status.setup.items) || []).some((i) => (i.kind === 'toolchain' || i.kind === 'source-control') && i.id === tool.id);
     // What the global config asks for when it is not an exact version
     // (`latest`, `3`): the row says so instead of implying a pin.
-    const follows = isPackage && t.requestedVersion && version && t.requestedVersion !== version ? t.requestedVersion : null;
+    const follows = isPackage && tool.requestedVersion && version && tool.requestedVersion !== version ? tool.requestedVersion : null;
 
     const row = {
-      id: t.id,
+      id: tool.id,
       key: act.key,
       target,
       name: meta.name,
@@ -618,8 +618,8 @@ const T3Model = (() => {
       cancellable: false,
       attention: false,
       dim: false,
-      description: isPackage ? t.description || null : null,
-      bins: isPackage ? t.bins || [] : [],
+      description: isPackage ? tool.description || null : null,
+      bins: isPackage ? tool.bins || [] : [],
       // An added tool has no mark of its own; one icon reads better than "No" or "Yt".
       icon: isPackage ? 'terminal' : null,
     };
@@ -648,16 +648,16 @@ const T3Model = (() => {
     }
     const notice = ui && ui.notices ? ui.notices.get(act.key) : null;
 
-    if (!t.installed) {
+    if (!tool.installed) {
       row.dim = true;
-      if (t.failed && t.failure) {
+      if (tool.failed && tool.failure) {
         row.state = 'failed';
         row.attention = true;
-        row.status = { dot: 'danger', text: (FAILED[t.operation] || 'Failed') + ': ' + t.failure };
+        row.status = { dot: 'danger', text: (FAILED[tool.operation] || 'Failed') + ': ' + tool.failure };
         row.action = { cmd: cmd('install'), label: 'Retry', icon: 'refresh-cw', variant: 'warning' };
         // A first install that never reached the config has nothing to
         // uninstall; it can only be retried, or taken off the list.
-        if (isPackage && !t.configured) row.menu.push({ cmd: 'package.dismiss', label: 'Remove from this list', icon: 'x' });
+        if (isPackage && !tool.configured) row.menu.push({ cmd: 'package.dismiss', label: 'Remove from this list', icon: 'x' });
       } else {
         row.state = 'missing';
         if (isPackage || planned || !status.setup || status.setup.state === 'off') row.status.text = 'Not installed';
@@ -667,17 +667,17 @@ const T3Model = (() => {
       row.notice = distinctNotice(notice, row.status);
       return row;
     }
-    if (t.failed && t.failure && t.operation && t.operation !== 'install') {
+    if (tool.failed && tool.failure && tool.operation && tool.operation !== 'install') {
       row.state = 'failed';
       row.attention = true;
-      row.status = { dot: 'danger', text: (FAILED[t.operation] || 'Failed') + ': ' + t.failure };
-      row.action = { cmd: cmd(t.operation === 'uninstall' ? 'uninstall' : 'update'), label: 'Retry', icon: 'refresh-cw', variant: 'warning' };
+      row.status = { dot: 'danger', text: (FAILED[tool.operation] || 'Failed') + ': ' + tool.failure };
+      row.action = { cmd: cmd(tool.operation === 'uninstall' ? 'uninstall' : 'update'), label: 'Retry', icon: 'refresh-cw', variant: 'warning' };
     } else if (updateAvailable) {
       row.state = 'update';
       row.status.text = meta.detail || 'Installed';
       row.action = { cmd: cmd('update'), label: 'Update' };
     } else {
-      const plain = follows ? 'follows ' + follows : held ? held.text : status.updates?.errors?.[target + ':' + t.id] ? 'couldn’t check for updates' : latest ? 'up to date' : null;
+      const plain = follows ? 'follows ' + follows : held ? held.text : status.updates?.errors?.[target + ':' + tool.id] ? 'couldn’t check for updates' : latest ? 'up to date' : null;
       row.status.text = meta.detail ? [meta.detail, plain].filter(Boolean).join(' · ')
         : plain === 'up to date' ? 'Up to date' : ['Installed', plain].filter(Boolean).join(' · ');
     }
@@ -950,13 +950,13 @@ const T3Model = (() => {
    * is installed and than what mise offers as the newest. `when` says when mise
    * will offer it ("in 21 hours"), where the backend dates its releases.
    */
-  const heldRelease = (t, version, status, now) => {
-    const newest = t && t.newestVersion;
+  const heldRelease = (tool, version, status, now) => {
+    const newest = tool && tool.newestVersion;
     // mise can name a channel ("stable" for Rust) where a release would be;
     // a word is no release to wait for.
     if (!newest || !version || !parseVersion(newest).numeric || !isNewer(newest, version)) return null;
-    if (t.latestVersion && !isNewer(newest, t.latestVersion)) return null;
-    const releasedAt = toMs(t.newestReleasedAt);
+    if (tool.latestVersion && !isNewer(newest, tool.latestVersion)) return null;
+    const releasedAt = toMs(tool.newestReleasedAt);
     const age = status && Number.isFinite(status.releaseAgeMs) ? status.releaseAgeMs : null;
     const availableAt = releasedAt !== null && age !== null ? releasedAt + age : null;
     return {
@@ -1032,10 +1032,10 @@ const T3Model = (() => {
     const details = new Map((ports.details || []).map((d) => [Number(d.port), d]));
     const numbers = [...new Set([...(ports.listening || []).map(Number), ...tunnels.keys()])].filter(Number.isFinite).sort((a, b) => a - b);
     return numbers.map((port) => {
-      const t = tunnels.get(port) || null;
+      const tool = tunnels.get(port) || null;
       const d = details.get(port) || {};
       const busy = Boolean(ui && ui.portsBusy && ui.portsBusy.has(port));
-      let state = t ? t.state : 'idle';
+      let state = tool ? tool.state : 'idle';
       if (busy && state !== 'open') state = 'starting';
       const process = d.process || null;
       const db = d.looksLikeDatabase === true || (d.looksLikeDatabase === undefined && looksLikeDatabase(port, process));
@@ -1044,10 +1044,10 @@ const T3Model = (() => {
         port,
         state,
         live: state === 'open',
-        url: t && t.url ? t.url : null,
-        error: t && t.error ? t.error : null,
-        qr: t && t.qr ? t.qr : null,
-        startedAt: t ? t.startedAt : null,
+        url: tool && tool.url ? tool.url : null,
+        error: tool && tool.error ? tool.error : null,
+        qr: tool && tool.qr ? tool.qr : null,
+        startedAt: tool ? tool.startedAt : null,
         process,
         address: d.address || null,
         db,

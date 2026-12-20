@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 import { readFileSync } from 'node:fs';
 import { publicTypes, envNames, resolveEnvName } from '../docker/setup/credentials/types.mjs';
 import { normalize } from '../docker/setup/credentials/model.mjs';
-const ctx = vm.createContext({ URL });
+const ctx = withI18n(vm.createContext({ URL }));
 for (const file of ['routes', 'model', 'mcp-command', 'credential-model']) vm.runInContext(readFileSync(new URL('../docker/setup/client/' + file + '.js', import.meta.url), 'utf8'), ctx);
 const S = vm.runInContext('T3CredentialModel', ctx), plain = value => JSON.parse(JSON.stringify(value));
 // Templates reach the page over HTTP, so they have to survive JSON.

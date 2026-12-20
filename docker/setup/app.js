@@ -1590,6 +1590,7 @@
         ${s.browser.devtoolsMcp ? html`<dt>Chrome DevTools MCP</dt><dd><span class="tc-mono tc-mono--body">${s.browser.devtoolsMcp}</span></dd>` : ''}
       </dl><div class="tc-card-foot">${icon('info', 'tc-icon--sm')}<span>Claude Code, Codex and OpenCode are set up to use these.</span></div></div>`) : ''}
       ${section('srv-console', 'This console', html`<div class="tc-group"><div class="tc-list">
+        ${languageRow()}
         ${s.setupKeySource ? keyRow(s.setupKeySource, s.setupKeyShort) : ''}
         ${viaT3(s)
           ? html`<div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('shield-check')}</span><div class="tc-row-main"><span class="tc-row-name">Signed in through T3 Code</span><span class="tc-status tc-status--prose">This browser is paired with T3 Code, which already gives it a terminal here, so the console didn’t ask for the key. Revoking it under Access ends both.</span></div></div>`
@@ -1694,6 +1695,18 @@
 
   // ----------------------------------------------------------------- more --
   const THEMES = [['light', 'Light'], ['system', 'System'], ['dark', 'Dark']];
+  // T3 Code's language list, in the same order, each named in its own language.
+  // The choice is T3's own setting, so T3 follows a change made here and Setup
+  // follows one made in T3. An unknown saved value shows as the system default, as in T3.
+  const languageSelect = (cls) => {
+    const saved = T3I18n.language();
+    const value = T3I18n.LOCALES.includes(saved) ? saved : T3I18n.SYSTEM;
+    return html`<select class="${cx('tc-select tc-select--sm', cls)}" data-console-language data-key="console-language-${cls || 'row'}" aria-label="${t('Language')}">
+      <option value="${T3I18n.SYSTEM}"${value === T3I18n.SYSTEM ? raw(' selected') : ''}>${t('System default')}</option>
+      ${T3I18n.LOCALES.map((locale) => html`<option value="${locale}" lang="${locale}"${value === locale ? raw(' selected') : ''}>${T3I18n.NAMES[locale]}</option>`)}
+    </select>`;
+  };
+  const languageRow = () => html`<div class="tc-row tc-row--compact" data-key="console-language-row"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('languages')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Language')}</span><span class="tc-status">${t('Shared with T3 Code in this browser.')}</span></div><div class="tc-row-actions">${languageSelect()}</div></div>`;
   const themeSeg = (cls) => html`<div class="${cx('tc-seg', cls)}" role="group" aria-label="Theme">${THEMES.map(([mode, label]) => html`<button type="button" aria-pressed="${String(themeMode() === mode)}" data-cmd="theme" data-mode="${mode}">${label}</button>`)}</div>`;
   /** The phone's More: every page the tab bar has no room for, in the sidebar's groups. */
   const morePage = (s, n) => {
@@ -1711,7 +1724,7 @@
       ${pageHead('more')}
       ${groups.map((group) => section('more-' + group.id, group.label || 'Pages', html`<div class="tc-group">${group.pages.map((page) => html`
         <a class="tc-linkrow" href="#${page.route}">${icon(page.icon)}<span class="tc-linkrow-label">${page.title}</span>${aside(page.route)}${icon('chevron-right')}</a>`)}</div>`))}
-      ${section('pm-app', 'Appearance', html`<div class="tc-group"><div class="tc-linkrow">Theme${EMBED ? html`<span class="tc-linkrow-aside">Follows T3 Code</span>` : themeSeg()}</div></div>`)}
+      ${section('pm-app', 'Appearance', html`<div class="tc-group"><div class="tc-linkrow">Theme${EMBED ? html`<span class="tc-linkrow-aside">Follows T3 Code</span>` : themeSeg()}</div><div class="tc-linkrow">${t('Language')}<span class="tc-spacer"></span>${languageSelect('tc-language-more')}</div></div>`)}
       ${section('pm-srv', 'This browser', html`<div class="tc-group">
         ${EMBED
           ? html`<a class="tc-linkrow" href="${BASE + '/' + location.hash}" target="_blank" rel="noopener" data-open-tab>${icon('layout-dashboard')}<span class="tc-linkrow-label">Open in a new tab</span><span class="tc-spacer"></span>${icon('external-link')}</a>`
@@ -3298,16 +3311,16 @@
   // one already added), and picking a release of an agent. `target` says which
   // ('package' or 'harness'); everything below reads it rather than guessing.
   const sheetFacts = () => {
-    const t = toolSheet.tool;
-    if (!t) return null;
-    return toolSheet.target === 'harness' ? harness(t.id) : addedTool(t.id);
+    const tool = toolSheet.tool;
+    if (!tool) return null;
+    return toolSheet.target === 'harness' ? harness(tool.id) : addedTool(tool.id);
   };
   const sheetCurrent = () => {
     const facts = sheetFacts();
     return facts ? facts.installedVersion || facts.version || null : null;
   };
 
-  const toolDetails = (t) => {
+  const toolDetails = (tool) => {
     if (toolSheet.target === 'harness') {
       // An agent needs no provenance: the catalogue pins where it comes from.
       // Say what the switch does instead.
@@ -3316,20 +3329,20 @@
       return html`<span class="tc-hint">${current
         ? html`On <span class="tc-mono">${current}</span>. T3 Code switches to the release you pick once it is installed and runs; ${current} keeps working until then.`
         : html`T3 Code is pointed at the release you pick once it is installed and runs.`}${kept.length ? html` Also on the volume: <span class="tc-mono">${kept.join(', ')}</span>.` : ''}</span>
-        ${t.id === 'opencode' ? html`<span class="tc-hint">Stable and Nightly support OpenCode 2 (T3 Code 0.1.2+). Switching from v1 migrates OpenCode’s database. Regular updates stay on the selected major version.</span>` : ''}`;
+        ${tool.id === 'opencode' ? html`<span class="tc-hint">Stable and Nightly support OpenCode 2 (T3 Code 0.1.2+). Switching from v1 migrates OpenCode’s database. Regular updates stay on the selected major version.</span>` : ''}`;
     }
     const info = toolSheet.info;
-    const bins = (info && info.bins && info.bins.length ? info.bins : t.bins) || [];
+    const bins = (info && info.bins && info.bins.length ? info.bins : tool.bins) || [];
     const rows = [
-      ['Source', info ? html`<code>${pathBreaks(info.backend || t.id)}</code>` : toolSheet.infoError ? html`<span class="tc-muted">${toolSheet.infoError}</span>` : html`<span class="tc-muted"><span class="tc-spinner tc-info" aria-hidden="true"></span> Asking mise…</span>`],
+      ['Source', info ? html`<code>${pathBreaks(info.backend || tool.id)}</code>` : toolSheet.infoError ? html`<span class="tc-muted">${toolSheet.infoError}</span>` : html`<span class="tc-muted"><span class="tc-spinner tc-info" aria-hidden="true"></span> Asking mise…</span>`],
     ];
     if (info) rows.push(['Downloads', describeSecurity(info.security)]);
     if (bins.length) rows.push(['Provides', html`${bins.slice(0, 6).map((b, i) => html`${i ? ' ' : ''}<code>${b}</code>`)}${bins.length > 6 ? ' and ' + (bins.length - 6) + ' more' : ''}`]);
-    const installed = addedTool(t.id);
+    const installed = addedTool(tool.id);
     const shadows = (info && info.shadows) || [];
     return html`
       <dl class="tc-kv tc-kv--sheet">${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>
-      ${installed && installed.version && toolSheet.mode !== 'version' ? html`<span class="tc-hint">${t.name} ${installed.version} is already added. Installing switches it to the release below.</span>` : ''}
+      ${installed && installed.version && toolSheet.mode !== 'version' ? html`<span class="tc-hint">${tool.name} ${installed.version} is already added. Installing switches it to the release below.</span>` : ''}
       ${shadows.length ? html`<span class="tc-hint">The image already has ${M.listOf(shadows.map((b) => b))}. Once added, this one comes first in terminals and for agents.</span>` : ''}`;
   };
 
@@ -3405,7 +3418,7 @@
   };
 
   const toolSheetBody = () => {
-    const t = toolSheet.tool;
+    const tool = toolSheet.tool;
     const agent = toolSheet.target === 'harness';
     const editing = toolSheet.mode === 'version';
     const mode = toolSheet.versionMode;
@@ -3413,31 +3426,31 @@
     const version = chosenVersion();
     const exact = exactChoice();
     const unsupported = mode === 'pick' && releaseOf(exact) && releaseOf(exact).supported === false;
-    const canInstall = Boolean(t) && !toolSheet.saving && !unsupported
+    const canInstall = Boolean(tool) && !toolSheet.saving && !unsupported
       && (mode === 'latest' || (M.isVersionSpec(version) && !noSuchRelease(version)));
     // The button names the exact release: a typed prefix shows what it resolves to.
-    const label = !t ? 'Install' : 'Install ' + t.name + (exact ? ' ' + exact : '');
-    const headTile = agent && t ? tile(Object.assign({ mono: t.id.slice(0, 2).toUpperCase(), hue: '--id-toolchain' }, M.AGENTS[t.id]), 'lg')
-      : t ? html`<span class="tc-tile tc-tile--lg" style="--_tile: var(--id-toolchain)" aria-hidden="true">${M.monogram(t.name)}</span>`
+    const label = !tool ? 'Install' : 'Install ' + tool.name + (exact ? ' ' + exact : '');
+    const headTile = agent && tool ? tile(Object.assign({ mono: tool.id.slice(0, 2).toUpperCase(), hue: '--id-toolchain' }, M.AGENTS[tool.id]), 'lg')
+      : tool ? html`<span class="tc-tile tc-tile--lg" style="--_tile: var(--id-toolchain)" aria-hidden="true">${M.monogram(tool.name)}</span>`
         : html`<span class="tc-tile tc-tile--lg tc-tile--icon" aria-hidden="true">${icon('plus')}</span>`;
     return html`
       <div class="tc-sheet-head">
         ${headTile}
-        <div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="tool-title">${editing && t ? 'Install a specific version of ' + t.name : 'Add a tool'}</h2>
+        <div class="tc-sheet-head-text"><h2 class="tc-sheet-title" id="tool-title">${editing && tool ? 'Install a specific version of ' + tool.name : 'Add a tool'}</h2>
           <span class="tc-small tc-muted">${agent ? 'Pinned to the exact release you pick, from mise' : editing ? 'Pinned to the exact release you pick' : 'From mise’s registry, pinned to an exact release'}</span></div>
         <span class="tc-spacer"></span>
         <button class="tc-btn tc-btn--ghost tc-btn--icon tc-btn--sm" type="button" data-sheet="close" aria-label="Close">${icon('x')}</button>
       </div>
       <div class="tc-sheet-body">
-        ${editing ? '' : html`<div class="tc-sheet-step" data-state="${t ? 'done' : 'active'}"><span class="tc-step-mark">${t ? icon('check') : '1'}</span><div class="tc-sheet-step-body">
-          ${t ? html`<span class="tc-sheet-step-title">Tool</span>
-            <div class="tc-tool-picked"><div class="tc-tool-picked-text"><span class="tc-row-name">${t.name}</span>${t.description ? html`<span class="tc-small tc-muted">${t.description}</span>` : ''}</div>
+        ${editing ? '' : html`<div class="tc-sheet-step" data-state="${tool ? 'done' : 'active'}"><span class="tc-step-mark">${tool ? icon('check') : '1'}</span><div class="tc-sheet-step-body">
+          ${tool ? html`<span class="tc-sheet-step-title">Tool</span>
+            <div class="tc-tool-picked"><div class="tc-tool-picked-text"><span class="tc-row-name">${tool.name}</span>${tool.description ? html`<span class="tc-small tc-muted">${tool.description}</span>` : ''}</div>
               <button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-sheet="change">Change</button></div>
-            ${toolDetails(t)}`
+            ${toolDetails(tool)}`
           : html`<label class="tc-sheet-step-title" for="tool-q">Tool</label>${toolPicker()}`}
         </div></div>`}
-        ${editing && t ? toolDetails(t) : ''}
-        ${t ? html`<div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">${editing ? '1' : '2'}</span><div class="tc-sheet-step-body">
+        ${editing && tool ? toolDetails(tool) : ''}
+        ${tool ? html`<div class="tc-sheet-step" data-state="active"><span class="tc-step-mark">${editing ? '1' : '2'}</span><div class="tc-sheet-step-body">
           <span class="tc-sheet-step-title" id="ver-label">Version</span>
           ${editing ? '' : html`<div class="tc-seg tc-seg--fill" role="group" aria-labelledby="ver-label">
             <button type="button" aria-pressed="${String(mode === 'latest')}" data-sheet="ver-latest">Newest${newest ? html` <span class="tc-mono">${newest}</span>` : ''}</button>
@@ -3507,8 +3520,8 @@
   };
 
   const submitTool = async () => {
-    const t = toolSheet.tool;
-    if (!t || toolSheet.saving) return;
+    const tool = toolSheet.tool;
+    if (!tool || toolSheet.saving) return;
     const agent = toolSheet.target === 'harness';
     const version = chosenVersion();
     if (toolSheet.versionMode === 'pick' && (!M.isVersionSpec(version) || noSuchRelease(version))) {
@@ -3517,7 +3530,7 @@
       focusIn('#ver-q');
       return;
     }
-    if (agent && t.id === 'opencode') {
+    if (agent && tool.id === 'opencode') {
       const current = sheetCurrent() || '';
       const target = exactChoice();
       const toV2 = /^2\./.test(target) && !/^2\./.test(current);
@@ -3544,8 +3557,8 @@
     // the release it resolves to; an added tool's resolves on the server.
     const facts = sheetFacts();
     const res = agent
-      ? await callLifecycle('harness', facts && facts.installed ? 'update' : 'install', t.id, exactChoice() || undefined)
-      : await callLifecycle('package', 'install', t.id, version || undefined);
+      ? await callLifecycle('harness', facts && facts.installed ? 'update' : 'install', tool.id, exactChoice() || undefined)
+      : await callLifecycle('package', 'install', tool.id, version || undefined);
     toolSheet.saving = false;
     if (res.ok || res.status === 202) {
       if (toolSheet.layer) toolSheet.layer.close('saved');
@@ -3554,8 +3567,8 @@
     }
     // Refused before it started (a name managed elsewhere, a version mise
     // does not have): say so here, where it can be fixed.
-    notices.delete((agent ? 'harness:' : 'package:') + t.id);
-    toolSheet.error = res.error || 'Could not install ' + t.name;
+    notices.delete((agent ? 'harness:' : 'package:') + tool.id);
+    toolSheet.error = res.error || 'Could not install ' + tool.name;
     renderToolSheet();
   };
 
@@ -4261,6 +4274,11 @@
     render();
   });
   document.addEventListener('change', (e) => {
+    if (e.target.hasAttribute('data-console-language')) {
+      // Saved in T3's settings; T3 switches live and this page reloads in the new language.
+      try { T3I18n.setLanguage(e.target.value); } catch { Kit.toast(t('This browser blocks saved settings, so the language can’t change here.'), { tone: 'warn' }); }
+      return;
+    }
     if (e.target.id === 'mcp-provider') mcpUI.select(e.target.value);
     if (e.target.hasAttribute('data-skill-policy')) skillsUI.setState(e.target.getAttribute('data-skill-policy'), e.target.getAttribute('data-skill-provider'), e.target.value);
   });

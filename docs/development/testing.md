@@ -18,6 +18,10 @@ docker compose config >/dev/null
 docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
 ```
 
+Node 24 sorts test paths before scheduling them. The `00-` prefix on
+`00-t3-runtime.test.mjs` lets its 31-second database preparation wait overlap
+with other files.
+
 You can also run the source suite with `bun test tests/*.test.mjs`. Keep Node 24
 installed: the SQLite WAL fixtures and browser audit loader use real Node child
 processes. CI continues to run the suite with Node.

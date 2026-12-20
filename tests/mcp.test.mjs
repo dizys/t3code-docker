@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { withI18n } from "./lib/i18n.mjs";
 import { validateMcpServer, readMcpStore, createMcpServer, saveMcpServer, removeMcpServer, redactMcpServer, mcpRevision } from "../docker/setup/mcp/store.mjs";
 import { parseMcpToml, applyMcpToml } from "../docker/setup/mcp/toml.mjs";
 import { toClaudeEntry, fromClaudeEntry, toCodexEntry, fromCodexEntry, toOpenCodeEntry, fromOpenCodeEntry, toCursorEntry, fromCursorEntry, readProviderMcp, writeProviderMcpEntry } from "../docker/setup/mcp/adapters.mjs";
@@ -166,7 +167,7 @@ test("provider files preserve unrelated keys and survive JSONC", async (t) => {
   assert.equal(read.servers.find((row) => row.name === "playwright").canonical.command[0], "playwright-mcp");
 });
 
-const ctx = vm.createContext({ URL });
+const ctx = withI18n(vm.createContext({ URL }));
 vm.runInContext(`${readFileSync(new URL("../docker/setup/client/model.js", import.meta.url), "utf8")}\nthis.M = T3Model;`, ctx);
 const M = ctx.M;
 

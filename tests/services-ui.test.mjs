@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 
 const source = await readFile(new URL('../docker/setup/client/services.js', import.meta.url), 'utf8');
 const model = await readFile(new URL('../docker/setup/client/service-model.js', import.meta.url), 'utf8');
@@ -9,13 +10,13 @@ const fixture = (hash = '#services/new', ready = true, services = [], domains = 
   let status = ready ? {} : null, opened = 0, reads = 0, unavailable = false;
   const listeners = {}, menus = [];
   const location = { origin: 'https://fixture.test', hash };
-  const context = vm.createContext({
+  const context = withI18n(vm.createContext({
     Kit: { html: (parts, ...values) => parts.reduce((text, part, i) => text + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), ''), raw: value => value, icon: () => '', menu: (_button, options) => menus.push(options.items) }, BASE: '/__setup', location,
     T3ServiceEditor: { create: () => ({ open: () => { opened++; }, hasDraft: () => false }) },
     document: { addEventListener: (name, listener) => { listeners[name] = listener; } },
     sessionStorage: { getItem: () => null },
     setTimeout: () => 1, clearTimeout() {},
-  });
+  }));
   vm.runInContext(model, context);
   const create = vm.runInContext(source + '\nT3ServicesUI.create;', context);
   const ui = create({

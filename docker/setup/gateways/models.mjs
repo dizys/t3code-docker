@@ -5,7 +5,8 @@ const MAX_MODELS = 2000;
 // read that file and send it back as the model's name. No real id has braces.
 const MODEL_ID = /^[\x21-\x7a|~]{1,200}$/;
 
-const compare = (a, b) => a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' });
+let collator;
+const compare = (a, b) => (collator ??= new Intl.Collator('en', { numeric: true, sensitivity: 'base' })).compare(a, b);
 
 /** Valid ids once each, in a stable order: a reordered list must never look like a change. */
 export const cleanModelIds = values => [...new Set((Array.isArray(values) ? values : []).filter(value => typeof value === 'string' && MODEL_ID.test(value)))].sort(compare).slice(0, MAX_MODELS);

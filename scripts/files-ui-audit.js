@@ -24,6 +24,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
   await runCases(cases,async([theme,variant,width,height,frameWidth,frameHeight],scope)=>{
    const phone=(frameWidth||width)<640,small=(frameWidth||width)<(TAB?640:1024),embedded=TAB||variant.startsWith('embedded');
    const context=await scope.context(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'}),page=await context.newPage(),api=createFilesFixtures();
+   await page.clock.install();
    const errors=[],requests=[];let gate=null,readError=false;
    page.on('pageerror',error=>{errors.push(error.message);console.error(variant,theme,'PAGE ERROR',error.stack);});
    await routeConsole(page,{status:()=>statusFor('skills'),ports:()=>portsFor('ready')});
@@ -52,6 +53,21 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
     Object.assign(frame.style,{width:width+'px',height:height+'px',maxWidth:'calc(100vw - 40px)',maxHeight:'calc(100vh - 40px)',borderRadius:'16px',boxShadow:'0 16px 64px #0004'});
    },{width:frameWidth,height:frameHeight,theme});
    if(!embedded)await page.goto(base,{waitUntil:'domcontentloaded'});await unlock(target,key);
+   const rendered=()=>target.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const listingFor=folder=>message=>{
+    const url=new URL(message.url());
+    return url.pathname.endsWith('/files/list')&&url.searchParams.get('path')===folder;
+   };
+   const webFolder='/workspace/acme-web/apps/web';
+   const poll=async folder=>{
+    const [response]=await Promise.all([
+     page.waitForResponse(listingFor(folder),{timeout:3000}),
+     page.clock.fastForward(5200),
+    ]);
+    assert.equal(response.status(),304,'Unchanged folder returns Not Modified');
+    assert.equal(response.request().headers()['if-none-match'],response.headers().etag);
+    await rendered();
+   };
    const visit=async hash=>{await target.evaluate(value=>{location.hash=value;},hash);await target.locator('#files-search').waitFor();try{await target.locator('#files-browser .tc-skel-row').first().waitFor({state:'detached',timeout:12000});}catch(error){console.error(hash,await target.locator('#files-browser').innerText(),requests.slice(-8));await page.screenshot({path:path.join(out,variant+'-'+theme+'-failure.png')});throw error;}};
    const shot=async name=>{await scope.screenshot(page,{path:path.join(out,`${variant}-${theme}-${name}.png`),fullPage:!embedded&&await target.locator('.tc-layer').count()===0});};
    const fits=async()=>{
@@ -102,17 +118,21 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    if(!phone){
     await visit('files/home/'+deepPath.slice('/home/t3/'.length));await target.locator('[data-files-row][data-path$="runtime-metadata.json"]').waitFor();
     await target.evaluate(()=>document.fonts.ready);await fits();
-    const currentCrumb=target.locator('.tc-files-crumbs [aria-current="location"]');
-    await currentCrumb.waitFor();
-    assert.equal(await currentCrumb.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;}),true,'The current folder is visible after a deep navigation and managed-path read');
+    const waitForCurrentFolder=()=>target.waitForFunction(folder=>{
+     const crumb=document.querySelector('.tc-files-crumbs [aria-current="location"]');
+     if(crumb?.dataset.path!==folder||getComputedStyle(crumb).visibility!=='visible')return false;
+     const r=crumb.getBoundingClientRect(),p=crumb.parentElement.getBoundingClientRect();
+     return r.width>0&&r.height>0&&r.left>=p.left-1&&r.right<=p.right+1;
+    },deepPath);
+    await waitForCurrentFolder();
     await shot('deep-path');
     if(variant==='embedded-modal'&&theme==='dark'){
      const lane=target.locator('.tc-files-crumbs');
      assert.ok(await lane.evaluate(el=>el.scrollWidth>el.clientWidth),'The fixture has overflowing ancestors');
-     await lane.evaluate(el=>{el.scrollLeft=0;});await page.waitForTimeout(5200);
+     await lane.evaluate(el=>{el.scrollLeft=0;});await poll(deepPath);
      assert.equal(await lane.evaluate(el=>el.scrollLeft),0,'A background poll does not reset horizontal exploration');
      await page.locator('iframe').evaluate(frame=>{frame.style.width='1050px';});
-     await target.waitForFunction(()=>{const el=document.querySelector('.tc-files-crumbs [aria-current="location"]');if(!el)return false;const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;});
+     await waitForCurrentFolder();
      await page.locator('iframe').evaluate(frame=>{frame.style.width='1100px';});
     }
     await target.getByRole('button',{name:'Go to folder',exact:true}).click();await target.locator('#files-goto-input').waitFor();assert.equal(await target.locator('#files-goto-input').inputValue(),deepPath,'The complete path remains available for editing');await page.keyboard.press('Escape');
@@ -137,7 +157,7 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await file.click();await target.locator('.tc-fprev').waitFor();assert.match(await target.locator('.tc-fprev').innerText(),/reactStrictMode/);await fits();await shot('preview');
    // Polling keeps the same row and field objects. A preview has an explicit close.
    await target.evaluate(()=>{window.__filesRow=document.querySelector('[data-files-row][data-path$="next.config.mjs"]');});
-   await page.waitForTimeout(5200);
+   await poll(webFolder);
    assert.equal(await target.evaluate(()=>window.__filesRow===document.querySelector('[data-files-row][data-path$="next.config.mjs"]')),true);
    if(!await target.getByRole('button',{name:'Close details',exact:true}).count()){await page.screenshot({path:path.join(out,variant+'-'+theme+'-lost-details.png')});console.error('Lost details',await target.evaluate(()=>({top:Kit.top()?.kind,layers:document.querySelectorAll('.tc-layer').length,close:[...document.querySelectorAll('[aria-label="Close details"]')].map(x=>({html:x.outerHTML,inert:!!x.closest('[inert]')})),text:document.body.innerText.slice(-3000)})),errors,requests.slice(-8));}
    await target.getByRole('button',{name:'Close details',exact:true}).click();
@@ -177,11 +197,21 @@ const delayGate=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});retu
    await visit('files/path//missing-folder');await target.getByRole('heading',{name:'This folder is no longer here',exact:true}).waitFor();await shot('missing');
    await visit('files/home/notes');await target.getByRole('heading',{name:'This folder is empty',exact:true}).waitFor();await shot('empty');
    // Late listings must not bring the previous folder back after navigation.
+   const listing=page.waitForRequest(listingFor(webFolder));
    gate=delayGate();await target.evaluate(()=>{location.hash='files/projects/acme-web/apps/web';});await target.locator('[aria-label="Loading files"]').waitFor();
-   await target.evaluate(()=>{location.hash='files';});await target.locator('[data-files-row]').first().waitFor();gate.resolve();gate=null;await page.waitForTimeout(100);
+   const pending=await listing;
+   await target.evaluate(()=>{location.hash='files';});await target.locator('[data-files-row]').first().waitFor();
+   gate.resolve();gate=null;
+   // Navigation can abort the in-flight fetch before the fixture replies.
+   const late=await pending.response();
+   if(late)await late.finished();
+   else assert.ok(pending.failure());
+   await rendered();
    assert.equal(await target.evaluate(()=>location.hash),'#files');assert.match(await target.locator('#files-browser').innerText(),/ml-experiments/);
    // Leaving the page stops the Files poller.
-   await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;await page.waitForTimeout(5200);assert.equal(requests.length,before);
+   await target.evaluate(()=>{location.hash='overview';});await target.locator('#page-overview:not([hidden])').waitFor();const before=requests.length;
+   await page.clock.runFor(5200);await rendered();
+   assert.equal(requests.length,before,'No Files requests after leaving the page');
    assert.deepEqual(errors,[],'No page exceptions');console.log(`${variant} ${theme}: passed`);
   },{name:'Files',output:out});
  }finally{await browser.close();}

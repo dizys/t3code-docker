@@ -634,7 +634,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
   };
   const rowTemplates = new WeakMap();
   const settingsHost = () => {
-    const nav = document.querySelector('nav[data-workspace-area="settings-nav"]') || document.querySelector('nav[aria-label="Settings sections"]');
+    const nav = document.querySelector('nav[data-workspace-area="settings-nav"]') || document.querySelector('nav:has([data-settings-section])');
     if(!nav) return null;
     const content = nav.parentElement?.querySelector('[data-workspace-area="settings"]');
     const found = nav.querySelector('[data-sidebar="content"] [data-settings-section]')
@@ -642,8 +642,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     if(found)rowTemplates.set(nav,found);
     const source = found || rowTemplates.get(nav);
     const scroll = [...nav.children].find(child=>child.querySelector('[data-sidebar="content"]') || child.matches('[data-sidebar="content"]'));
-    if(!content || !source || !scroll || !nav.parentElement.contains(content)
-      || !content.querySelector('header button[aria-label="Close"]')) return null;
+    if(!content || !source || !scroll) return null;
     return {nav,content,source,scroll,body:nav.parentElement};
   };
   const sourceAttrs = source => Object.fromEntries([...source.attributes].filter(a=>/^(class|data-sidebar|data-slot|data-size)$/.test(a.name)).map(a=>[a.name,a.value]));
@@ -862,7 +861,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     if(focus){const button=document.querySelector('['+ENTRY+'] button');button?.focus({preventScroll:true});}
   };
   const nativeClose = () => {
-    const button=state.tab?.host.content.querySelector('header button[aria-label="Close"]');
+    const button=state.tab?.host.content.querySelector('header button:has(> svg.lucide-x)');
     if(button)button.click();else closeTab(true);
   };
   const navigateNative = (path,route) => {
@@ -873,7 +872,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     // native client that ignores popstate still has a usable, reload-safe path.
     setTimeout(()=>{
       if(!route || state.tab || settingsHost() || location.pathname!==path)return;
-      if(document.querySelector('[data-app-modal][aria-label="Settings"]')) {
+      if(document.querySelector('[data-app-modal] [data-workspace-area="settings"]')) {
         state.pendingRoute=null;forget();location.assign(state.base+'#'+route);
       }else location.assign(path);
     },1500);

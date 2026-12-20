@@ -708,7 +708,7 @@
         ${noticeError ? html`<span class="tc-status" role="alert">${dot('danger')}<span class="tc-status-text">${noticeError.text}${detail('notice')}</span></span>` : noticeLine(row.notice)}
         ${row.state === 'running' ? opLine(row) : ''}
       </div>
-      <div class="${cx('tc-row-actions', (opts.wrap || row.action?.cmd === 'harness.upgrade') && 'tc-row-actions--wrap')}">${actionButton(row, opts)}${opts.menu === false ? '' : menuButton(row)}</div>
+      <div class="${cx('tc-row-actions', (opts.wrap || ['harness.upgrade', 'harness.apikey'].includes(row.action?.cmd)) && 'tc-row-actions--wrap')}">${actionButton(row, opts)}${opts.menu === false ? '' : menuButton(row)}</div>
     </div>`;
   };
 
@@ -1740,7 +1740,7 @@
       ${T3I18n.LOCALES.map((locale) => html`<option value="${locale}" lang="${locale}"${value === locale ? raw(' selected') : ''}>${T3I18n.NAMES[locale]}</option>`)}
     </select>`;
   };
-  const languageRow = () => html`<div class="tc-row tc-row--compact" data-key="console-language-row"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('languages')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Language')}</span><span class="tc-status">${t('Shared with T3 Code in this browser.')}</span></div><div class="tc-row-actions">${languageSelect()}</div></div>`;
+  const languageRow = () => html`<div class="tc-row tc-row--compact" data-key="console-language-row"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('languages')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Language')}</span><span class="tc-status">${t('Shared with T3 Code in this browser.')}</span></div><div class="tc-row-actions tc-row-actions--wrap">${languageSelect()}</div></div>`;
   const themeSeg = (cls) => html`<div class="${cx('tc-seg', cls)}" role="group" aria-label="${t('Theme')}">${THEMES.map(([mode, label]) => html`<button type="button" aria-pressed="${String(themeMode() === mode)}" data-cmd="theme" data-mode="${mode}">${label}</button>`)}</div>`;
   /** The phone's More: every page the tab bar has no room for, in the sidebar's groups. */
   const morePage = (s, n) => {

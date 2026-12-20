@@ -1052,7 +1052,9 @@ html.tc-locked { overflow: hidden; }
 /* ------------------------------------------------------- instructions -- */
 .tc-ins-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .tc-doc-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.875rem 0.875rem 0.875rem 1rem; border-bottom: 1px solid var(--hairline); }
-.tc-doc-head > .tc-row-main { flex: 1; }
+/* Longer languages push the buttons to the next line rather than squeezing the name. */
+.tc-doc-head { flex-wrap: wrap; justify-content: flex-end; }
+.tc-doc-head > .tc-row-main { flex: 1 1 7rem; min-width: 7rem; }
 .tc-doc-head .tc-tile--icon { width: 2rem; height: 2rem; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); color: var(--fg); }
 .tc-doc-preview { padding: 1rem 1.25rem 0.5rem; font-size: 0.875rem; line-height: 1.3125rem; color: var(--fg); }
 .tc-doc-preview .tc-notice { display: grid; grid-template-columns: auto minmax(0, 1fr); }

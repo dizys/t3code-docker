@@ -33,7 +33,7 @@ const T3FilesTransfers=(()=>{
     const wait=(ms,signal)=>new Promise(resolve=>{if(signal.aborted){resolve();return;}const timer=setTimeout(done,ms);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});
     const retry=async(row,response)=>{
       if(row.controller.signal.aborted)return false;
-      if(response.data?.code==='no-space'){row.phase='failed';row.space=response.data;row.error=row.received?t('Stopped at {current} of {total}',{current:M.formatBytes(row.received),total:M.formatBytes(row.total)})+'. The disk is full.':t('Not enough space for these files');return false;}
+      if(response.data?.code==='no-space'){row.phase='failed';row.space=response.data;row.error=row.received?t('{status}. The disk is full.',{status:t('Stopped at {current} of {total}',{current:M.formatBytes(row.received),total:M.formatBytes(row.total)})}):t('Not enough space for these files');return false;}
       if(response.status!==0&&response.status<500&&response.data?.code!=='busy'){row.phase='failed';row.error=response.error||t('This upload could not continue.');return false;}
       row.failedAt??=Date.now();if(Date.now()-row.failedAt>=120_000){pause(row);return false;}
       const delay=response.data?.code==='busy'?5000:[1000,2000,4000,8000,15000][Math.min(4,row.retries||0)];row.retries=(row.retries||0)+1;row.phase='retrying';row.code=response.data?.code;row.error=response.error||t('Connection lost. Received bytes are kept.');row.retryAt=Date.now()+delay;changed();await wait(delay,row.controller.signal);return !row.controller.signal.aborted;

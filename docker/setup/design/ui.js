@@ -165,8 +165,8 @@
 
   function on(root, sel, type, fn) {
     root.addEventListener(type, function (e) {
-      var t = e.target.closest ? e.target.closest(sel) : null;
-      if (t && root.contains(t)) fn(e, t);
+      var hit = e.target.closest ? e.target.closest(sel) : null;
+      if (hit && root.contains(hit)) fn(e, hit);
     });
   }
 
@@ -188,7 +188,7 @@
       var was = label.textContent;
       var done = function (ok) {
         if (label === b && b.querySelector('svg')) { b.setAttribute('data-done', ''); setTimeout(function () { b.removeAttribute('data-done'); }, 1600); return; }
-        label.textContent = ok ? 'Copied' : 'Press ' + COPY_KEYS;
+        label.textContent = ok ? t('Copied') : t('Press {keys}', { keys: COPY_KEYS });
         setTimeout(function () { label.textContent = was; }, 1600);
       };
       copyText(text).then(done);

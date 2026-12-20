@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
+import { withI18n } from "./lib/i18n.mjs";
 import { agentsMdTargets, agentsMdPathFor, validateAgentsMd, readAgentsMd, writeAgentsMd, reconcileAgentsMd, contextStatus, readProviderAgentsMd, writeProviderAgentsMd, providerInstructionState, setProviderInstructionMode, deleteAgentsMd } from "../docker/setup/context.mjs";
 
 async function fixture(t) {
@@ -242,7 +243,7 @@ test("read errors remain visible in instruction status", async (t) => {
   assert.match((await contextStatus(broken, f)).agentsMd.error, /permission denied/);
 });
 
-const ctx = vm.createContext({ URL });
+const ctx = withI18n(vm.createContext({ URL }));
 vm.runInContext(`${readFileSync(new URL("../docker/setup/client/model.js", import.meta.url), "utf8")}\nthis.M = T3Model;`, ctx);
 const M = ctx.M;
 const ui = { busy: new Map(), pending: new Map(), notices: new Map() };

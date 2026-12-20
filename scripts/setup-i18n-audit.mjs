@@ -44,13 +44,13 @@ await new Promise((resolve, reject) => {
 const BASE = `http://127.0.0.1:${port}`;
 
 // Names that are the same in every language.
-const PROPER = new Set(['T3 Code', 'T3', 'Claude', 'Claude Code', 'Codex', 'OpenCode', 'Gemini', 'Antigravity', 'Pi', 'Grok', 'Grok Build', 'Muse', 'Kiro', 'Cursor',
+const PROPER = new Set(['T3 Code', 'T3', 'T3 Connect', 'Claude', 'Claude Code', 'Codex', 'OpenCode', 'Gemini', 'Antigravity', 'Pi', 'Grok', 'Grok Build', 'Muse', 'Kiro', 'Cursor',
   'GitHub', 'GitLab', 'Forgejo', 'Gitea', 'Azure DevOps', 'Codeberg', 'Tailscale', 'Cloudflare', 'Cloudflare Tunnel', 'SSH', 'MCP', 'Docker', 'mise', 'Mise',
   'Go', 'Rust', 'Bun', 'Deno', 'uv', 'Node.js', 'Python', 'Chromium', 'Playwright MCP', 'Chrome DevTools MCP', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
   'English', 'Deutsch', 'Español', 'Français', '日本語', '한국어', 'Polski', 'Português (Brasil)', 'Русский', 'Svenska', '中文（简体）', 'Stable', 'Nightly',
   'Code', '⌘K', 'Ctrl K', 'OK', 'URL', 'API', 'HTTPS', 'JSON', 'TOML', 'YAML', 'CLI', 'CLIProxyAPI', 'LiteLLM', 'OpenRouter', 'OpenAI', 'Anthropic', 'Google']);
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
 const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 }, isMobile: phone, hasTouch: phone });
 await context.addCookies([{ name: 'generaltranslation.locale', value: 'qps', url: BASE }]);
 const page = await context.newPage();
@@ -107,7 +107,16 @@ for (const hash of routes) {
   await page.evaluate((h) => { location.hash = '#' + h; }, hash);
   await page.waitForTimeout(700);
   for (const item of await collect()) {
-    const data = apiText.has(item.text) || [...PROPER].some((name) => item.text === name);
+    const known = (text) => apiText.has(text) || PROPER.has(text);
+    // Lists the page joins with Intl.ListFormat or " · ", and timestamps from
+    // Intl.DateTimeFormat: the pseudo-language formats both as English, and a
+    // real language gets its own separators and month names from Intl.
+    const parts = item.text.split(/, and |, | and | · /).map((part) => part.trim()).filter(Boolean);
+    const timestamp = /^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} [AP]M$/.test(item.text);
+    // A command line: only command-like words, with a flag or a path among them.
+    const words = item.text.split(/\s+/);
+    const command = words.length > 1 && words.every((word) => /^[\w@./:+=-]+$/.test(word)) && words.some((word) => /^-|\//.test(word));
+    const data = known(item.text) || timestamp || command || (parts.length > 1 && parts.every((part) => known(part) || /^[\w@./:+-]+$/.test(part)));
     // Mixed text: a marked message with data inserted reads ⟦…⟧ around it, so
     // unmarked text here is either data, a proper name, or a missed message.
     const identifier = /^[\w@./:+-]+$/.test(item.text) && /[\d./@:_-]/.test(item.text);

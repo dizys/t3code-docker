@@ -67,6 +67,8 @@ check() {
 retry() { local n=$1; shift; local i; for i in $(seq 1 "$n"); do
   if eval "$*" >/dev/null 2>&1; then return 0; fi; sleep 2; done; return 1; }
 
+skills_pid=""
+skills_log=""
 STATE_MOUNT=""
 PAGE_HTML=""
 SETUP_COPY=""
@@ -80,6 +82,8 @@ fi
 cleanup() {
   docker rm -f "$NAME" "${NAME}-mount" "${NAME}-boot" "${NAME}-anon" "${NAME}-env" \
     "${NAME}-one" "${NAME}-badport" >/dev/null 2>&1 || true
+  if [ -n "$skills_pid" ]; then wait "$skills_pid" || true; fi
+  rm -f "$skills_log"
   rm -f "${ONE_JAR:-}" 2>/dev/null || true
   rm -f "$PAGE_HTML" 2>/dev/null || true
   [ -n "$SETUP_COPY" ] && rm -rf "$SETUP_COPY" 2>/dev/null || true
@@ -1062,7 +1066,6 @@ native_skill_controls_work() {
     fi
   done
 }
-check "native skill controls work with the installed Claude, Codex and OpenCode" "native_skill_controls_work >>\"$UI_AUDIT_LOG\" 2>&1"
 
 native_agent_resources_work() {
   local id executable
@@ -1099,6 +1102,12 @@ native_gateways_work() {
   done
 }
 check "gateway settings work through the real Claude, Codex, OpenCode, Pi and Grok" "native_gateways_work >>\"$UI_AUDIT_LOG\" 2>&1"
+
+# These probes use scratch homes. Keep them serial with MCP and gateways,
+# then overlap them with sign-in waits before lifecycle changes the installs.
+skills_log="$(mktemp)"
+native_skill_controls_work >"$skills_log" 2>&1 &
+skills_pid=$!
 
 # T3 learns about each agent through its settings file, as soon as the agent
 # lands. Read it the way T3 does: each points at the agent's launcher, which
@@ -1529,6 +1538,10 @@ rx = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 sys.exit(0 if ok and all(rx.match(i) for i in ids) else 1)'
 }
 check "the provider picker offers a catalog the server accepts" provider_catalog
+
+check "native skill controls work with the installed Claude, Codex and OpenCode (remaining wait)" 'wait "$skills_pid"'
+skills_pid=""
+cat "$skills_log" >>"$UI_AUDIT_LOG"
 
 printf '\nAgent lifecycle from the page\n'
 grok_binary_path() {

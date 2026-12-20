@@ -10,6 +10,8 @@ on:
         type: boolean
         default: false
     outputs:
+      matrix:
+        value: ${{ jobs.plan.outputs.matrix }}
       bundled:
         value: ${{ jobs.plan.outputs.bundled }}
       nightly:
@@ -92,23 +94,11 @@ jobs:
             T3_BUILD_NODE_IMAGE=${{ matrix.buildNodeImage }}
           cache-from: type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=native-{0}-{1}', matrix.version, matrix.arch) || '' }}
-      - name: Verify the native project API
+      - name: Verify the archive and run native checks inline outside PRs
         env:
           NATIVE_VERSION: ${{ matrix.version }}
           NATIVE_ARCH: ${{ matrix.nodeArch }}
-        run: |
-          set -euo pipefail
-          cd native-output
-          sha256sum -c SHA256SUMS
-          mkdir runtime
-          tar -xzf "t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" --strip-components=1 -C runtime
-          cd ..
-          node scripts/t3-projects-smoke.mjs native-output/runtime/t3 &
-          projects=$!
-          status=0
-          node scripts/t3-integration-smoke.mjs native-output/runtime/t3 "native-output/t3-${NATIVE_VERSION}-linux-${NATIVE_ARCH}.tar.gz" || status=1
-          wait "$projects" || status=1
-          exit "$status"
+        run: bash scripts/verify-native-runtime.sh ${{ github.event_name == 'pull_request' && '--archive-only' || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.version }}-${{ matrix.arch }}

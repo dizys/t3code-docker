@@ -127,6 +127,32 @@ jobs:
     with:
       bundled: true
 
+  pr-native-checks:
+    name: Verify native ${{ matrix.version }} (${{ matrix.arch }})
+    needs: pr-native
+    # Still verify the other archives if one platform fails to build.
+    if: >-
+      !cancelled() && (needs.pr-native.result == 'success' || needs.pr-native.outputs.matrix != '')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pr-native.outputs.matrix) }}
+    steps:
+      - *checkout
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-${{ matrix.version }}-${{ matrix.arch }}
+          path: native-output
+      - name: Verify the native project API and migrations
+        env:
+          NATIVE_VERSION: ${{ matrix.version }}
+          NATIVE_ARCH: ${{ matrix.nodeArch }}
+        run: bash scripts/verify-native-runtime.sh
+
   native-runtime:
     needs: [scope, lint, console]
     # Keep the workflow and lint check present on every PR. A skipped whole

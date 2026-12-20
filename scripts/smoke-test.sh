@@ -905,7 +905,11 @@ hello_says_only_what_it_may() {
   python3 - "$stranger" "$member" <<'PY'
 import json, sys
 stranger, member = (json.loads(a) for a in sys.argv[1:3])
-assert stranger == {"service": "t3-setup", "signedIn": False}, stranger
+# A stranger learns only that the console exists, plus the static words the
+# bridge draws inside T3 in the asking page's language: no status, no pages.
+assert set(stranger) == {"service", "signedIn", "locale", "labels"}, stranger
+assert stranger["service"] == "t3-setup" and stranger["signedIn"] is False and stranger["locale"] == "en", stranger
+assert all(isinstance(v, str) for v in stranger["labels"].values()) and stranger["labels"]["setup"] == "Setup", stranger
 assert member["signedIn"] is True and isinstance(member["attention"], int), member
 PY
 }

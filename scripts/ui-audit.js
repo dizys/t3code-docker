@@ -337,14 +337,34 @@ const audit = () => {
     });
   };
 
-  const settle = async (page) => {
-    // Text metrics decide the boxes this audit compares, so wait for fonts,
-    // then let the browser render two frames of the settled layout.
-    await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => new Promise((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(resolve));
-    }));
-    await page.waitForTimeout(300);
+  const settle = async (page, pending) => {
+    // A visible section can still be waiting for rows. Bound the wait for background polls.
+    const deadline = performance.now() + 300;
+    while (true) {
+      // If a response arrives during these frames, give its render a fresh pair.
+      const loading = pending.size > 0;
+      await page.evaluate(() => new Promise((resolve, reject) => {
+        let frames = 0;
+        let frame;
+        const timeout = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          reject(new Error("Layout did not settle within 5 seconds"));
+        }, 5000);
+        const check = () => {
+          const moving = document.getAnimations().some(animation =>
+            animation.playState === "running" && animation.effect?.getComputedTiming().endTime !== Infinity);
+          frames = !moving && document.fonts.status === "loaded" ? frames + 1 : 0;
+          if (frames < 2) {
+            frame = requestAnimationFrame(check);
+            return;
+          }
+          clearTimeout(timeout);
+          resolve();
+        };
+        frame = requestAnimationFrame(check);
+      }));
+      if ((!loading && !pending.size) || performance.now() >= deadline) return;
+    }
   };
   // Renaming is in a device's menu: a popover at a desk, a bottom sheet on a phone.
   const openRename = async (page) => {
@@ -484,6 +504,12 @@ const audit = () => {
       reducedMotion: "reduce",
     });
     const page = await ctx.newPage();
+    const pending = new Set();
+    page.on("request", request => {
+      if (["fetch", "xhr"].includes(request.resourceType())) pending.add(request);
+    });
+    page.on("requestfinished", request => pending.delete(request));
+    page.on("requestfailed", request => pending.delete(request));
     // Embedded, the console is in a frame, as in T3 Code's dialog: a host page
     // on its own origin holds it, and the states below drive the frame (keys
     // still go through the page, to whichever frame has focus).
@@ -505,7 +531,7 @@ const audit = () => {
     }
     for (const [state, reach] of states) {
       await reach(target);
-      await settle(target);
+      await settle(target, pending);
       const findings = await target.evaluate(audit);
       if (!findings.length) continue;
       found += findings.length;

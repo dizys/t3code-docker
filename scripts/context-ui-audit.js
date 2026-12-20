@@ -30,6 +30,7 @@ fs.mkdirSync(output, {recursive:true});
  const previewReading = new Promise(resolve => { previewStarted = resolve; });
  const oversizedError = 'Instructions are too large to edit (64 KiB maximum). Edit the file directly to reduce its size.';
  const errors=[];page.on('pageerror', e=>errors.push(e.message));
+ try {
  await page.route('**/status', async route => {
    const response = await route.fetch();
    const status = await response.json();
@@ -304,6 +305,10 @@ fs.mkdirSync(output, {recursive:true});
  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
  assert.deepEqual(errors,[]);
  console.log('PASS Context interactions:',theme,width+'x'+height,embedded?'embedded':'standalone');
+ } finally {
+   // Status polling can still be in route.fetch() when the page or browser closes.
+   await page.unrouteAll({behavior:'ignoreErrors'});
+ }
  await page.close();
  }
  }

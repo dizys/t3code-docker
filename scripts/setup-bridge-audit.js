@@ -462,6 +462,18 @@ const run = async base => {
       }
       await frame.locator('#main').focus();await page.keyboard.press('Escape');await page.locator('.t3-setup-pane').waitFor({state:'detached'});
     }
+    await page.setViewportSize({width:1440,height:900});
+    await page.evaluate(()=>{
+      const key='t3code:client-settings:v1';
+      localStorage.setItem(key,JSON.stringify({...JSON.parse(localStorage.getItem(key)),language:'zh'}));
+    });
+    await page.goto(base+'/settings/general');
+    await page.locator('[data-workspace-area=settings] header button[aria-label="关闭"]').waitFor();
+    frame=await open();
+    await frame.locator('.tc-console-topbar [data-cmd="embed.close"]').click();
+    await page.locator('[data-workspace-area=settings]').waitFor({state:'detached'});
+    expect(!new URL(page.url()).pathname.startsWith('/settings'),'Setup opens and closes native Settings in Simplified Chinese');
+
     // Cross-site writes and forged native sessions remain refused.
     const cookies=(await context.cookies()).filter(c=>c.name.startsWith('t3_session')).map(c=>`${c.name}=${c.value}`).join('; ');
     for(const site of ['cross-site','same-site']){

@@ -119,8 +119,10 @@ release in one list, with **Update all** and **Check for updates** for a fresh
 pass on demand. Under **Automatic updates** there, agents, toolchains and
 tools (including source control CLIs), skills, and T3 Code each have their own
 switch and **Schedule**. By default each enabled category checks every 3 hours and
-installs only after 30 minutes without activity (no open console or T3 Code
-client, no install or update running). Skills wait 60 minutes, and only skills
+installs only after 30 minutes without activity. After 30 seconds without input,
+Setup marks background reads so an unattended tab can stay open. Console input,
+writes and signed-in T3 Code client handshakes still count as activity. Running
+installs and updates also block the scheduler. Skills wait 60 minutes, and only skills
 you opted in one by one update this way; see
 [Install skills from sources](context-management.md#install-skills-from-sources).
 

@@ -3,14 +3,15 @@
 // The console never updates anything on its own unless this policy says so.
 // When enabled, a background pass checks for new releases every
 // `checkMinutes` and installs them only after `idleMinutes` without activity.
-//
-// Activity here means someone is using the server: signed-in setup API
-// traffic (an open console or a T3 Code client counts), a lifecycle
-// install/update in flight, a T3 Code update/restart in flight, or the
-// first-start install running. Agent turns already running inside T3 Code
-// are not directly visible to this service, so idle is a client-activity
-// signal, not proof that no turn is running.
 import { randomBytes } from "node:crypto";
+
+export const countsAsActivity = req => req.method !== "GET" || req.headers["x-t3-background"] !== "1";
+
+// Keep per-installation diagnostics off the frequently polled status response.
+export function summary({ skillChecks, skillHistory, skillInventoryErrors, ...state }) {
+  return state;
+}
+
 export const POLICY_VERSION = 2;
 
 export const DEFAULT_POLICY = Object.freeze({
@@ -142,6 +143,9 @@ export async function readUpdateState(fs, stateDir) {
       // Version 1 refreshed one shared latest-release cache for agents and
       // tools, so its provider check is also the last toolchain check.
       lastToolchainCheckAt,
+      skillChecks: Array.isArray(raw.skillChecks) ? raw.skillChecks.filter(row => typeof row?.binding === "string") : [],
+      skillHistory: Array.isArray(raw.skillHistory) ? raw.skillHistory.slice(-100) : [],
+      skillInventoryErrors: Array.isArray(raw.skillInventoryErrors) ? raw.skillInventoryErrors : [],
       lastSkillsCheckAt: Number(raw.lastSkillsCheckAt) || null,
       lastProviderAttemptAt: Number(raw.lastProviderAttemptAt) || lastProviderCheckAt,
       lastToolchainAttemptAt: Number(raw.lastToolchainAttemptAt) || lastToolchainCheckAt,
@@ -162,6 +166,14 @@ export async function readUpdateState(fs, stateDir) {
 export async function writeUpdateState(fs, stateDir, patch) {
   const current = await readUpdateState(fs, stateDir);
   const next = { ...current, ...patch };
+  if (patch.skillChecks) {
+    const previous = new Map(current.skillChecks?.map(row => [row.binding, row]));
+    const changes = patch.skillChecks.filter(row => {
+      const old = previous.get(row.binding);
+      return (row.reason || row.status === "installed") && (!old || old.status !== row.status || old.reason !== row.reason);
+    });
+    next.skillHistory = [...(current.skillHistory ?? []), ...changes].slice(-100);
+  }
   await fs.mkdir(`${stateDir}/setup`, { recursive: true });
   await writeFileAtomic(fs, statePath(stateDir), `${JSON.stringify(next, null, 2)}\n`);
   return next;

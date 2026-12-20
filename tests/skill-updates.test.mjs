@@ -7,6 +7,8 @@ import { createSkillsService } from "../docker/setup/skills.mjs";
 import { ORIGIN_FILE } from "../docker/setup/skills/origins.mjs";
 import { resolveSkillSource } from "../docker/setup/skills/sources.mjs";
 import { autoUpdateCandidate } from "../docker/setup/skills/update-review.mjs";
+import { checkSkills, installSkills } from "../docker/setup/skills/scheduled.mjs";
+import { readUpdateState, writeUpdateState, summary } from "../docker/setup/auto-update.mjs";
 
 async function fixture(t) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-updates-"));
@@ -289,4 +291,88 @@ test("reinstalling a skill from a different source starts opted out", async (t) 
   const replaced = (await other.list("claude", { refresh: true })).skills[0];
   assert.equal(replaced.origin.source, "example/fork");
   assert.equal(replaced.origin.autoUpdate, false);
+});
+
+test("scheduled checks survive restart and install only after a fresh idle review", async t => {
+  const f = await fixture(t);
+  const row = await f.row();
+  await f.service.setSourceAuto("claude", row.id, true);
+  f.change();
+  const persist = patch => writeUpdateState(fs, f.home, patch);
+  await checkSkills({ service: f.service, persist });
+  const state = await readUpdateState(fs, f.home);
+  assert.equal(state.skillChecks[0].status, "available");
+  assert.ok(state.lastSkillsCheckAt);
+  assert.equal(summary(state).skillChecks, undefined);
+  assert.ok(!JSON.stringify(state).includes(f.source));
+  const service = createSkillsService(f.options);
+  const guide = path.join(path.dirname(row.path), "references/guide.md");
+  let idle = true;
+  const run = ready => installSkills({ service, state, persist, ready, recordEvent() {} });
+  await run(() => { const previous = idle; idle = false; return previous; });
+  assert.equal(await fs.readFile(guide, "utf8"), "Original guide");
+  await run(() => true);
+  assert.equal(await fs.readFile(guide, "utf8"), "New upstream guide");
+  const saved = await readUpdateState(fs, f.home);
+  assert.equal(saved.skillChecks[0].status, "installed");
+  assert.ok(saved.lastSkillsRunAt);
+});
+
+test("a source error inside a successful request never advances the last good check", async t => {
+  const f = await fixture(t);
+  await f.service.setSourceAuto("claude", (await f.row()).id, true);
+  f.fail();
+  const persist = patch => writeUpdateState(fs, f.home, patch);
+  await persist({ lastSkillsCheckAt: 50 });
+  await checkSkills({ service: f.service, persist, now: () => 100 });
+  const state = await readUpdateState(fs, f.home);
+  assert.equal(state.lastSkillsAttemptAt, 100);
+  assert.equal(state.lastSkillsCheckAt, 50);
+  assert.equal(state.skillChecks[0].reason, "source");
+  assert.match(state.lastResult, /incomplete/);
+});
+
+test("saved checks cannot authorize a different installation, opt-out or local overwrite", async t => {
+  const f = await fixture(t);
+  const row = await f.row();
+  await f.service.setSourceAuto("claude", row.id, true);
+  f.change();
+  let state = {};
+  const persist = patch => Object.assign(state, patch);
+  await checkSkills({ service: f.service, persist });
+  const service = createSkillsService(f.options);
+  const run = () => installSkills({ service, state, persist, ready: () => true, recordEvent() {} });
+  const guide = path.join(path.dirname(row.path), "references/guide.md");
+  await fs.writeFile(guide, "Keep this");
+  await run();
+  assert.equal(state.skillChecks[0].reason, "local-edits");
+  assert.equal(await fs.readFile(guide, "utf8"), "Keep this");
+  const [entry] = await service.listTracked();
+  await service.setSourceAuto("claude", row.id, false);
+  const before = f.calls();
+  await run();
+  await assert.rejects(service.previewUpdate("claude", row.id, entry), /settings changed/);
+  assert.equal(f.calls(), before);
+});
+
+test("partial inventories and per-target failures stay visible while healthy targets progress", async () => {
+  const entries = ["a", "b", "c", "d"].map(name => ({ key: name, provider: "claude", id: name, origin: { autoUpdate: true, name } }));
+  const service = {
+    listTracked: async onError => { onError?.("codex"); return entries; },
+    checkUpdates: async rows => ({ results: rows.map(row => ({ ...row, ok: true, update: { status: "available" } })) }),
+    previewUpdate: async (_, id) => {
+      if (id === "a") throw new Error("private details");
+      return { previewId: id, canUpdate: true, localChanges: false };
+    },
+    installUpdate: async id => ({ results: [{ status: id === "b" ? "failed" : "installed" }] }),
+    discardImport: async () => {},
+  };
+  const state = {}, persist = patch => Object.assign(state, patch);
+  await checkSkills({ service, persist });
+  assert.deepEqual(state.skillInventoryErrors, ["codex"]);
+  assert.equal(state.lastSkillsCheckAt, undefined);
+  entries[3].origin.source = "different";
+  await installSkills({ service, state, persist, ready: () => true, recordEvent() {} });
+  assert.deepEqual(state.skillChecks.map(row => row.reason || row.status), ["preview-failed", "install-failed", "installed", "available"]);
+  assert.ok(!JSON.stringify(state).includes("private details"));
 });

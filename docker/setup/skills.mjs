@@ -418,8 +418,11 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
     cache.clear();
     return { ok: true, provider, id, autoUpdate };
   };
-  const listTracked = async () => {
-    const inventories = await Promise.all(skillProviders().map(async ({ id }) => ({ id, data: await list(id).catch(() => null) })));
+  const listTracked = async (onError) => {
+    const inventories = await Promise.all(skillProviders().map(async ({ id }) => {
+      try { return { id, data: await list(id) }; }
+      catch { onError?.(id); return { id, data: null }; }
+    }));
     const tracked = [];
     for (const { id, data } of inventories) {
       for (const skill of data?.skills || []) {

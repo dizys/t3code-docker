@@ -39,7 +39,7 @@ import { createOpenCodeAuth } from "./opencode-auth.mjs";
 import { createPiAuth, PI_KEY_PROVIDERS, piProviderName } from "./pi-auth.mjs";
 import { createPluginsService } from "./plugins.mjs";
 import { createSkillsService } from "./skills.mjs";
-import { autoInstallable, autoUpdateCandidate } from "./skills/update-review.mjs";
+import { checkSkills, installSkills } from "./skills/scheduled.mjs";
 import { createMcpService } from "./mcp.mjs";
 import { createGatewayService, gatewayFailure, GATEWAY_ROUTES } from "./gateways.mjs";
 import { createGatewayProcesses } from "./gateways/processes.mjs";
@@ -469,11 +469,9 @@ const recordEvent = (kind, text, detail = null) => {
 //
 // Opt-in background updates for providers, toolchains and T3 Code. The policy lives on
 // the state volume (`setup/auto-update.json`); the last check/run times live
-// beside it. Activity is any authed request to this service (an open console
-// polling /status counts, and so does a T3 Code client asking /hello), plus
-// lifecycle/runtime work in flight. An update runs only after `idleMinutes`
-// without any of that. Agent turns inside T3 Code are not directly visible
-// here, so idle tracks client activity, not turn activity.
+// beside it.
+// Agent turns are invisible here. Client interaction and lifecycle work
+// are the signals available to the scheduler.
 let autoPolicy = AutoUpdate.normalizePolicy(null);
 let autoState = { lastProviderCheckAt: null, lastToolchainCheckAt: null, lastSkillsCheckAt: null, lastProviderAttemptAt: null, lastToolchainAttemptAt: null, lastSkillsAttemptAt: null, lastT3CheckAt: null, lastProviderRunAt: null, lastToolchainRunAt: null, lastSkillsRunAt: null, lastT3RunAt: null, lastResult: null };
 let lastActivityAt = Date.now();
@@ -1086,7 +1084,7 @@ const status = async () => {
     degraded,
     autoUpdate: {
       policy: autoPolicy,
-      state: autoState,
+      state: AutoUpdate.summary(autoState),
       lastActivityAt,
       busy: await autoBusyReason().catch(() => null),
     },
@@ -2424,8 +2422,7 @@ const autoTick = async () => {
     const busy = await autoBusyReason().catch(() => "checks unavailable");
     const persist = async (patch) => {
       try {
-        const { writeFile, mkdir } = await import("node:fs/promises");
-        autoState = await AutoUpdate.writeUpdateState({ readFile: (await import("node:fs/promises")).readFile, writeFile, mkdir }, STATE_DIR, patch);
+        autoState = await AutoUpdate.writeUpdateState(await contextFs(), STATE_DIR, patch);
       } catch { autoState = { ...autoState, ...patch }; }
     };
     try {
@@ -2434,18 +2431,7 @@ const autoTick = async () => {
     // Skills: check tracked repository sources on their own cadence. Only
     // sources are fetched here; installs happen below once idle.
     if (autoPolicy.skills?.enabled && AutoUpdate.checkDue({ checkMinutes: autoPolicy.skills.checkMinutes, lastCheckAt: autoState.lastSkillsAttemptAt ?? autoState.lastSkillsCheckAt, now })) {
-      try {
-        const tracked = await skillsService.listTracked().catch(() => []);
-        const auto = tracked.filter(entry => entry.origin?.autoUpdate !== false);
-        if (auto.length) {
-          await persist({ lastSkillsAttemptAt: Date.now() });
-          const results = await skillsService.checkUpdates(auto.map(entry => ({ provider: entry.provider, id: entry.id }))).catch(() => null);
-          const ok = results?.results?.every(row => row.ok !== false) ?? false;
-          if (ok) await persist({ lastSkillsCheckAt: Date.now() });
-        } else {
-          await persist({ lastSkillsCheckAt: Date.now(), lastSkillsAttemptAt: Date.now() });
-        }
-      } catch { /* next tick retries */ }
+      await checkSkills({ service: skillsService, persist });
     }
     // T3 Code: ask the registry when due.
     try {
@@ -2507,37 +2493,14 @@ const autoTick = async () => {
       } catch { /* next tick retries */ }
     }
     if (queued.length) await persist({ lastResult: `Queued ${queued.join(" and ")}` });
-    // Skills: install tracked updates that opted into auto-update, once idle.
-    // Each install re-reviews its immutable preview, so a raced edit retries
-    // as a fresh review rather than a blind overwrite.
-    if (autoPolicy.skills?.enabled) {
-      const idle = AutoUpdate.isIdle({ idleMinutes: autoPolicy.skills.idleMinutes, lastActivityAt, now: Date.now() });
-      if (idle && !await autoBusyReason().catch(() => "busy")) {
-        try {
-          const tracked = await skillsService.listTracked().catch(() => []);
-          let installed = 0;
-          // Only what the scheduled check found: this pass never fetches a
-          // source just to see whether it changed.
-          for (const entry of tracked.filter(autoUpdateCandidate)) {
-            if (!AutoUpdate.isIdle({ idleMinutes: autoPolicy.skills.idleMinutes, lastActivityAt, now: Date.now() })) break;
-            let preview = null;
-            try {
-              preview = await skillsService.previewUpdate(entry.provider, entry.id);
-              // Manual updates require ticking "Replace my local edits" first;
-              // the idle pass must never silently overwrite them. The update
-              // stays available and flagged in Updates for an explicit review.
-              if (!autoInstallable(preview)) continue;
-              const result = await skillsService.installUpdate(preview.previewId, preview.planId, true);
-              if (result?.results?.[0]?.status === "installed") {
-                installed++;
-                recordEvent("auto.skills", `Auto-updated skill ${preview.name || entry.name}`);
-              }
-            } catch { /* next tick retries */ }
-            // Free the review slot so Install from source stays available.
-            finally { if (preview?.previewId) await skillsService.discardImport(preview.previewId).catch(() => {}); }
-          }
-          if (installed) await persist({ lastSkillsRunAt: Date.now(), lastResult: `Auto-updated ${installed} skill${installed === 1 ? "" : "s"}` });
-        } catch { /* next tick retries */ }
+    const readyForSkills = async () => autoPolicy.skills.enabled
+      && AutoUpdate.isIdle({ idleMinutes: autoPolicy.skills.idleMinutes, lastActivityAt })
+      && !await autoBusyReason().catch(() => "busy");
+    if (await readyForSkills()) {
+      try {
+        await installSkills({ service: skillsService, state: autoState, persist, ready: readyForSkills, recordEvent });
+      } catch {
+        await persist({ lastResult: "Could not read the skill inventory for automatic updates." });
       }
     }
     // T3 Code: install the channel's release once idle. Never switches channels.
@@ -2817,9 +2780,7 @@ const server = createServer(async (req, res) => {
     if (!authed) {
       return sendJson(res, 401, { error: "unauthorized" });
     }
-    // Any signed-in request means someone (or their open console) is active.
-    // Auto-update waits for this to go quiet before installing anything.
-    noteActivity();
+    if (AutoUpdate.countsAsActivity(req)) noteActivity();
 
     if(req.method === "POST" && route !== "/logout" && await filesHold.active())return sendJson(res,409,{ok:false,code:"busy",error:"T3 Code is stopped briefly while Files changes a managed file. Wait for it to restart."});
     if (req.method === "POST" && runtimeModule.databaseBusy(runtimeOperation()) && !["/logout", "/t3/updates/check"].includes(route)) {

@@ -7,6 +7,7 @@ import {
   readUpdateState,
   writeUpdateState,
   checkT3Updates,
+  countsAsActivity,
   isIdle,
   checkDue,
   busyReason,
@@ -294,4 +295,25 @@ describe("auto-update due selection", () => {
     });
     assert.deepEqual(jobs, [{ target: "harness", id: "claude" }]);
   });
+});
+
+it("passive console reads let every schedule go idle while input and writes postpone installs", () => {
+  const headers = { "x-t3-background": "1" };
+  assert.equal(countsAsActivity({ method: "GET", headers }), false);
+  assert.equal(countsAsActivity({ method: "GET", headers: {} }), true);
+  assert.equal(countsAsActivity({ method: "POST", headers }), true);
+});
+
+it("keeps a bounded history after recovery without duplicating unchanged failures", async () => {
+  let stored = "{}";
+  const fs = { readFile: async () => stored, mkdir: async () => {}, writeFile: async (_, text) => { stored = text; } };
+  const failed = Array.from({ length: 101 }, (_, index) => ({ binding: String(index), status: "error", reason: "source" }));
+  await writeUpdateState(fs, "/state", { skillChecks: failed });
+  await writeUpdateState(fs, "/state", { skillChecks: failed });
+  await writeUpdateState(fs, "/state", { skillChecks: [{ binding: "100", status: "installed" }] });
+  await writeUpdateState(fs, "/state", { lastProviderRunAt: 10 });
+  const { skillHistory } = await readUpdateState(fs, "/state");
+  assert.equal(skillHistory.length, 100);
+  assert.equal(skillHistory[0].binding, "2");
+  assert.equal(skillHistory.at(-1).status, "installed");
 });

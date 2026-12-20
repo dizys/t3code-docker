@@ -72,7 +72,9 @@ Each scenario owns its context, fixtures and cleanup; ZIP downloads have a
 separate HTTP fixture.
 
 On full PRs, native builds start alongside lint and the Services and Access
-checks. Once both native archives pass, each architecture runs six groups of
+checks. After the bundled and nightly archives pass checksum and metadata
+checks, image builds and native API and migration tests run in parallel on
+the same artifacts. Both must pass. Each architecture runs six groups of
 console audits in independent browser builds. The audit stage always executes
 and never exports an image. The four image smoke jobs still check the real
 server, pairing and Settings bridge. Each amd64 variant has a lifecycle job.

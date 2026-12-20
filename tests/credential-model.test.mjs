@@ -133,6 +133,8 @@ test('result precedence, attention filtering and metadata searches agree with th
   assert.equal(Boolean(S.needsAttention(profile, [{ id: profile.id }])), true);
   assert.equal(S.state({ id: 'server', type: 'ssh', fields: { auth: 'password' }, hostKey: null, test: { code: 'ok' } }).code, 'host-key-untrusted');
   assert.equal(S.state(profile).action, 'Test');
+  assert.equal(S.state(profile).actionId, 'test');
+  assert.equal(S.day(new Date(2026, 8, 12, 12)), '12 Sept');
   assert.equal(S.matches(profile, 'x-key'), true); assert.equal(S.matches(profile, 'api.example'), true); assert.equal(S.matches(profile, 'secret'), false);
   assert.deepEqual(plain(S.changes(api, { ...api, fields: { ...api.fields, authName: 'X-Other' }, secretChangedAt: 'changed' })), ['authName']);
   assert.deepEqual(plain(S.changes({ fields: { auth: 'key', publicKey: 'a' } }, { fields: { auth: 'key', publicKey: 'b' } })), [], 'a derived key is not an edit');

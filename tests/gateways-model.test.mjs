@@ -92,6 +92,7 @@ test('instance names match what T3 Code will show', () => {
 
 test('a table cell says the state in a word or two', () => {
   assert.equal(S.cellState({ state: 'ready', models: 19 }).label, '19 models');
+  assert.equal(S.cellState({ state: 'ready', models: 1200 }).label, '1200 models');
   assert.equal(S.cellState({ state: 'key-stale' }).label, 'Old key');
   assert.equal(S.cellState({ state: 'error' }).tone, 'danger');
   assert.equal(S.cellState({ state: 'starting' }).busy, true);

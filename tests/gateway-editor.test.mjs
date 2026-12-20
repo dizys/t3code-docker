@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { withI18n } from './lib/i18n.mjs';
 import { AGENTS, PRESETS, PROTOCOLS } from '../docker/setup/gateways/catalog.mjs';
 
 const model = await readFile(new URL('../docker/setup/client/gateway-model.js', import.meta.url), 'utf8');
@@ -9,11 +10,11 @@ const source = await readFile(new URL('../docker/setup/client/gateway-editor.js'
 async function fixture() {
   const listeners = {}, calls = [];
   const panel = { querySelectorAll: () => [], querySelector: () => null, addEventListener: (name, callback) => { listeners[name] = callback; } };
-  const context = vm.createContext({ URL, Set, Date, JSON,
+  const context = withI18n(vm.createContext({ URL, Set, Date, JSON,
     Kit: { html: () => '', raw: value => value, icon: () => '', isPhone: () => false, announce() {},
       open: () => ({ panel, render() {}, close() {} }) },
     window: { addEventListener() {}, removeEventListener() {} }, T3C: {},
-  });
+  }));
   vm.runInContext(model, context);
   vm.runInContext(`T3GatewayModel.setCatalog(${JSON.stringify({ agents: AGENTS, presets: PRESETS, protocols: PROTOCOLS })});`, context);
   const create = vm.runInContext(source + '\nT3GatewayEditor.create;', context);

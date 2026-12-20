@@ -161,11 +161,13 @@
   const readLabels = (value) => {
     if (!value || typeof value !== 'object') return null;
     const labels = {};
-    for (const key of ['setup', 'entry', 'pages', 'frame', 'needsYou', 'settings', 'back']) {
+    // The first five are always sent; the rest arrived later and may be absent.
+    for (const key of ['setup', 'entry', 'pages', 'frame', 'needsYou', 'settings', 'back', 'openTab', 'retry', 'slow', 'slowHint', 'pill', 'pillLabel']) {
+      if (value[key] === undefined && !['setup', 'entry', 'pages', 'frame', 'needsYou'].includes(key)) continue;
       if (typeof value[key] !== 'string' || value[key].length > 200) return null;
       labels[key] = value[key];
     }
-    return labels.setup && labels.pages && labels.frame && labels.settings && labels.back ? labels : null;
+    return labels.setup && labels.pages && labels.frame ? labels : null;
   };
 
   /** A message from the console in our pane, not from another frame or origin. */
@@ -336,11 +338,17 @@
   const currentLocale = () => { try { return t3Locale(localStorage.getItem('t3code:client-settings:v1'), navigator.languages); } catch { return 'en'; } };
   state.locale = currentLocale();
   /** One of the bridge's own words, in T3's language once the console has said it. */
-  const word = (key) => (state.labels && state.labels[key]) || { setup: 'Setup', pages: 'Setup pages', frame: 'T3 Code setup', settings: 'Settings', back: 'Back to Settings' }[key];
+  const word = (key) => (state.labels && state.labels[key]) || { setup: 'Setup', pages: 'Setup pages', frame: 'T3 Code setup', settings: 'Settings', back: 'Back to Settings',
+    openTab: 'Open in a new tab', retry: 'Try again', slow: 'Setup is taking longer than expected',
+    slowHint: 'You can try again or open the console in a new tab.', pill: 'Pair a device or manage this server',
+    pillLabel: 'Open the T3 Code setup console' }[key];
   /** Puts the bridge's words in T3's new language on what is already drawn. */
   const relabel = () => {
     const each = (selector, apply) => { for (const el of document.querySelectorAll(selector)) apply(el); };
-    each('[' + ENTRY + '] button > span:last-child', (el) => { el.textContent = word('setup'); });
+    // The label is the row's only plain span: the badge and the dot are classed.
+    each('[' + ENTRY + '] button > span:not([class^="t3-setup-"])', (el) => { el.textContent = word('setup'); });
+    each('.t3-setup-external > span:not([class^="t3-setup-"])', (el) => { el.textContent = word('openTab'); });
+    each('.t3-setup-pill', (el) => { el.title = word('pill'); el.setAttribute('aria-label', word('pillLabel')); });
     each('[' + ENTRY + '] button', (el) => el.setAttribute('aria-label', entryLabel(state.attention, state.labels)));
     each('.t3-setup-pill > span', (el) => { el.textContent = word('setup'); });
     each('.t3-setup-tip', (el) => { el.textContent = word('setup'); });
@@ -651,8 +659,8 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     link.href = state.base;
     link.target = '_blank';
     link.rel = 'noopener';
-    link.title = 'Pair a device or manage this server';
-    link.setAttribute('aria-label', 'Open the T3 Code setup console');
+    link.title = word('pill');
+    link.setAttribute('aria-label', word('pillLabel'));
     link.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
       + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + SETTINGS_ICON + '</svg><span></span>';
     link.querySelector('span').textContent = word('setup');
@@ -838,7 +846,7 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     const title=node('div',{class:'t3-setup-title'}),tile=node('span',{class:'t3-setup-tile'}),text=node('div');
     tile.append(svg('server-cog'));text.append(node('strong',{},word('setup')),node('span',{title:location.host},location.host));title.append(tile,text);
     tab.groups=node('div',{class:'t3-setup-groups'});tab.groups.addEventListener('scroll',()=>updateOverflow(tab));
-    tab.external=row(tab.host,'a','Open in a new tab','external-link');setAttr(tab.external,'target','_blank');setAttr(tab.external,'rel','noopener');
+    tab.external=row(tab.host,'a',word('openTab'),'external-link');tab.external.classList.add('t3-setup-external');setAttr(tab.external,'target','_blank');setAttr(tab.external,'rel','noopener');
     const footer=node('div',{class:'t3-setup-foot'}),status=node('div',{class:'t3-setup-server'}),line=node('div',{class:'t3-setup-server-row'});
     tab.statusDot=node('span',{class:'t3-setup-status','aria-hidden':'true'});tab.statusText=node('strong');tab.version=node('div',{class:'t3-setup-server-version'});
     line.append(tab.statusDot,tab.statusText);status.append(line,tab.version);footer.append(status,tab.external);
@@ -890,8 +898,8 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     tab.loadTimer=setTimeout(()=>{
       if(state.tab!==tab||pane.hasAttribute('data-ready'))return;
       const failure=node('div',{class:'t3-setup-load-error',role:'status'});
-      failure.append(node('strong',{},'Setup is taking longer than expected'),node('p',{},'You can try again or open the console in a new tab.'));
-      const actions=node('div'),retry=node('button',{type:'button'},'Try again'),back=node('button',{type:'button'},'Back to Settings'),external=node('a',{href:state.base,target:'_blank',rel:'noopener'},'Open in a new tab');
+      failure.append(node('strong',{},word('slow')),node('p',{},word('slowHint')));
+      const actions=node('div'),retry=node('button',{type:'button'},word('retry')),back=node('button',{type:'button'},word('back')),external=node('a',{href:state.base,target:'_blank',rel:'noopener'},word('openTab'));
       retry.addEventListener('click',()=>{const route=tab.route;closeTab(false);openTab(trigger,route);});back.addEventListener('click',()=>closeTab(true));
       actions.append(retry,back,external);failure.append(actions);pane.append(failure);loading.hidden=true;
     },12000);

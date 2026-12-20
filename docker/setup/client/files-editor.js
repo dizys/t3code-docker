@@ -28,7 +28,6 @@ const T3FilesEditor=(()=>{
     const mirror=view=>T3CodeEditor.mirror({...view,height:view.layer?.panel.querySelector('[data-files-editor-text]')?.clientHeight||innerHeight,lineHeight:innerWidth<640?24:22,charWidth:innerWidth<640?9.6:7.8,transform:(text,line)=>view.secret&&!view.reveal&&!(line===view.line&&view.focused)?F.mask(text):text});
     const foldLabel=(count,open)=>{
       // Files used "lines" even for a single hidden line. Keep that English label.
-      if(count===1&&T3I18n.locale==='en')return open?t('Hide 1 unchanged lines'):t('Show 1 unchanged lines');
       return F.ungrouped(count,open?tn(count,'Hide {count} unchanged line','Hide {count} unchanged lines')
         :tn(count,'Show {count} unchanged line','Show {count} unchanged lines'));
     };

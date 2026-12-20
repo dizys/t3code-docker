@@ -156,6 +156,8 @@ test('the bridge names T3’s language and accepts only well-formed labels', () 
   assert.deepEqual({ ...B.readLabels(labels) }, labels);
   assert.equal(B.readLabels({ ...labels, setup: 1 }), null);
   assert.equal(B.readLabels({ ...labels, pages: 'x'.repeat(201) }), null);
+  assert.deepEqual({ ...B.readLabels({ setup: 'S', entry: '', pages: 'P', frame: 'F', needsYou: '' }) }, { setup: 'S', entry: '', pages: 'P', frame: 'F', needsYou: '' }, 'labels added later are optional');
+  assert.equal(B.readLabels({ ...labels, openTab: 3 }), null, 'an optional label is still checked');
   assert.equal(B.entryLabel(2, labels), 'Einrichtung');
   assert.equal(B.entryLabel(2, { ...labels, entry: 'Einrichtung, 2 Dinge' }), 'Einrichtung, 2 Dinge');
   assert.equal(B.entryLabel(2), 'Setup, 2 things need you');

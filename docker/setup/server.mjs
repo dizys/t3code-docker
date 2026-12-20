@@ -2676,6 +2676,12 @@ const bridgeLabels = (locale, attention) => {
     // T3's own words, as T3 Code translates them (its catalogs are the glossary).
     settings: t("Settings"),
     back: t("Back to Settings"),
+    openTab: t("Open in a new tab"),
+    retry: t("Try again"),
+    slow: t("Setup is taking longer than expected"),
+    slowHint: t("You can try again or open the console in a new tab."),
+    pill: t("Pair a device or manage this server"),
+    pillLabel: t("Open the T3 Code setup console"),
   };
 };
 

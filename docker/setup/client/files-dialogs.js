@@ -42,7 +42,7 @@ layer.panel.addEventListener('input',event=>{if(event.target.id==='files-new-nam
       const children=(value,level)=>{
         const node=tree.get(value);if(loading.has(value)&&!node)return html`<p class="tc-hint tc-files-picker-status" role="status">${t('Reading folders…')}</p>`;if(node?.error)return html`<div class="tc-files-picker-status"><span>${node.error}</span><button class="tc-btn tc-btn--sm" type="button" data-move-retry="${value}">${t('Try again')}</button></div>`;
         const folders=(node?.entries||[]).filter(row=>row.kind==='folder'),limit=pageSizes.get(value)||40;
-        return html`${folders.slice(0,limit).map(child=>row(child.path,child.name,level))}${folders.length>limit?html`<button class="tc-btn tc-btn--ghost tc-btn--sm tc-files-picker-more" type="button" data-move-more="${value}">${tn(Math.min(100,folders.length-limit),'Show {count} more folders','Show {count} more folders')}</button>`:''}`;
+        return html`${folders.slice(0,limit).map(child=>row(child.path,child.name,level))}${folders.length>limit?html`<button class="tc-btn tc-btn--ghost tc-btn--sm tc-files-picker-more" type="button" data-move-more="${value}">${tn(Math.min(100,folders.length-limit),'Show {count} more folder','Show {count} more folders')}</button>`:''}`;
       };
       const finish=value=>{answered=true;layer.close('answer');resolve(value);};
       const submit=async()=>{

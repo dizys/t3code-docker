@@ -1093,7 +1093,6 @@
   "Here": "Here",
   "Hidden from {agent} and from the {command} menu.": "Hidden from {agent} and from the {command} menu.",
   "Hidden from {agent}. You can still run {command}.": "Hidden from {agent}. You can still run {command}.",
-  "Hide 1 unchanged lines": "Hide 1 unchanged lines",
   "Hide API key": "Hide API key",
   "Hide details": "Hide details",
   "Hide differences": "Hide differences",
@@ -1783,6 +1782,7 @@
   "Open sessions keep the old version until they end.": "Open sessions keep the old version until they end.",
   "Open setup": "Open setup",
   "Open sign-in page": "Open sign-in page",
+  "Open the T3 Code setup console": "Open the T3 Code setup console",
   "Open the device page": "Open the device page",
   "Open the link": "Open the link",
   "Open the sign-in page": "Open the sign-in page",
@@ -1831,6 +1831,7 @@
   "Packages": "Packages",
   "Pages": "Pages",
   "Pair a device": "Pair a device",
+  "Pair a device or manage this server": "Pair a device or manage this server",
   "Pair another device": "Pair another device",
   "Pair code": "Pair code",
   "Pair devices, and choose how they reach this server.": "Pair devices, and choose how they reach this server.",
@@ -2541,6 +2542,7 @@
   "Setup console": "Setup console",
   "Setup failure details": "Setup failure details",
   "Setup failures": "Setup failures",
+  "Setup is taking longer than expected": "Setup is taking longer than expected",
   "Setup key": "Setup key",
   "Setup key actions": "Setup key actions",
   "Setup key replaced": "Setup key replaced",
@@ -2616,7 +2618,6 @@
   "Sharing": "Sharing",
   "Shell executable": "Shell executable",
   "Shell script": "Shell script",
-  "Show 1 unchanged lines": "Show 1 unchanged lines",
   "Show API key": "Show API key",
   "Show QR code for port {port}": "Show QR code for port {port}",
   "Show Trash": "Show Trash",
@@ -2650,11 +2651,11 @@
   "Show {agents}, which aren’t detected here": "Show {agents}, which aren’t detected here",
   "Show {count} more": "Show {count} more",
   "Show {count} more folders": {
-    "one": "Show {count} more folders",
+    "one": "Show {count} more folder",
     "other": "Show {count} more folders"
   },
   "Show {count} more items": {
-    "one": "Show {count} more items",
+    "one": "Show {count} more item",
     "other": "Show {count} more items"
   },
   "Show {count} unchanged lines": {
@@ -3492,6 +3493,7 @@
   "You can close this review. Cleanup will continue in the background.": "You can close this review. Cleanup will continue in the background.",
   "You can close this window. Progress stays in Services.": "You can close this window. Progress stays in Services.",
   "You can look and download here": "You can look and download here",
+  "You can try again or open the console in a new tab.": "You can try again or open the console in a new tab.",
   "You can’t open this folder": "You can’t open this folder",
   "Your MCP server changes have not been saved.": "Your MCP server changes have not been saved.",
   "Your T3 data is inside the container. Mount or reattach persistent storage before recreating. Installed tools and application data need persistent home or workspace storage too.": "Your T3 data is inside the container. Mount or reattach persistent storage before recreating. Installed tools and application data need persistent home or workspace storage too.",
@@ -4088,13 +4090,13 @@
     "one": "{count} entry in {product}’s picker",
     "other": "{count} entries in {product}’s picker"
   },
+  "{count} entries searched": {
+    "one": "{count} entry searched",
+    "other": "{count} entries searched"
+  },
   "{count} entries · {size} when expanded": {
     "one": "{count} entry · {size} when expanded",
     "other": "{count} entries · {size} when expanded"
-  },
-  "{count} entrys searched": {
-    "one": "{count} entry searched",
-    "other": "{count} entrys searched"
   },
   "{count} fewer": "{count} fewer",
   "{count} files": {
@@ -4163,9 +4165,9 @@
     "one": "{count} location",
     "other": "{count} locations"
   },
-  "{count} matchs": {
+  "{count} matches": {
     "one": "{count} match",
-    "other": "{count} matchs"
+    "other": "{count} matches"
   },
   "{count} min": {
     "one": "{count} min",
@@ -4208,9 +4210,9 @@
     "one": "{count} name already here; you choose what to keep.",
     "other": "{count} names already here; you choose what to keep."
   },
-  "{count} names could not be displayed because it is not valid UTF-8.": {
+  "{count} names could not be displayed because they are not valid UTF-8.": {
     "one": "{count} name could not be displayed because it is not valid UTF-8.",
-    "other": "{count} names could not be displayed because it is not valid UTF-8."
+    "other": "{count} names could not be displayed because they are not valid UTF-8."
   },
   "{count} names live in several folders. Every location is kept; editing still picks a location.": {
     "one": "{count} name lives in several folders. Every location is kept; editing still picks a location.",
@@ -4285,9 +4287,9 @@
     "one": "{count} reviewed item · {size}",
     "other": "{count} reviewed items · {size}"
   },
-  "{count} runnings": {
+  "{count} running": {
     "one": "{count} running",
-    "other": "{count} runnings"
+    "other": "{count} running"
   },
   "{count} saved accounts": {
     "one": "{count} saved account",
@@ -4629,7 +4631,7 @@
   "{seconds} s": "{seconds} s",
   "{seconds} s left": "{seconds} s left",
   "{selected} of {count} folders": {
-    "one": "{selected} of {count} folders",
+    "one": "{selected} of {count} folder",
     "other": "{selected} of {count} folders"
   },
   "{selected} of {total} selected": "{selected} of {total} selected",

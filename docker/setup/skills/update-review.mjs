@@ -9,7 +9,7 @@ import { SOURCE_LIMITS } from "./sources.mjs";
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const inside = (root, file) => { const relative = path.relative(root, file); return relative && !path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep); };
-const originKey = origin => JSON.stringify([origin?.source, origin?.name, origin?.fingerprint]);
+export const originKey = origin => JSON.stringify([origin?.source, origin?.name, origin?.fingerprint, origin?.autoUpdate, origin?.reviewFirst, origin?.linkedAt]);
 const stamp = stat => [stat.dev, stat.ino, stat.size, stat.mode, stat.mtimeMs, stat.ctimeMs].join(":");
 const PREVIEW_BYTES = 1024 * 1024;
 const utf8 = data => {

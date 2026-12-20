@@ -445,6 +445,15 @@ you review an update by hand; those stay in **Updates** with **Review
 update…**. An update keeps the skill's auto-update setting. Manual checks and
 reviews work whether or not the switch is on.
 
+Scheduled checks survive Setup restarts. Before installing, Setup checks the
+destination, source, opt-in, local files and idle time again. A failed source
+or inventory check leaves the last successful check time unchanged. Other
+skills can still update. The authenticated Setup endpoint `GET /auto-update`
+includes the latest per-installation results in `state.skillChecks`, unavailable
+providers in `state.skillInventoryErrors` and up to 100 recent installations,
+failures and review reasons in `state.skillHistory`. It omits source URLs and
+raw errors. Use **Check for updates** for a fresh source diagnostic.
+
 Tracked skills in the shared `.agents/skills` folder update there. Links into
 managed global skill folders keep their links and update the reviewed target;
 links into unrelated or protected locations cannot authorize replacing a folder.

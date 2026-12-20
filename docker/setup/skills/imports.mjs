@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { resolveSkillSource } from "./sources.mjs";
 import { ORIGIN_FILE, skillFingerprint, readSkillOrigin } from "./origins.mjs";
 import { removalPlan, serialized } from "./files.mjs";
-import { createSkillUpdateReview } from "./update-review.mjs";
+import { createSkillUpdateReview, originKey } from "./update-review.mjs";
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const token = () => randomBytes(24).toString("hex");
@@ -40,13 +40,17 @@ export function createSkillImporter({ home, env, io, metadata, policyFor, invali
           files: skill.files.map((file) => ({ name: file.name, bytes: file.data.length, executable: Boolean(file.mode & 0o100) })), bytes: skill.files.reduce((sum, file) => sum + file.data.length, 0) })) };
     } finally { resolving = false; }
   };
-  const previewUpdate = async (provider, id) => {
+  const previewUpdate = async (provider, id, expected) => {
     prune();
     if (resolving) throw fail("conflict", "Another source is being read. Wait for its review to finish.");
     if (previews.size >= 3) throw fail("conflict", "Close another source review or wait ten minutes before opening more.");
     resolving = true;
     try {
       const initial = await updates.bind(provider, id), { binding } = initial;
+      if (expected && (!binding.origin.autoUpdate || binding.origin.reviewFirst || binding.resolvedPath !== expected.key
+        || originKey(binding.origin) !== originKey(expected.origin))) {
+        throw fail("conflict", "Automatic update settings changed.");
+      }
       const snapshot = await resolveSource(binding.origin.source, { home, env, metadata });
       const skill = snapshot.skills?.find(skill => skill.name === binding.origin.name);
       if (!["git", "url"].includes(snapshot.sourceType) || !skill) throw fail("missing", "The tracked skill was not found in this source. It may have been renamed or removed.");

@@ -84,6 +84,12 @@
 
   // ------------------------------------------------------------------ api --
   let locked = false;
+  let lastInput = now();
+  const noteInput = () => { lastInput = now(); };
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input']) {
+    window.addEventListener(type, noteInput, { capture: true, passive: true });
+  }
+  window.addEventListener('focus', noteInput);
   /**
    * One request to the setup API. Never throws: the answer carries `ok`,
    * `status`, the parsed body and a sentence for the user when it failed.
@@ -106,7 +112,12 @@
         if(signal?.aborted){reject(new DOMException(t('Aborted'),'AbortError'));return;}signal?.addEventListener('abort',abort,{once:true});arm();xhr.send(rawBody);
       });else res = await fetch(BASE + path, {
         method: method || (body === undefined && rawBody === undefined ? 'GET' : 'POST'),
-        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+        headers: {
+          accept: 'application/json',
+          ...(now() - lastInput > 30_000 ? { 'x-t3-background': '1' } : {}),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...headers,
+        },
         signal,
         body: rawBody === undefined ? body === undefined ? undefined : JSON.stringify(body) : rawBody,
         cache: 'no-store',

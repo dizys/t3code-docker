@@ -75,6 +75,13 @@ const T3FilesUI = (() => {
       if(typeof response.data?.home?.path!=='string'||typeof response.data?.projects?.path!=='string'||!response.data?.disk)return;
       places=response.data;roots={home:places.home.path,workspace:places.projects.path};
     };
+    const sortProjects=(projects,{key,dir})=>{
+      if(projects.length<2)return;
+      const order=dir==='asc'?1:-1;
+      if(key==='size'){projects.sort((a,b)=>((a.bytes??-1)-(b.bytes??-1))*order);return;}
+      const collator=new Intl.Collator(undefined,{numeric:true});
+      projects.sort((a,b)=>collator.compare(String(a[key]||''),String(b[key]||''))*order);
+    };
     const schedule=()=>{clearTimeout(timer);if(alive())timer=setTimeout(()=>void load(false),5000);};
     const load=async(force=false)=>{
       if(!alive()||!where?.path&&where?.place!=='trash')return;
@@ -90,7 +97,7 @@ const T3FilesUI = (() => {
         if(!response.ok){error={code:response.data?.code||'failed',message:response.error};return;}
         if(response.status!==304&&!Array.isArray(where.place==='trash'?response.data?.items:onRoot()?response.data?.projects:response.data?.entries)){error={code:'failed',message:t('The service returned an incomplete folder listing. Try again.')};return;}
         if(response.status!==304&&response.data?.path&&response.data.path!==where.path&&where.place!=='trash'){navigate(response.data.path);return;}
-        error=null;if(response.status!==304){data=response.data;if(where.place==='trash'&&Array.isArray(data.items)){data.originalItems=data.items;data.items=F.groupTrash(data.items);}if(data?.projects){const order=current.sort.dir==='asc'?1:-1;data.projects.sort((a,b)=>current.sort.key==='size'?((a.bytes??-1)-(b.bytes??-1))*order:String(a[current.sort.key]||'').localeCompare(String(b[current.sort.key]||''),undefined,{numeric:true})*order);}const valid=new Set(rows().map(rowPath));if(focusPath&&!valid.has(focusPath))focusPath=null;for(const name of current.selection)if(!valid.has(name)&&rename?.path!==name)current.selection.delete(name);
+        error=null;if(response.status!==304){data=response.data;if(where.place==='trash'&&Array.isArray(data.items)){data.originalItems=data.items;data.items=F.groupTrash(data.items);}if(data?.projects)sortProjects(data.projects,current.sort);const valid=new Set(rows().map(rowPath));if(focusPath&&!valid.has(focusPath))focusPath=null;for(const name of current.selection)if(!valid.has(name)&&rename?.path!==name)current.selection.delete(name);
           if(current.view!=='sizes'&&current.panelPath&&!valid.has(current.panelPath)&&current.panelPath!==where.path){current.panelPath=null;details=null;clearPreview();}
           if(!current.panelPath&&onRoot()&&!TABLET.matches&&rows().length){current.panelPath=rows()[0].path;current.selection.add(current.panelPath);}
 
@@ -591,7 +598,7 @@ const T3FilesUI = (() => {
       if(name==='panel'){current.panelOpen=!current.panelOpen;if(current.panelOpen)void showDetails(current.panelPath||where.path);paint();return;}
       if(name==='view'){current.view=args.view==='sizes'?'sizes':'list';if(current.view==='sizes'){void openSizes();if(current.panelOpen)void showDetails(where.path);}paint();return;}
       if(name==='sizes-for'){const next=F.address('#'+F.route(args.path,roots),roots);stateFor(next.place+':'+next.path).view='sizes';navigate(args.path);return;}
-      if(name==='sort'){current.sort={key:args.sort,dir:current.sort.key===args.sort&&current.sort.dir==='desc'?'asc':'desc'};if(onRoot()&&data?.projects){const direction=current.sort.dir==='desc'?-1:1;data.projects.sort((a,b)=>current.sort.key==='size'?((a.bytes??-1)-(b.bytes??-1))*direction:String(a[current.sort.key]||'').localeCompare(String(b[current.sort.key]||''),undefined,{numeric:true})*direction);paint();}else void load(true);return;}
+      if(name==='sort'){current.sort={key:args.sort,dir:current.sort.key===args.sort&&current.sort.dir==='desc'?'asc':'desc'};if(onRoot()&&data?.projects){sortProjects(data.projects,current.sort);paint();}else void load(true);return;}
       if(name==='hidden'){current.hidden=!hidden();try{const saved=JSON.parse(localStorage.getItem('t3-console-files-hidden')||'{}');saved[key]=current.hidden;localStorage.setItem('t3-console-files-hidden',JSON.stringify(saved));}catch{}void load(true);return;}
       if(name==='clear-selection'){current.selection.clear();paint();return;}
       if(name==='select-mode'){selectMode=!selectMode;if(!selectMode)current.selection.clear();paint();return;}

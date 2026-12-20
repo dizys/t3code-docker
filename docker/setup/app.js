@@ -662,7 +662,11 @@
     : html`<span class="${cx('tc-tile', size && 'tc-tile--' + size, row.dim && 'tc-tile--dim')}" style="--_tile: var(${row.hue})" aria-hidden="true">${row.mono}</span>`;
   const dot = (tone, extra) => html`<span class="${cx('tc-dot', 'tc-dot--' + tone, extra)}"></span>`;
   const badge = (b) => b ? html`<span class="${cx('tc-badge', b.tone && 'tc-badge--' + b.tone)}">${b.spinner ? html`<span class="tc-spinner" aria-hidden="true"></span>` : ''}${b.text}</span>` : '';
-  const statusLine = (st, attrs) => html`<span class="tc-status"${attrs || ''}>${st.dot ? dot(st.dot) : ''}<span class="tc-status-text">${st.text}${st.code ? html` <code>${st.code}</code>` : ''}</span></span>`;
+  // A status whose text names {code} places it in the sentence; otherwise the code follows the text.
+  const statusText = (st) => st.code && st.text.includes('{code}')
+    ? st.text.split('{code}').map((part, i) => i ? [html`<code>${st.code}</code>`, part] : part)
+    : html`${st.text}${st.code ? html` <code>${st.code}</code>` : ''}`;
+  const statusLine = (st, attrs) => html`<span class="tc-status"${attrs || ''}>${st.dot ? dot(st.dot) : ''}<span class="tc-status-text">${statusText(st)}</span></span>`;
   const noticeLine = (n) => n ? html`<span class="tc-status" role="${n.tone === 'danger' ? 'alert' : 'status'}">${dot(n.tone === 'danger' ? 'danger' : 'warn')}<span class="tc-status-text">${n.text}</span></span>` : '';
   const versionLabel = (row) => {
     if (!row.version) return '';
@@ -4006,7 +4010,7 @@
     'row.menu': (a, el) => {
       const row = rowFor(a.target, a.id);
       if (!row || !row.menu.length) return;
-      const status = Kit.isPhone() ? (T3I18n.locale === 'en' ? row.status.text.toLowerCase() : row.status.text) : '';
+      const status = Kit.isPhone() ? (T3I18n.locale === 'en' ? row.status.text.toLowerCase() : row.status.text).replace('{code}', row.status.code || '') : '';
       const sub = row.version && status ? t('{version} · {status}', { version: row.version, status }) : row.version || status;
       Kit.menu(el, {
         label: t('{name} actions', { name: row.name }),

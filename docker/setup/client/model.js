@@ -686,7 +686,7 @@ const T3Model = (() => {
       } else {
         row.state = 'missing';
         if (isPackage || planned || !status.setup || status.setup.state === 'off') row.status.text = t('Not installed');
-        else row.status = { dot: null, text: t('Not installed · left out of'), code: 'T3_PREINSTALL' };
+        else row.status = { dot: null, text: t('Not installed · left out of {code}'), code: 'T3_PREINSTALL' };
         row.action = { cmd: cmd('install'), label: tc('button', 'Install'), icon: 'download' };
       }
       row.notice = distinctNotice(notice, row.status);

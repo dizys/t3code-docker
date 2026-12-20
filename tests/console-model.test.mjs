@@ -441,7 +441,7 @@ test("toolchains follow the same rules without sign-in", () => {
   const uv = tool(s, "uv");
   assert.equal(uv.state, "missing");
   assert.equal(uv.dim, true);
-  assert.deepEqual(plain(uv.status), { dot: null, text: "Not installed · left out of", code: "T3_PREINSTALL" });
+  assert.deepEqual(plain(uv.status), { dot: null, text: "Not installed · left out of {code}", code: "T3_PREINSTALL" });
   assert.equal(tool(statusWith({ toolchains: [toolchain("uv", { installed: false })], setup: { state: "off", items: [] } }), "uv").status.text, "Not installed");
 });
 

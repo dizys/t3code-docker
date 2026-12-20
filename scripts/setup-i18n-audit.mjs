@@ -77,7 +77,9 @@ const hashes = await page.evaluate(() => [...T3Routes.PAGES.map((p) => p.route),
 const routes = only ? hashes.filter((hash) => only.some((name) => hash === name || hash.startsWith(name + '/'))) : hashes;
 
 const collect = () => page.evaluate(() => {
-  const marked = (text) => /[⟦⟧]/.test(text);
+  // Every pseudo message has its vowels accented, so text a th() placeholder
+  // split from its brackets still reads as translated. English always has one.
+  const marked = (text) => /[⟦⟧]/.test(text) || !/[aeiouAEIOU]/.test(text);
   const visible = (el) => { if (!el || !(el instanceof Element)) return false; const style = getComputedStyle(el); if (style.visibility === 'hidden' || style.display === 'none') return false; return el.getClientRects().length > 0; };
   const skip = (el) => el.closest('code, pre, kbd, samp, textarea, [translate="no"], .tc-mono, .cm-editor, svg, script, style, [aria-hidden="true"]');
   const found = [];

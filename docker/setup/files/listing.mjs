@@ -10,6 +10,7 @@ import { internalName, sameEntry } from './walk.mjs';
 
 const decode = new TextDecoder('utf-8', { fatal: true });
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const modifiedTime = row => row._stat?.mtime.getTime() ?? Date.parse(0);
 export const fingerprint = value => '"' + createHash('sha256').update(JSON.stringify(value)).digest('base64url') + '"';
 export const access = async (value, flags) => fs.access(value, flags).then(() => true, () => false);
 export async function permissions(value) {
@@ -95,7 +96,7 @@ export function createListingService({ policy, sizes, git, rebuildable }) {
     entries.sort((a,b) => {
       if (sortKey === 'name' && (a.kind === 'folder') !== (b.kind === 'folder')) return a.kind === 'folder' ? -1 : 1;
       if (sortKey === 'size') { if (a.bytes === null || b.bytes === null) return a.bytes === b.bytes ? collator.compare(a.name,b.name) : a.bytes === null ? 1 : -1; }
-      const result = sortKey === 'size' ? a.bytes-b.bytes : sortKey === 'modified' ? Date.parse(a.modified||0)-Date.parse(b.modified||0) : collator.compare(a[sortKey],b[sortKey]);
+      const result = sortKey === 'size' ? a.bytes-b.bytes : sortKey === 'modified' ? modifiedTime(a)-modifiedTime(b) : collator.compare(a[sortKey],b[sortKey]);
       return result*direction || collator.compare(a.name,b.name);
     });
     const count = entries.length;

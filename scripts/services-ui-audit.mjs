@@ -3,9 +3,7 @@
 // All requests stay on the disposable loopback fixture, with no live sign-ins.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
-import { once } from 'node:events';
+import { startConsolePreview } from './lib/console-preview.mjs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 const require = createRequire(import.meta.url);
@@ -13,12 +11,8 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
 const output = process.env.T3_SERVICES_UI_OUTPUT || '/tmp/t3-pr119-evidence/ui';
 await fs.mkdir(output, { recursive: true });
-const reservation = createServer().listen(0, '127.0.0.1'); await once(reservation, 'listening');
-const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
-const server = spawn(process.execPath, ['scripts/console-preview.mjs', '--port', String(port)], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'] });
-let serverOutput = ''; server.stderr.on('data', chunk => { serverOutput += chunk; });
-const base = `http://127.0.0.1:${port}/__setup/`;
-const wait = async fn => { for (let i = 0; i < 100; i++) { if (await fn()) return; if (server.exitCode !== null) throw new Error(serverOutput); await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error('Fixture server did not start: ' + serverOutput); };
+const preview = await startConsolePreview();
+const base = preview.url;
 let browser;
 const checks = [];
 const geometry = () => {
@@ -39,7 +33,6 @@ const geometry = () => {
   return issues;
 };
 try {
-  await wait(async () => { try { return (await fetch(base)).ok; } catch { return false; } });
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
   for (const [width, height, theme, embedded, fontSize] of [[1440,1000,'light',false,16],[390,844,'dark',false,16],[1198,878,'dark',true,16],[360,800,'light',false,20]]) {
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' });
@@ -295,5 +288,5 @@ try {
   }
   await fs.writeFile(path.join(output, 'results.json'), JSON.stringify(checks, null, 2) + '\n');
 } finally {
-  await browser?.close(); server.kill('SIGTERM'); if (server.exitCode === null) await once(server, 'exit');
+  try { await browser?.close(); } finally { await preview.close(); }
 }

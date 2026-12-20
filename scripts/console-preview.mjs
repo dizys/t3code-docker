@@ -31,7 +31,8 @@ const files = createFilesFixtures();
 const mcp = createMcpFixtures();
 const api = createSkillsFixtures();
 const storage = createStorageFixtures();
-const port = Number(process.argv[process.argv.indexOf('--port') + 1]) || 23785;
+const portArg = process.argv[process.argv.indexOf('--port') + 1];
+const port = portArg === '0' ? 0 : Number(portArg) || 23785;
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/__console-screens-host') {
@@ -58,7 +59,11 @@ const server = http.createServer(async (req, res) => {
   if (result.body?.etag && req.headers['if-none-match'] === result.body.etag) { res.writeHead(304, { ETag: result.body.etag }); res.end(); return; }
   res.writeHead(result.status || 200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...result.headers });
   res.end(result.raw || JSON.stringify(result.body));
-}).listen(port, '127.0.0.1', () => console.log(`Fixture console: http://127.0.0.1:${port}/__setup/#instructions/skills (all writes use disposable test state)`));
+}).listen(port, '127.0.0.1', () => {
+  const url = `http://127.0.0.1:${server.address().port}/__setup/`;
+  if (process.send) process.send(url);
+  else console.log(`Fixture console: ${url}#instructions/skills (all writes use disposable test state)`);
+});
 let stopping = false;
 const stop = async () => {
   if (stopping) return;
@@ -68,3 +73,4 @@ const stop = async () => {
 };
 process.on('SIGTERM', () => void stop());
 process.on('SIGINT', () => void stop());
+process.on('disconnect', () => void stop());

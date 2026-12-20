@@ -154,8 +154,10 @@ lifecycle, Tailscale sign-in states, routes, lost-response recovery and layout.
 It performs no live sign-in. Output defaults to `/tmp/t3-pr119-evidence/ui`
 (`T3_SERVICES_UI_OUTPUT` overrides it).
 
-`access-fixture-audit.mjs` owns a disposable preview and runs the Access audit,
-then stops the preview. Use it when you do not need a persistent review server.
+CI runs Services alongside `access-fixture-audit.mjs`, each on its own loopback
+port with separate fixture state. The Access script runs the Access audit and
+then the form draft checks on the same preview. CI waits for both scripts and
+uploads available evidence even if either fails.
 
 Access checks device rename/revoke/pairing, delayed and failed responses,
 repeated submissions, stale polls and incomplete refreshes. It covers both

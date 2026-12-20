@@ -98,8 +98,17 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/services-ui" --no-package-lock --no-save playwright-core@1.56.1
           export NODE_PATH="$RUNNER_TEMP/services-ui/node_modules"
-          node scripts/services-ui-audit.mjs
-          node scripts/access-fixture-audit.mjs
+          # Give each audit a process group so cancellation also stops its children.
+          set -m
+          node scripts/services-ui-audit.mjs &
+          services=$!
+          node scripts/access-fixture-audit.mjs &
+          access=$!
+          trap 'kill -- -"$services" -"$access" 2>/dev/null || true; wait; exit 1' INT TERM
+          status=0
+          wait "$services" || { echo "::error::Services audit failed ($?)"; status=1; }
+          wait "$access" || { echo "::error::Access or draft audit failed ($?)"; status=1; }
+          exit "$status"
       - name: Every console page speaks the chosen language
         env:
           CHROME_PATH: /usr/bin/google-chrome

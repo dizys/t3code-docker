@@ -127,7 +127,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
       retains: store.domain === "user" ? "Installed tools, application data and Vault entries are retained. Configuration recovery cannot undo application data changes." : action === 'uninstall' ? 'Saved settings, SSH host keys and provider identities are kept for reinstall. Software still needed by another service is kept. User Mise tools are unchanged.' : "Host and provider identities and previous verified artifacts are retained.",
       packageManager: candidate.artifact?.manager || previous?.artifact?.manager || null,
       requiresFallback: store.domain === 'system' && Boolean(previous?.enabled) && ['edit', 'update', 'migrate', 'restart', 'disable', 'stop', 'remove', 'uninstall', 'sign-out', 'unserve'].includes(action),
-      routes: consumers.map(item => item.name || item.id), network: id === 'tailscale' && (selected?.networkMode === 'kernel' || previous?.config.networkMode === 'kernel') ? 'Full networking affects every program in this container. Services manages tailnet routes and split DNS, restores deployment DNS when disconnected, and blocks unsolicited inbound traffic to ordinary listeners. Incoming access uses explicit published routes and tailnet policy. ' + (id === 'tailscale' && selected?.networkMode === 'kernel' && selected?.exitNode ? 'Offers this container as an exit node: once approved in Tailscale, devices your tailnet policy allows can send internet traffic through this server’s public address. Their traffic to private, link-local and local networks is blocked. Subnet routing is not enabled.' : 'Exit nodes and subnet routing are not enabled.') : "Declaring a port does not publish it. Container port mappings and external network policy are managed separately." } });
+      routes: consumers.map(item => item.name || item.id), network: id === 'tailscale' && (selected?.networkMode === 'kernel' || previous?.config.networkMode === 'kernel') ? 'Full networking affects every program in this container. Services manages tailnet routes and split DNS, restores deployment DNS when disconnected, and blocks unsolicited inbound traffic to ordinary listeners. Incoming access uses explicit published routes and tailnet policy. ' + (id === 'tailscale' && selected?.networkMode === 'kernel' && selected?.exitNode ? 'Offers this container as an exit node: once approved in Tailscale, devices your tailnet policy allows can send internet traffic through this server’s public address. Their traffic to private, link-local and local networks is blocked; public addresses the server can reach stay reachable. Subnet routing is not enabled.' : 'Exit nodes and subnet routing are not enabled.') : "Declaring a port does not publish it. Container port mappings and external network policy are managed separately." } });
   };
   const stopService = async (id, grace) => {
     await supervisor.stop(id, grace);
@@ -242,6 +242,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
         const current = store.get(id);
         const details = await system.controlTailscale(current, action, op.plan.control);
         if (action === 'sign-out') await networking?.disconnected?.();
+        if (['sign-in', 'sign-out'].includes(action)) networking?.reapply?.();
         store.transaction(() => { store.put({ ...current, revision: current.revision + 1, details: { ...current.details, ...details }, lastOperationId: op.id }); const run = store.meta('run:' + id); if (run) store.setMeta('run:' + id, { ...run, revision: current.revision + 1 }); Object.assign(op, { state: 'succeeded', phase: 'succeeded', finishedAt: now(), updatedAt: now() }); store.saveOperation(op); store.event(op.id, { phase: 'succeeded' }); });
         return;
       }
@@ -308,6 +309,9 @@ export function createController({ store, supervisor, tools, secrets = async () 
         await observe(resource); finish(op, "succeeded"); return;
       }
       phase(op, "configure");
+      // Withdraw a running exit node before the daemon restarts without the
+      // full-networking filter. Failure keeps the previous, filtered setup.
+      if (store.domain === 'system' && id === 'tailscale' && live.up && original?.config.exitNode && !(resource.config.networkMode === 'kernel' && resource.config.exitNode)) await networking?.withdrawExitNode?.(original);
       if (action !== 'start') await stopService(id, resource.config.shutdownMs);
       if (store.domain === "system") {
         const details = await system.configureSystem(resource, system.paths);

@@ -188,13 +188,26 @@ address and the server's provider carries the bandwidth. Your tailnet policy
 decides which devices may use the exit node; `autogroup:internet` grants
 internet access only.
 
-Services also blocks exit-node traffic from reaching the server's
-surroundings: private ranges (`10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `fc00::/7`), link-local addresses (including cloud metadata
-at `169.254.169.254`), CGNAT (`100.64.0.0/10`), loopback and multicast. This
-covers Docker networks and the host's LAN. The inbound filter still keeps
-tailnet devices away from the container's own listeners. Use a dedicated
-subnet router if devices need the server's LAN.
+Exit-node traffic cannot reach the server's private surroundings. Tailscale
+already refuses private (RFC 1918), link-local, CGNAT and multicast
+destinations and the subnets the container is attached to. Services adds its
+own forward filter, independent of the Tailscale version, for those ranges
+plus unique-local IPv6 (`fc00::/7`), loopback, reserved ranges and Azure's
+platform address `168.63.129.16`. This covers Docker networks, the host's LAN
+and cloud metadata at `169.254.169.254`. The inbound filter still keeps tailnet
+devices away from the container's own listeners. Use a dedicated subnet router
+if devices need the server's LAN.
+
+Two limits remain:
+
+- **Public addresses near the server are still reachable.** Anything the
+  server reaches at a public address can be reached through the exit node,
+  including the host's own public address and provider services on public
+  addresses. Restrict exit-node use in your tailnet policy if that matters.
+- **Exit-node DNS uses the container's resolver.** Devices using the exit
+  node resolve names through it, so they may learn the private addresses of
+  Docker-internal names such as other Compose services. They still cannot
+  connect to those addresses.
 
 Only IPv4 is forwarded unless the deployment provides IPv6 forwarding and
 an IPv6 network. Turning the option off, or switching to published routes

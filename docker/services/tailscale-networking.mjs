@@ -25,13 +25,16 @@ services:
     sysctls:
       net.ipv4.ip_forward: "1"
 `;
-// Traffic a tailnet device sends through this container may only leave for
-// the internet. These cover this server's private, link-local, CGNAT (cloud
-// metadata included), loopback and multicast neighbours.
+// Forwarded tailnet traffic must not reach this server's surroundings.
+// Tailscale's own exit-node filter already drops RFC 1918, link-local, CGNAT
+// and multicast. This owned filter repeats that independently of the daemon
+// version and adds what it misses: unique-local IPv6, reserved ranges and
+// Azure's platform address.
 export const BLOCKED_FORWARD = [
-  ['ip', '0.0.0.0', 8], ['ip', '10.0.0.0', 8], ['ip', '100.64.0.0', 10], ['ip', '127.0.0.0', 8], ['ip', '169.254.0.0', 16], ['ip', '172.16.0.0', 12], ['ip', '192.168.0.0', 16], ['ip', '224.0.0.0', 3],
+  ['ip', '0.0.0.0', 8], ['ip', '10.0.0.0', 8], ['ip', '100.64.0.0', 10], ['ip', '127.0.0.0', 8], ['ip', '168.63.129.16', 32], ['ip', '169.254.0.0', 16], ['ip', '172.16.0.0', 12], ['ip', '192.168.0.0', 16], ['ip', '224.0.0.0', 3],
   ['ip6', 'fc00::', 7], ['ip6', 'fe80::', 10], ['ip6', 'ff00::', 8],
 ];
+const SOCKET = '--socket=/run/t3code-services/tailscale.sock';
 const matchInterface = { match: { op: '==', left: { meta: { key: 'iifname' } }, right: INTERFACE } };
 const expectedChains = {
   input: [
@@ -158,15 +161,31 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     try { await dns.restore(); } catch { message += ' DNS cleanup also needs attention; its original backup was retained.'; }
     return { mode: 'kernel', state: 'error', fatal: true, dns: 'deployment', message };
   };
+  const cliFor = async resource => { const cli = resource.artifact.path + '/tailscale'; await verifyExecutable(cli, { directory: false }); return cli; };
+  const advertisesExit = async cli => (JSON.parse((await run(cli, [SOCKET, 'debug', 'prefs'])).stdout).AdvertiseRoutes || []).some(route => ['0.0.0.0/0', '::/0'].includes(route));
+  // Withdraw and confirm. Published-routes mode has no forward filter, so a
+  // leftover exit node there must never be assumed gone.
+  const withdrawExitNode = async resource => {
+    const cli = await cliFor(resource);
+    if (!(await advertisesExit(cli))) return;
+    await run(cli, [SOCKET, 'set', '--advertise-exit-node=false']);
+    if (await advertisesExit(cli)) throw new ServiceError('exit-node', 'Tailscale still advertises this container as an exit node. It was left in full networking; retry the change.');
+  };
   const observe = async (resource, process, connection, runId) => {
     const kernel = resource?.config.networkMode === 'kernel';
     if (!kernel || !resource.enabled || resource.uninstalled || resource.stoppedBoot === boot || !process.up) {
       await dns.restore(); dnsChecked = null;
-      // Published-routes mode never forwards. Withdraw an exit node left over
-      // from full networking, once per run.
+      // Published-routes mode must not forward. Withdraw an exit node left
+      // from full networking, once per run. An unreadable preference retries
+      // next time; one that is advertised and won't withdraw stops Tailscale.
       if (!kernel && resource?.enabled && process.up && connection?.state === 'Running' && preferencesRun !== runId) {
-        preferencesRun = runId;
-        try { const cli = resource.artifact.path + '/tailscale'; await verifyExecutable(cli, { directory: false }); await run(cli, ['--socket=/run/t3code-services/tailscale.sock', 'set', '--advertise-exit-node=false']); } catch {}
+        let cli = null, leftover = null;
+        try { cli = await cliFor(resource); leftover = await advertisesExit(cli); } catch {}
+        if (leftover === false) preferencesRun = runId;
+        else if (leftover === true) {
+          try { await run(cli, [SOCKET, 'set', '--advertise-exit-node=false']); if (await advertisesExit(cli)) throw new Error('still advertised'); preferencesRun = runId; }
+          catch { return { mode: 'userspace', state: 'error', fatal: true, dns: 'deployment', message: 'Tailscale still offered this container as an exit node, which published routes only cannot filter. Tailscale was stopped. Switch back to full networking, or retry.' }; }
+        }
       }
       // An unavailable supervisor is not proof that the daemon has stopped.
       if (!process.up && !process.unavailable) await removeFirewall();
@@ -181,10 +200,10 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     }
     const wantsExit = resource.config.exitNode === true;
     if (preferencesRun !== runId) {
-      const cli = resource.artifact.path + '/tailscale'; await verifyExecutable(cli, { directory: false });
+      const cli = await cliFor(resource);
       // Never advertise without forwarding: devices would lose their traffic.
       const advertise = wantsExit && Boolean((await requirements()).exitNode?.ready);
-      await run(cli, ['--socket=/run/t3code-services/tailscale.sock', 'set', '--accept-dns=false', '--accept-routes=false', '--hostname=' + resource.config.hostname, '--advertise-exit-node=' + advertise]);
+      await run(cli, [SOCKET, 'set', '--accept-dns=false', '--accept-routes=false', '--hostname=' + resource.config.hostname, '--advertise-exit-node=' + advertise]);
       preferencesRun = runId; advertised = advertise;
     }
     const exitNode = !wantsExit ? {} : { exitNode: !advertised ? { state: 'blocked', message: 'IPv4 forwarding is off in this container, so it is not offered as an exit node.' } : connection.exitNodeOffered ? { state: 'offered', message: 'Offered as an exit node. Devices your tailnet policy allows can send internet traffic through this server.' } : { state: 'needs-approval', message: 'Advertised as an exit node. Approve it in the Tailscale admin console before devices can use it.' } };
@@ -202,5 +221,7 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     }
     return { mode: 'kernel', state: 'ready', dns: 'ready', suffix, inbound: 'published-routes', interface: INTERFACE, ...exitNode, message: 'All programs can reach tailnet peers. MagicDNS is verified; incoming access uses published Services routes.' };
   };
-  return { requirements, validate, prepare, stopped, observe, needsStopConfirmation: () => Boolean(store.meta(KEY) || dns.owned()), disconnected: () => dns.restore(), orphaned: async () => { if (!store.get('tailscale') && (store.meta(KEY) || dns.owned())) await stopped(); }, close: async () => { await dns.restore(); await dns.close(); } };
+  // Sign-in and sign-out can reset preferences inside the same run.
+  const reapply = () => { preferencesRun = null; };
+  return { requirements, validate, prepare, stopped, observe, withdrawExitNode, reapply, needsStopConfirmation: () => Boolean(store.meta(KEY) || dns.owned()), disconnected: () => dns.restore(), orphaned: async () => { if (!store.get('tailscale') && (store.meta(KEY) || dns.owned())) await stopped(); }, close: async () => { await dns.restore(); await dns.close(); } };
 }

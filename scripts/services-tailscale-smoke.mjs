@@ -143,8 +143,13 @@ if (phase === 'install-peer' || phase === 'install-client') {
   assert.notEqual(after.observation.run.runId, previous);
   assert.equal(after.observation.exit.runId, previous);
   assert.notEqual(after.observation.exit.exitCode, 0);
+} else if (phase === 'subnet-on') {
+  // Test-only: an approved subnet route makes Tailscale's own filter accept
+  // the private destination, leaving the owned forward filter to refuse it.
+  await cli(['set', '--advertise-routes=' + process.argv[3], '--advertise-exit-node=true']);
 } else if (phase === 'exit-on' || phase === 'exit-off') {
   const on = phase === 'exit-on', before = await tail();
+  if (!on) await cli(['set', '--advertise-routes=', '--advertise-exit-node=true']);
   await apply('system', { action: 'edit', id: 'tailscale', expectedRevision: before.revision, configuration: { hostname: before.config.hostname, enabled: true, networkMode: 'kernel', exitNode: on } });
   // An edit restarts the daemon; wait for the new run to be fully ready.
   await until('the edited run is ready', async () => { const value = await tail(), observed = value?.observation; return observed?.networking?.state === 'ready' && observed.networking.dns === 'ready' && observed.process?.up === true && observed.run?.revision === value.revision && observed.run.runId !== before.observation.run.runId; });
@@ -162,14 +167,15 @@ if (phase === 'install-peer' || phase === 'install-client') {
   const client = JSON.parse(await fs.readFile('/tmp/tailscale-fixture-client.json', 'utf8')), address = client.ips.find(ip => net.isIP(ip) === 4);
   const [wan, lan, clientWan] = process.argv.slice(3);
   await until('the container is an exit node option', async () => Object.values(JSON.parse((await cli(['status', '--json'])).stdout).Peer || {}).some(peer => peer.TailscaleIPs?.includes(address) && peer.ExitNodeOption === true));
-  await cli(['set', '--exit-node=' + address, '--exit-node-allow-lan-access=false']);
+  await until('the private subnet route reaches this peer', async () => Object.values(JSON.parse((await cli(['status', '--json'])).stdout).Peer || {}).some(peer => peer.TailscaleIPs?.includes(address) && (peer.PrimaryRoutes || []).includes(lan.replace(/\.\d+$/, '.0/24'))));
+  await cli(['set', '--exit-node=' + address, '--exit-node-allow-lan-access=false', '--accept-routes=true']);
   try {
     // The stand-in echoes the source it saw: the container's address proves
     // the request went through the exit node and was masqueraded there.
     assert.equal(await until('internet traffic through the exit node', async () => await httpGet('http://' + wan + ':8080')), clientWan);
-    await assert.rejects(httpGet('http://' + lan + ':8080'), 'private networks beside the exit node stay unreachable');
+    await assert.rejects(httpGet('http://' + lan + ':8080'), 'the owned forward filter refuses a private neighbour even when Tailscale routes it');
     await assert.rejects(tcp(clientWan, 9188), 'the exit node does not expose the container’s own listeners');
-  } finally { await cli(['set', '--exit-node=']); }
+  } finally { await cli(['set', '--exit-node=', '--accept-routes=false']); }
 } else if (phase === 'disabled') {
   const value = await until('disabled service observation', async () => { const value = await tail(); return value?.observation.state === 'disabled' && value; });
   assert.equal(value.enabled, false); await assert.rejects(fs.access('/sys/class/net/tailscale0')); await ordinary();

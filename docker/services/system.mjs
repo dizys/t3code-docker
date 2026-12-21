@@ -129,7 +129,9 @@ export async function controlTailscale(resource, action, configuration = {}) {
     // Reattach to an existing ceremony after controller/container restart.
     if (state.state === 'Running' || state.authUrl) return { authGeneration: Date.now() };
     // `up` refuses to run unless it repeats every non-default preference.
-    try { await invoke(['up', '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--advertise-exit-node=' + (resource.config.networkMode === 'kernel' && resource.config.exitNode === true), '--timeout=5s']); }
+    // Sign in without an exit node; full networking re-advertises it once
+    // forwarding is confirmed.
+    try { await invoke(['up', '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--advertise-exit-node=false', '--timeout=5s']); }
     catch { /* up times out normally while waiting for browser sign-in. */ }
     const after = await tailscaleStatus(resource);
     if (!after.authUrl && after.state !== 'Running') throw new ServiceError('authentication', 'Tailnet sign-in could not start. Check connector status before retrying.');

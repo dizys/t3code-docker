@@ -12,6 +12,7 @@ import { lookup } from 'node:dns/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { serviceRequest } from '/opt/t3-services/client.mjs';
 import { containerBoot } from '/opt/t3-services/paths.mjs';
+import { ownedFirewall } from '/opt/t3-services/tailscale-networking.mjs';
 
 const phase = process.argv[2], exec = promisify(execFile), receipt = '/home/t3/.t3/tailscale-fixture-receipt.json', boot = containerBoot();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -142,6 +143,33 @@ if (phase === 'install-peer' || phase === 'install-client') {
   assert.notEqual(after.observation.run.runId, previous);
   assert.equal(after.observation.exit.runId, previous);
   assert.notEqual(after.observation.exit.exitCode, 0);
+} else if (phase === 'exit-on' || phase === 'exit-off') {
+  const on = phase === 'exit-on', before = await tail();
+  await apply('system', { action: 'edit', id: 'tailscale', expectedRevision: before.revision, configuration: { hostname: before.config.hostname, enabled: true, networkMode: 'kernel', exitNode: on } });
+  // An edit restarts the daemon; wait for the new run to be fully ready.
+  await until('the edited run is ready', async () => { const value = await tail(), observed = value?.observation; return observed?.networking?.state === 'ready' && observed.networking.dns === 'ready' && observed.process?.up === true && observed.run?.revision === value.revision && observed.run.runId !== before.observation.run.runId; });
+  const advertised = async () => (JSON.parse((await cli(['debug', 'prefs'])).stdout).AdvertiseRoutes || []).filter(route => ['0.0.0.0/0', '::/0'].includes(route)).length;
+  assert.equal(await advertised(), on ? 2 : 0, on ? 'the exit node is advertised' : 'turning it off withdraws the exit node');
+  // The real nft output must match the owned shape, forward filter included.
+  assert.ok(ownedFirewall(JSON.parse((await exec('/usr/sbin/nft', ['-j', 'list', 'table', 'inet', 't3code_tailscale'])).stdout)));
+  const observed = (await tail()).observation.networking;
+  if (on) assert.equal(observed.exitNode?.state, 'needs-approval', JSON.stringify(observed)); else assert.equal(observed.exitNode, undefined);
+} else if (phase === 'exit-approved') {
+  await until('Tailscale reports the approved exit node', async () => (await tail())?.observation?.networking?.exitNode?.state === 'offered');
+} else if (phase === 'exit-use') {
+  // Peer side: route through the container, reach the internet stand-in, and
+  // stay away from the container's private neighbours and own listeners.
+  const client = JSON.parse(await fs.readFile('/tmp/tailscale-fixture-client.json', 'utf8')), address = client.ips.find(ip => net.isIP(ip) === 4);
+  const [wan, lan, clientWan] = process.argv.slice(3);
+  await until('the container is an exit node option', async () => Object.values(JSON.parse((await cli(['status', '--json'])).stdout).Peer || {}).some(peer => peer.TailscaleIPs?.includes(address) && peer.ExitNodeOption === true));
+  await cli(['set', '--exit-node=' + address, '--exit-node-allow-lan-access=false']);
+  try {
+    // The stand-in echoes the source it saw: the container's address proves
+    // the request went through the exit node and was masqueraded there.
+    assert.equal(await until('internet traffic through the exit node', async () => await httpGet('http://' + wan + ':8080')), clientWan);
+    await assert.rejects(httpGet('http://' + lan + ':8080'), 'private networks beside the exit node stay unreachable');
+    await assert.rejects(tcp(clientWan, 9188), 'the exit node does not expose the container’s own listeners');
+  } finally { await cli(['set', '--exit-node=']); }
 } else if (phase === 'disabled') {
   const value = await until('disabled service observation', async () => { const value = await tail(); return value?.observation.state === 'disabled' && value; });
   assert.equal(value.enabled, false); await assert.rejects(fs.access('/sys/class/net/tailscale0')); await ordinary();

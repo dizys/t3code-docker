@@ -116,7 +116,7 @@ export async function tailscaleStatus(resource) {
   try {
     const { stdout } = await command(resource.artifact.path + "/tailscale", ["--socket=/run/t3code-services/tailscale.sock", "status", "--json"]);
     const result = JSON.parse(stdout);
-    return { state: result.BackendState, ips: result.TailscaleIPs || [], dnsName: result.Self?.DNSName || null, dnsSuffix: result.CurrentTailnet?.MagicDNSSuffix || null, magicDNSEnabled: result.CurrentTailnet?.MagicDNSEnabled === true, authUrl: typeof result.AuthURL === "string" && /^https:\/\/(?:login\.tailscale\.com|controlplane\.tailscale\.com)\//.test(result.AuthURL) ? result.AuthURL : null };
+    return { state: result.BackendState, ips: result.TailscaleIPs || [], dnsName: result.Self?.DNSName || null, dnsSuffix: result.CurrentTailnet?.MagicDNSSuffix || null, magicDNSEnabled: result.CurrentTailnet?.MagicDNSEnabled === true, exitNodeOffered: result.Self?.ExitNodeOption === true || (result.Self?.AllowedIPs || []).some(prefix => ['0.0.0.0/0', '::/0'].includes(prefix)), authUrl: typeof result.AuthURL === "string" && /^https:\/\/(?:login\.tailscale\.com|controlplane\.tailscale\.com)\//.test(result.AuthURL) ? result.AuthURL : null };
   } catch { return { state: "Unavailable", ips: [], dnsName: null, authUrl: null }; }
 }
 
@@ -128,7 +128,8 @@ export async function controlTailscale(resource, action, configuration = {}) {
     const state = await tailscaleStatus(resource);
     // Reattach to an existing ceremony after controller/container restart.
     if (state.state === 'Running' || state.authUrl) return { authGeneration: Date.now() };
-    try { await invoke(['up', '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--timeout=5s']); }
+    // `up` refuses to run unless it repeats every non-default preference.
+    try { await invoke(['up', '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--advertise-exit-node=' + (resource.config.networkMode === 'kernel' && resource.config.exitNode === true), '--timeout=5s']); }
     catch { /* up times out normally while waiting for browser sign-in. */ }
     const after = await tailscaleStatus(resource);
     if (!after.authUrl && after.state !== 'Running') throw new ServiceError('authentication', 'Tailnet sign-in could not start. Check connector status before retrying.');

@@ -12,7 +12,7 @@ import { openStore, ServiceError } from '../docker/services/store.mjs';
 import { systemDefinition } from '../docker/services/definition.mjs';
 import { createDNSRelay, question, tailnetQuestion, exchangeDNS } from '../docker/services/dns-relay.mjs';
 import { createManagedDNS, resolverConfiguration } from '../docker/services/managed-dns.mjs';
-import { createTailscaleNetworking, ownedFirewall } from '../docker/services/tailscale-networking.mjs';
+import { createTailscaleNetworking, ownedFirewall, BLOCKED_FORWARD } from '../docker/services/tailscale-networking.mjs';
 import { createController } from '../docker/services/controller.mjs';
 
 const original = '# Docker DNS\nnameserver 127.0.0.11\nsearch workspace.internal\noptions ndots:0 rotate\n';
@@ -232,8 +232,11 @@ function firewall() {
     { chain: { family: 'inet', table: 't3code_tailscale', name: 'input', type: 'filter', hook: 'input', prio: -10, policy: 'accept' } },
     { rule: { family: 'inet', table: 't3code_tailscale', chain: 'input', expr: [face, structuredClone(nativeStateMatch), { accept: null }] } },
     { rule: { family: 'inet', table: 't3code_tailscale', chain: 'input', expr: [face, { drop: null }] } },
+    { chain: { family: 'inet', table: 't3code_tailscale', name: 'forward', type: 'filter', hook: 'forward', prio: -10, policy: 'accept' } },
+    ...BLOCKED_FORWARD.map(([protocol, addr, len]) => ({ rule: { family: 'inet', table: 't3code_tailscale', chain: 'forward', expr: [face, { match: { op: '==', left: { payload: { protocol, field: 'daddr' } }, right: { prefix: { addr, len } } } }, { drop: null }] } })),
   ] };
 }
+const forwardAt = value => value.nftables.findIndex(item => item.chain?.name === 'forward');
 test('the owned filter accepts native nftables state flags and equivalent positive sets without mutation', () => {
   const value = firewall(), before = structuredClone(value);
   assert.equal(ownedFirewall(value), true); assert.deepEqual(value, before);
@@ -262,13 +265,23 @@ test('the owned filter rejects negation, extra states, dormant tables and extern
     value => { value.nftables[1].chain.prio = 0; },
     value => { value.nftables[1].chain.table = 'another-table'; },
     value => { value.nftables[2].rule.family = 'ip'; },
+    // The forward filter keeps exit-node traffic away from this server's neighbours.
+    value => { value.nftables = value.nftables.filter(item => item.chain?.name !== 'forward' && item.rule?.chain !== 'forward'); },
+    value => { value.nftables[forwardAt(value)].chain.prio = 0; },
+    value => { value.nftables[forwardAt(value)].chain.policy = 'drop'; },
+    value => { value.nftables[forwardAt(value)].chain.hook = 'input'; },
+    value => { value.nftables.splice(forwardAt(value) + 1, 1); },
+    value => { value.nftables[forwardAt(value) + 1].rule.expr[2] = { accept: null }; },
+    value => { value.nftables[forwardAt(value) + 2].rule.expr[1].match.right.prefix.len = 32; },
+    value => { value.nftables[forwardAt(value) + 2].rule.expr[1].match.op = '!='; },
+    value => { value.nftables.at(-1).rule.chain = 'input'; },
   ]) {
     const value = firewall(); change(value); assert.equal(ownedFirewall(value), false, change.toString());
   }
 });
 async function networkFixture(t, extra = {}) {
   const f = await fixture(t), calls = [], events = [];
-  let table = null, failProbe = false;
+  let table = null, failProbe = false, forwarding = extra.forwarding ?? '1\n';
   const dns = { preflight: async () => { events.push('dns-preflight'); }, activate: async () => { events.push('dns-activate'); }, restore: async () => { events.push('dns-restore'); }, owned: () => false, close: async () => {} };
   const run = async (file, args) => {
     calls.push([file, args]);
@@ -281,13 +294,50 @@ async function networkFixture(t, extra = {}) {
     if (file.endsWith('/ip')) return { stdout: JSON.stringify(args.includes('link') ? [{ ifname: 'tailscale0', flags: ['UP'] }] : [{ dev: 'tailscale0' }]) };
     return { stdout: '' };
   };
-  const io = { stat: async file => { if (file.startsWith('/sys/')) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return { isCharacterDevice: () => true }; }, access: async () => {}, readFile: async () => 'CapEff:\t0000000000001000\n', readlink: async () => 'net:[fixture-one]' };
-  const manager = createTailscaleNetworking({ store: f.store, boot: 'one', env: { T3_TAILSCALE_NETWORKING: '1' }, io, run, dns, verifyExecutable: async () => {}, probeDNS: async () => { events.push('dns-probe'); if (failProbe) throw new Error('unreachable'); }, ...extra });
+  const io = { stat: async file => { if (file.startsWith('/sys/')) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return { isCharacterDevice: () => true }; }, access: async () => {}, readFile: async file => file.startsWith('/proc/sys/net/') ? (file.endsWith('ip_forward') ? forwarding : '0\n') : 'CapEff:\t0000000000001000\n', readlink: async () => 'net:[fixture-one]' };
+  const { forwarding: _forwarding, ...options } = extra;
+  const manager = createTailscaleNetworking({ store: f.store, boot: 'one', env: { T3_TAILSCALE_NETWORKING: '1' }, io, run, dns, verifyExecutable: async () => {}, probeDNS: async () => { events.push('dns-probe'); if (failProbe) throw new Error('unreachable'); }, ...options });
   const resource = { id: 'tailscale', kind: 'service', revision: 1, enabled: true, config: systemDefinition('tailscale', { enabled: true, networkMode: 'kernel' }), artifact: { path: '/fixture/tailscale' } };
   const connection = { state: 'Running', ips: ['100.64.0.9'], dnsName: 'self.test.ts.net.', dnsSuffix: 'test.ts.net', magicDNSEnabled: true };
   f.store.put(resource);
   return { ...f, manager, resource, connection, calls, events, failProbe: () => { failProbe = true; }, changeFilter: () => { table.nftables[3].rule.expr = [{ accept: null }]; } };
 }
+const preferences = f => f.calls.filter(([file]) => file.endsWith('/tailscale')).map(([, args]) => args.slice(1));
+test('an exit node needs full networking and IPv4 forwarding before anything is advertised', async t => {
+  assert.equal(systemDefinition('tailscale', { networkMode: 'kernel' }).exitNode, undefined, 'off is not saved, so existing configurations stay unchanged');
+  assert.equal(systemDefinition('tailscale', { networkMode: 'kernel', exitNode: true }).exitNode, true);
+  for (const input of [{ exitNode: true }, { networkMode: 'userspace', exitNode: true }, { networkMode: 'kernel', exitNode: 'yes' }]) assert.throws(() => systemDefinition('tailscale', input), error => error.field === 'exitNode');
+  const off = await networkFixture(t, { forwarding: '0\n' }), requirements = await off.manager.requirements({ fresh: true });
+  assert.equal(requirements.ready, true); assert.equal(requirements.exitNode.ready, false); assert.match(requirements.exitNode.compose, /net\.ipv4\.ip_forward: "1"/);
+  await off.manager.validate({ networkMode: 'kernel' });
+  await assert.rejects(off.manager.validate({ networkMode: 'kernel', exitNode: true }), error => error.code === 'deployment-required' && error.field === 'exitNode');
+  // Forwarding lost after saving: report it and never advertise.
+  const exit = { ...off.resource, config: { ...off.resource.config, exitNode: true } };
+  await off.manager.prepare(exit);
+  const blocked = await off.manager.observe(exit, { up: true }, off.connection, 'run-one');
+  assert.equal(blocked.state, 'ready'); assert.equal(blocked.exitNode.state, 'blocked');
+  assert.deepEqual(preferences(off), [['set', '--accept-dns=false', '--accept-routes=false', '--hostname=t3code', '--advertise-exit-node=false']]);
+});
+test('a ready exit node is advertised once per run and reports Tailscale approval honestly', async t => {
+  const f = await networkFixture(t), exit = { ...f.resource, config: { ...f.resource.config, exitNode: true } };
+  assert.equal((await f.manager.requirements({ fresh: true })).exitNode.ready, true);
+  await f.manager.validate(exit.config); await f.manager.prepare(exit);
+  assert.equal((await f.manager.observe(exit, { up: true }, f.connection, 'run-one')).exitNode.state, 'needs-approval');
+  const offered = await f.manager.observe(exit, { up: true }, { ...f.connection, exitNodeOffered: true }, 'run-one');
+  assert.equal(offered.exitNode.state, 'offered'); assert.equal(offered.dns, 'ready');
+  assert.deepEqual(preferences(f), [['set', '--accept-dns=false', '--accept-routes=false', '--hostname=t3code', '--advertise-exit-node=true']]);
+  // Turning it off restarts the daemon; the new run withdraws the advertisement.
+  const plain = await f.manager.observe(f.resource, { up: true }, f.connection, 'run-two');
+  assert.equal(plain.exitNode, undefined); assert.deepEqual(preferences(f).at(-1).at(-1), '--advertise-exit-node=false');
+});
+test('published-routes mode withdraws an exit node left from full networking, once per run', async t => {
+  const f = await networkFixture(t), userspace = { ...f.resource, config: systemDefinition('tailscale', { enabled: true }) };
+  await f.manager.observe(userspace, { up: true }, { state: 'NeedsLogin' }, 'run-one');
+  assert.deepEqual(preferences(f), [], 'nothing to change before sign-in');
+  for (let i = 0; i < 2; i++) assert.equal((await f.manager.observe(userspace, { up: true }, f.connection, 'run-one')).mode, 'userspace');
+  assert.deepEqual(preferences(f), [['set', '--advertise-exit-node=false']]);
+  assert.ok(!f.calls.some(([file]) => file.endsWith('/nft')), 'published-routes mode never touches the kernel firewall');
+});
 test('ordinary deployments perform no network probes and userspace never requests extra permissions', async t => {
   const f = await fixture(t); let reads = 0;
   const manager = createTailscaleNetworking({ ...f, boot: 'one', env: {}, io: new Proxy({}, { get: () => async () => { reads++; throw new Error('unexpected network probe'); } }) });

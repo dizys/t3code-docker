@@ -155,11 +155,53 @@ loopback DNS relay. Custom services retain their ordinary user privileges.
 Unsolicited inbound traffic through the kernel interface is blocked; replies
 to outgoing connections are allowed. Explicit Tailscale TCP Serve routes retain
 their existing forwarding behavior. Binding an application to `0.0.0.0` alone
-does not publish it to the tailnet. Full mode does not enable exit nodes, subnet
-route acceptance or IP forwarding.
+does not publish it to the tailnet. Full mode does not accept or offer subnet
+routes, and it offers an exit node only when you turn that on (below).
+
+### Offering the container as an exit node
+
+With full container networking, **Offer this container as an exit node** in
+**Setup → Services → Tailscale → Edit configuration** lets other tailnet
+devices send their internet traffic through this server. It is off by default.
+
+1. Turn it on, review and apply. Tailscale restarts and advertises the exit
+   node. The editor first checks that the container forwards IPv4. Docker hosts
+   usually pass IPv4 forwarding through already. If not, merge this into the
+   service and recreate the container:
+
+   ```yaml
+   services:
+     t3code:
+       sysctls:
+         net.ipv4.ip_forward: "1"
+   ```
+
+2. Approve the exit node in the Tailscale admin console (**Machines → the
+   device → Edit route settings → Use as exit node**), or let an
+   `autoApprovers` entry in your tailnet policy approve it. The Tailscale
+   inspector in Services shows **Approve it in the Tailscale admin console**
+   until then, and **Offered to your tailnet** afterwards.
+3. On a device, choose this container in Tailscale's exit node menu.
+
+Traffic leaves through the server's public address, so websites see that
+address and the server's provider carries the bandwidth. Your tailnet policy
+decides which devices may use the exit node; `autogroup:internet` grants
+internet access only.
+
+Services also blocks exit-node traffic from reaching the server's
+surroundings: private ranges (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `fc00::/7`), link-local addresses (including cloud metadata
+at `169.254.169.254`), CGNAT (`100.64.0.0/10`), loopback and multicast. This
+covers Docker networks and the host's LAN. The inbound filter still keeps
+tailnet devices away from the container's own listeners. Use a dedicated
+subnet router if devices need the server's LAN.
+
+Only IPv4 is forwarded unless the deployment provides IPv6 forwarding and
+an IPv6 network. Turning the option off, or switching to published routes
+only, withdraws the exit node.
 
 Stopping, disabling, signing out or losing the Tailscale connection restores
-deployment DNS. Stop/disable removes the owned inbound filter after the daemon
+deployment DNS. Stop/disable removes the owned inbound and forward filters after the daemon
 is confirmed stopped. Controller restart reattaches to the existing desired
 run; container restart resumes enabled services. DNS changes are journaled
 before writing and verified afterward, including recovery from interrupted

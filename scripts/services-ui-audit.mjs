@@ -62,7 +62,7 @@ try {
       }
       if (tailnetOverride) for (const service of body.services) if (service.domain === 'system' && service.id === 'tailscale') {
         service.observation.connection = { ...tailnetOverride };
-        if (service.config.networkMode === 'kernel') service.observation.networking = { mode: 'kernel', state: ({ Running: 'ready', NeedsLogin: 'needs-login', NeedsMachineAuth: 'needs-approval', Unavailable: 'error' })[tailnetOverride.state] || 'connecting', dns: tailnetOverride.state === 'Running' ? 'ready' : 'deployment', message: 'Disposable networking status fixture.' };
+        if (service.config.networkMode === 'kernel') service.observation.networking = { mode: 'kernel', state: ({ Running: 'ready', NeedsLogin: 'needs-login', NeedsMachineAuth: 'needs-approval', Unavailable: 'error' })[tailnetOverride.state] || 'connecting', dns: tailnetOverride.state === 'Running' ? 'ready' : 'deployment', message: 'Disposable networking status fixture.', ...(tailnetOverride.exitNode ? { exitNode: tailnetOverride.exitNode } : {}) };
       }
       await route.fulfill({ json: body });
     });
@@ -180,9 +180,28 @@ try {
     await tailnetEditor.getByRole('button', { name: 'Check again', exact: true }).click();
     await tailnetEditor.getByText('Deployment ready', { exact: true }).waitFor();
     await shot('tailscale-networking-ready');
+    // Exit node: offered only with full networking, and only with IPv4 forwarding.
+    const exitNode = tailnetEditor.getByRole('checkbox', { name: 'Offer this container as an exit node', exact: true });
+    await exitNode.check();
+    requirementsOverride = { ready: true, message: 'This deployment supports full networking.', compose: networkSettings, checks: [{ id: 'tun', label: 'TUN device', ok: true }], exitNode: { ready: false, ipv6: false, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: false }], compose: 'services:\n  t3code:\n    sysctls:\n      net.ipv4.ip_forward: "1"\n', message: 'IPv4 forwarding is off in this container. Add the setting below, recreate the container, then check again.' } };
+    await tailnetEditor.getByRole('button', { name: 'Check again', exact: true }).click();
+    await tailnetEditor.getByText(/IPv4 forwarding is off in this container/).waitFor();
+    assert.equal(await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).isDisabled(), true, 'an exit node without forwarding cannot be saved');
+    await tailnetEditor.locator('[data-key="svc-exit-deployment"] summary').click();
+    assert.match(await tailnetEditor.innerText(), /net\.ipv4\.ip_forward/);
+    await shot('tailscale-exit-node-forwarding');
+    await exitNode.uncheck();
+    assert.equal(await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).isDisabled(), false, 'turning the exit node off clears its requirement');
+    await exitNode.check();
+    requirementsOverride = null;
+    await tailnetEditor.getByRole('button', { name: 'Check again', exact: true }).click();
+    await tailnetEditor.getByText('Deployment ready', { exact: true }).waitFor();
+    assert.equal(await tailnetEditor.getByText(/IPv4 forwarding is off/).count(), 0);
+    await shot('tailscale-exit-node-ready');
     await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).click();
     const networkingReview = page.getByRole('dialog', { name: 'Review Tailscale', exact: true });
     assert.match(await networkingReview.innerText(), /Full container networking/); assert.match(await networkingReview.innerText(), /every program/);
+    assert.match(await networkingReview.innerText(), /Offers this container as an exit node/); assert.match(await networkingReview.innerText(), /private, link-local and local networks is blocked/);
     await networkingReview.getByRole('checkbox', { name: 'I have another way to reach Setup or this container.', exact: true }).check();
     await shot('tailscale-networking-review');
     const networkingSubmission = page.waitForResponse(response => new URL(response.url()).pathname === '/__setup/services/apply' && response.request().method() === 'POST');
@@ -235,7 +254,13 @@ try {
     await shot('tailscale-device-approval'); await authDialog.getByRole('button', { name: 'Close', exact: true }).click();
     tailnetOverride = { state: 'Unavailable' }; await refreshConnector();
     assert.deepEqual(await authLabels(), []); await page.keyboard.press('Escape');
-    tailnetOverride = { state: 'Running', signInPending: false }; await refreshConnector();
+    tailnetOverride = { state: 'Running', signInPending: false, exitNode: { state: 'needs-approval', message: 'Advertised as an exit node.' } }; await refreshConnector();
+    await tailnet.getByRole('button', { name: 'Tailscale', exact: true }).click();
+    await tailnetInspector.getByText('Approve it in the Tailscale admin console', { exact: true }).waitFor(); await shot('tailscale-exit-node-approval');
+    tailnetOverride = { ...tailnetOverride, exitNode: { state: 'offered', message: 'Offered as an exit node.' } }; await tailnetInspector.getByRole('button', { name: 'Close', exact: true }).click(); await refreshConnector();
+    await tailnet.getByRole('button', { name: 'Tailscale', exact: true }).click();
+    await tailnetInspector.getByText('Offered to your tailnet', { exact: true }).waitFor(); await shot('tailscale-exit-node-offered');
+    await tailnetInspector.getByRole('button', { name: 'Close', exact: true }).click();
     assert.deepEqual(await authLabels(), ['Sign out…']); await shot('tailscale-signed-in');
     await page.getByRole('menuitem', { name: 'Sign out…', exact: true }).click(); tailnetOverride = null;
     await page.getByRole('checkbox', { name: 'I have another way to reach Setup or this container.', exact: true }).check(); await button('Sign out connector').click();

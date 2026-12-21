@@ -54,3 +54,14 @@ test('stopped service actions contain Start and exclude Stop and Restart', () =>
   assert.equal(model.state({ observation: { state: 'uninstalled' }, removal: { softwareRemoved: true } }).label, 'Uninstalled');
   assert.equal(model.state({ observation: { state: 'uninstalled' } }).label, 'Software cached');
 });
+
+test('the exit-node row follows full networking, the saved choice and live approval', () => {
+  const row = (config, networking, extra = {}) => tailscale({ state: 'Running' }, { config: { networkMode: 'kernel', ...config }, observation: { state: 'running', networking, ...extra } });
+  assert.equal(model.exitNode(row({ networkMode: 'userspace' })), null, 'published-routes mode has no exit node');
+  assert.equal(model.exitNode({ ...row({}), id: 'openssh' }), null);
+  assert.equal(model.exitNode(row({})).state, 'off');
+  for (const [observed, expected] of [[undefined, 'unknown'], [{ state: 'needs-approval' }, 'needs-approval'], [{ state: 'offered' }, 'offered'], [{ state: 'blocked' }, 'blocked']]) {
+    assert.equal(model.exitNode(row({ exitNode: true }, { state: 'ready', exitNode: observed })).state, expected);
+  }
+  assert.equal(model.exitNode(row({ exitNode: true }, { state: 'ready', exitNode: { state: 'offered' } }, { lastKnown: true })).state, 'unknown', 'a stale snapshot never claims the exit node is offered');
+});

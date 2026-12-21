@@ -76,11 +76,15 @@ export function systemDefinition(id, input) {
     return { name: "SSH", port: input.port ?? 2222, listen: input.listen ?? "127.0.0.1", keys: input.keys.map(key => text(key, 16384, "keys")), enabled: Boolean(input.enabled), restart: "on-failure", shutdownMs: 10000, health: { kind: "tcp", port: input.port ?? 2222, intervalMs: 15000, graceMs: 5000 }, endpoints: [{ protocol: "ssh", port: input.port ?? 2222 }] };
   }
   if (id === "tailscale") {
-    object(input, ["hostname", "enabled", "networkMode"]);
+    object(input, ["hostname", "enabled", "networkMode", "exitNode"]);
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(input.hostname ?? "t3code")) fail("Use a DNS hostname for this tailnet device.", "hostname");
     if (!["userspace", "kernel"].includes(input.networkMode ?? "userspace")) fail("Choose published routes only or full container networking.", "networkMode");
     if (input.enabled !== undefined && typeof input.enabled !== 'boolean') fail('Choose whether to enable Tailscale.', 'enabled');
-    return { name: "Tailscale", hostname: input.hostname ?? "t3code", networkMode: input.networkMode ?? "userspace", enabled: Boolean(input.enabled), restart: "on-failure", shutdownMs: 10000, endpoints: [], health: { kind: "process", intervalMs: 15000, graceMs: 5000 } };
+    if (input.exitNode !== undefined && typeof input.exitNode !== 'boolean') fail('Choose whether to offer this container as an exit node.', 'exitNode');
+    // Only full networking has the kernel interface and forward filter an
+    // exit node needs. Saved only when on, so older configurations still match.
+    if (input.exitNode && input.networkMode !== 'kernel') fail('An exit node needs full container networking.', 'exitNode');
+    return { name: "Tailscale", hostname: input.hostname ?? "t3code", networkMode: input.networkMode ?? "userspace", ...(input.exitNode ? { exitNode: true } : {}), enabled: Boolean(input.enabled), restart: "on-failure", shutdownMs: 10000, endpoints: [], health: { kind: "process", intervalMs: 15000, graceMs: 5000 } };
   }
   if (id === "cloudflared") {
     object(input, ["token", "enabled"]);

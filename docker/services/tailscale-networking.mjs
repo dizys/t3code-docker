@@ -19,11 +19,27 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
 `;
-const matchInterface = { match: { op: '==', left: { meta: { key: 'iifname' } }, right: INTERFACE } };
-const expectedRules = [
-  [matchInterface, { match: { op: 'in', left: { ct: { key: 'state' } }, right: { set: ['established', 'related'] } } }, { accept: null }],
-  [matchInterface, { drop: null }],
+export const EXIT_NODE_COMPOSE = `# Merge into your existing t3code service; keep its other settings.
+services:
+  t3code:
+    sysctls:
+      net.ipv4.ip_forward: "1"
+`;
+// Traffic a tailnet device sends through this container may only leave for
+// the internet. These cover this server's private, link-local, CGNAT (cloud
+// metadata included), loopback and multicast neighbours.
+export const BLOCKED_FORWARD = [
+  ['ip', '0.0.0.0', 8], ['ip', '10.0.0.0', 8], ['ip', '100.64.0.0', 10], ['ip', '127.0.0.0', 8], ['ip', '169.254.0.0', 16], ['ip', '172.16.0.0', 12], ['ip', '192.168.0.0', 16], ['ip', '224.0.0.0', 3],
+  ['ip6', 'fc00::', 7], ['ip6', 'fe80::', 10], ['ip6', 'ff00::', 8],
 ];
+const matchInterface = { match: { op: '==', left: { meta: { key: 'iifname' } }, right: INTERFACE } };
+const expectedChains = {
+  input: [
+    [matchInterface, { match: { op: 'in', left: { ct: { key: 'state' } }, right: { set: ['established', 'related'] } } }, { accept: null }],
+    [matchInterface, { drop: null }],
+  ],
+  forward: BLOCKED_FORWARD.map(([protocol, addr, len]) => [matchInterface, { match: { op: '==', left: { payload: { protocol, field: 'daddr' } }, right: { prefix: { addr, len } } } }, { drop: null }]),
+};
 const normalize = value => {
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === 'object') {
@@ -47,14 +63,19 @@ export function ownedFirewall(value) {
   const inTable = item => item.family === 'inet' && item.table === TABLE;
   if (tables.length !== 1 || tables[0].family !== 'inet' || tables[0].name !== TABLE || tables[0].comment !== OWNER) return false;
   if (tables[0].flags !== undefined && (!Array.isArray(tables[0].flags) || tables[0].flags.length !== 0)) return false;
-  if (chains.length !== 1 || !inTable(chains[0]) || chains[0].name !== 'input' || chains[0].type !== 'filter' || chains[0].hook !== 'input' || chains[0].prio !== -10 || chains[0].policy !== 'accept') return false;
-  return rules.length === 2 && rules.every((rule, index) => inTable(rule) && rule.chain === 'input' && JSON.stringify(normalize(rule.expr)) === JSON.stringify(normalize(expectedRules[index])))
+  const names = Object.keys(expectedChains);
+  if (chains.length !== names.length || names.some(name => chains.filter(chain => chain.name === name).length !== 1)) return false;
+  if (chains.some(chain => !inTable(chain) || chain.type !== 'filter' || chain.hook !== chain.name || chain.prio !== -10 || chain.policy !== 'accept')) return false;
+  if (rules.length !== names.reduce((total, name) => total + expectedChains[name].length, 0) || rules.some(rule => !inTable(rule))) return false;
+  return names.every(name => { const own = rules.filter(rule => rule.chain === name); return own.length === expectedChains[name].length && own.every((rule, index) => JSON.stringify(normalize(rule.expr)) === JSON.stringify(normalize(expectedChains[name][index]))); })
     && rows.every(item => item.metainfo || item.table || item.chain || item.rule);
 }
 const firewallScript = `add table inet ${TABLE} { comment "${OWNER}"; }
 add chain inet ${TABLE} input { type filter hook input priority -10; policy accept; }
 add rule inet ${TABLE} input iifname "${INTERFACE}" ct state established,related accept
 add rule inet ${TABLE} input iifname "${INTERFACE}" drop
+add chain inet ${TABLE} forward { type filter hook forward priority -10; policy accept; }
+${BLOCKED_FORWARD.map(([protocol, addr, len]) => `add rule inet ${TABLE} forward iifname "${INTERFACE}" ${protocol} daddr ${addr}/${len} drop`).join('\n')}
 `;
 async function dnsProbe(connection) {
   const resolver = new Resolver({ timeout: 1500, tries: 1 });
@@ -66,7 +87,7 @@ async function dnsProbe(connection) {
   } finally { resolver.cancel(); }
 }
 export function createTailscaleNetworking({ store, boot, env = process.env, io = fs, run = (file, args) => exec(file, args, { env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/', LANG: 'C.UTF-8' }, timeout: 5000, maxBuffer: 65536 }), dns = createManagedDNS({ store, boot }), probeDNS = dnsProbe, verifyExecutable = protectedPath, now = Date.now } = {}) {
-  let cached = null, preferencesRun = null, dnsChecked = null;
+  let cached = null, preferencesRun = null, advertised = false, dnsChecked = null;
   const requirements = async ({ fresh = false } = {}) => {
     if (!fresh && cached && now() - cached.at < 5000) return cached.value;
     const checks = [{ id: 'deployment', label: 'Deployment opt-in', ok: env.T3_TAILSCALE_NETWORKING === '1' }];
@@ -80,6 +101,11 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     await add('dns', 'Writable deployment DNS', async () => { await dns.preflight(); return true; });
     await add('firewall', 'Kernel firewall', async () => { if (!checks.find(item => item.id === 'capability').ok) return false; await run('/usr/sbin/nft', ['-j', 'list', 'tables']); return true; });
     const ready = checks.every(check => check.ok), value = { ready, checks, compose: TAILSCALE_COMPOSE, message: ready ? 'This deployment supports full networking.' : 'This deployment is missing full-networking requirements. Merge the override, check host TUN support and recreate through your deployment manager.' };
+    // Docker mounts /proc/sys read-only, so forwarding comes from the
+    // deployment. Docker hosts usually pass IPv4 forwarding through already.
+    const forwarding = async name => { try { return (await io.readFile('/proc/sys/net/' + name, 'utf8')).trim() === '1'; } catch { return false; } };
+    const ipv4 = await forwarding('ipv4/ip_forward'), ipv6 = await forwarding('ipv6/conf/all/forwarding');
+    value.exitNode = { ready: ipv4, ipv6, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: ipv4 }], compose: EXIT_NODE_COMPOSE, message: ipv4 ? 'This deployment can forward exit-node traffic.' + (ipv6 ? '' : ' IPv6 traffic is not forwarded.') : 'IPv4 forwarding is off in this container. Add the setting below, recreate the container, then check again.' };
     cached = { at: now(), value }; return value;
   };
   const assertRequirements = async () => { const result = await requirements({ fresh: true }); if (!result.ready) throw new ServiceError('deployment-required', result.message, 'networkMode'); };
@@ -113,7 +139,11 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     }
     store.setMeta(KEY, null);
   };
-  const validate = async config => { if (config.networkMode === 'kernel') await assertRequirements(); };
+  const validate = async config => {
+    if (config.networkMode !== 'kernel') return;
+    await assertRequirements();
+    if (config.exitNode) { const exitNode = (await requirements()).exitNode; if (!exitNode?.ready) throw new ServiceError('deployment-required', exitNode?.message || 'IPv4 forwarding is off in this container.', 'exitNode'); }
+  };
   const prepare = async resource => {
     if (resource.config.networkMode !== 'kernel') return;
     await assertRequirements();
@@ -132,6 +162,12 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     const kernel = resource?.config.networkMode === 'kernel';
     if (!kernel || !resource.enabled || resource.uninstalled || resource.stoppedBoot === boot || !process.up) {
       await dns.restore(); dnsChecked = null;
+      // Published-routes mode never forwards. Withdraw an exit node left over
+      // from full networking, once per run.
+      if (!kernel && resource?.enabled && process.up && connection?.state === 'Running' && preferencesRun !== runId) {
+        preferencesRun = runId;
+        try { const cli = resource.artifact.path + '/tailscale'; await verifyExecutable(cli, { directory: false }); await run(cli, ['--socket=/run/t3code-services/tailscale.sock', 'set', '--advertise-exit-node=false']); } catch {}
+      }
       // An unavailable supervisor is not proof that the daemon has stopped.
       if (!process.up && !process.unavailable) await removeFirewall();
       return { mode: kernel ? 'kernel' : 'userspace', state: kernel ? 'inactive' : 'userspace', dns: 'deployment', message: kernel ? 'Full networking is stopped. Deployment DNS is in use.' : 'Published TCP routes only. Ordinary programs use deployment networking.' };
@@ -143,16 +179,20 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
       await dns.restore(); dnsChecked = null;
       return { mode: 'kernel', state: connection?.state === 'NeedsLogin' ? 'needs-login' : connection?.state === 'NeedsMachineAuth' ? 'needs-approval' : 'connecting', dns: 'deployment', message: connection?.state === 'NeedsLogin' ? 'Sign in to connect this container to your tailnet.' : connection?.state === 'NeedsMachineAuth' ? 'Approve this device in the Tailscale admin console.' : 'Waiting for Tailscale to connect. Deployment DNS is in use.' };
     }
+    const wantsExit = resource.config.exitNode === true;
     if (preferencesRun !== runId) {
       const cli = resource.artifact.path + '/tailscale'; await verifyExecutable(cli, { directory: false });
-      await run(cli, ['--socket=/run/t3code-services/tailscale.sock', 'set', '--accept-dns=false', '--accept-routes=false', '--hostname=' + resource.config.hostname]);
-      preferencesRun = runId;
+      // Never advertise without forwarding: devices would lose their traffic.
+      const advertise = wantsExit && Boolean((await requirements()).exitNode?.ready);
+      await run(cli, ['--socket=/run/t3code-services/tailscale.sock', 'set', '--accept-dns=false', '--accept-routes=false', '--hostname=' + resource.config.hostname, '--advertise-exit-node=' + advertise]);
+      preferencesRun = runId; advertised = advertise;
     }
+    const exitNode = !wantsExit ? {} : { exitNode: !advertised ? { state: 'blocked', message: 'IPv4 forwarding is off in this container, so it is not offered as an exit node.' } : connection.exitNodeOffered ? { state: 'offered', message: 'Offered as an exit node. Devices your tailnet policy allows can send internet traffic through this server.' } : { state: 'needs-approval', message: 'Advertised as an exit node. Approve it in the Tailscale admin console before devices can use it.' } };
     const links = JSON.parse((await run('/usr/sbin/ip', ['-j', 'link', 'show', 'dev', INTERFACE])).stdout);
     const routes = JSON.parse((await run('/usr/sbin/ip', ['-j', 'route', 'get', '100.100.100.100'])).stdout);
-    if (!links.some(item => item.ifname === INTERFACE && item.flags?.includes('UP')) || !routes.some(item => item.dev === INTERFACE)) { await dns.restore(); dnsChecked = null; return { mode: 'kernel', state: 'connecting', dns: 'deployment', message: 'Tailscale is signed in; waiting for the container interface and tailnet route.' }; }
+    if (!links.some(item => item.ifname === INTERFACE && item.flags?.includes('UP')) || !routes.some(item => item.dev === INTERFACE)) { await dns.restore(); dnsChecked = null; return { mode: 'kernel', state: 'connecting', dns: 'deployment', ...exitNode, message: 'Tailscale is signed in; waiting for the container interface and tailnet route.' }; }
     const suffix = dnsSuffix(connection.dnsSuffix);
-    if (!connection.magicDNSEnabled || !suffix) { await dns.restore(); dnsChecked = null; return { mode: 'kernel', state: 'ready', dns: 'disabled', inbound: 'published-routes', interface: INTERFACE, message: 'Tailnet IP connectivity is ready. Enable MagicDNS in your Tailscale admin console to use device names.' }; }
+    if (!connection.magicDNSEnabled || !suffix) { await dns.restore(); dnsChecked = null; return { mode: 'kernel', state: 'ready', dns: 'disabled', inbound: 'published-routes', interface: INTERFACE, ...exitNode, message: 'Tailnet IP connectivity is ready. Enable MagicDNS in your Tailscale admin console to use device names.' }; }
     if (!connection.dnsName || !connection.dnsName.replace(/\.$/, '').toLowerCase().endsWith('.' + suffix)) throw new ServiceError('dns-identity', 'Tailscale’s device name does not match its MagicDNS suffix. Deployment DNS was preserved.');
     await dns.activate(suffix);
     const stamp = JSON.stringify([runId, connection.dnsName, connection.ips, suffix]);
@@ -160,7 +200,7 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
       try { await probeDNS(connection); dnsChecked = { stamp, at: now() }; }
       catch { await dns.restore(); dnsChecked = null; return { mode: 'kernel', state: 'error', dns: 'error', message: 'MagicDNS did not resolve this device to its Tailscale address. Deployment DNS was restored. Check tailnet DNS settings and retry.' }; }
     }
-    return { mode: 'kernel', state: 'ready', dns: 'ready', suffix, inbound: 'published-routes', interface: INTERFACE, message: 'All programs can reach tailnet peers. MagicDNS is verified; incoming access uses published Services routes.' };
+    return { mode: 'kernel', state: 'ready', dns: 'ready', suffix, inbound: 'published-routes', interface: INTERFACE, ...exitNode, message: 'All programs can reach tailnet peers. MagicDNS is verified; incoming access uses published Services routes.' };
   };
   return { requirements, validate, prepare, stopped, observe, needsStopConfirmation: () => Boolean(store.meta(KEY) || dns.owned()), disconnected: () => dns.restore(), orphaned: async () => { if (!store.get('tailscale') && (store.meta(KEY) || dns.owned())) await stopped(); }, close: async () => { await dns.restore(); await dns.close(); } };
 }

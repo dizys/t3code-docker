@@ -29,7 +29,10 @@ export function checkScope(eventName, event, { cwd = process.cwd(), git = execFi
   } catch {
     return full('Change range unavailable; run all checks');
   }
+  const unchanged = paths.length > 0 && !paths.some(file =>
+    ['Dockerfile', '.dockerignore', 'scripts/build-t3-runtime.mjs', 'docker/harness/version.mjs'].includes(file)
+    || file.startsWith('docker/runtime/') || file.startsWith('ca-certs/'));
   return documentationOnly(paths)
     ? { full: false, reason: `Documentation only (${paths.length} paths); lint and source tests still run` }
-    : full('Image, test or CI inputs changed, or the change range is empty');
+    : { ...full('Image, test or CI inputs changed, or the change range is empty'), runtimeUnchanged: unchanged };
 }

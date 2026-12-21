@@ -91,3 +91,14 @@ test('the CLI defaults to full verification when its event cannot be read', asyn
   execFileSync(process.execPath, [new URL('../scripts/ci-scope.mjs', import.meta.url).pathname], { env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: path.join(cwd, 'missing'), GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: '' } });
   assert.equal(await fs.readFile(output, 'utf8'), 'full=true\n');
 });
+
+test('only complete PR ranges without native build inputs can stage a published image', () => {
+  const event = pr('a'.repeat(40), 'b'.repeat(40));
+  const reusable = file => checkScope('pull_request', event, { git: () => file + '\0' }).runtimeUnchanged;
+  assert.equal(reusable('docker/setup/app.js'), true);
+  for (const file of ['', 'Dockerfile', '.dockerignore', 'ca-certs/root.crt', 'scripts/build-t3-runtime.mjs',
+    'docker/harness/version.mjs', 'docker/runtime/releases.mjs', 'docker/runtime/patches/setup-palette.mjs']) {
+    assert.ok(!reusable(file), file);
+  }
+  assert.ok(!checkScope('pull_request', event, { git: () => { throw new Error('missing'); } }).runtimeUnchanged);
+});

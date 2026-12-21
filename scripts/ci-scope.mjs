@@ -11,3 +11,4 @@ try {
 console.log(scope.reason);
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `full=${scope.full}\n`);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${scope.reason}.\n`);
+if (process.env.GITHUB_OUTPUT && scope.runtimeUnchanged) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'runtimeUnchanged=true\n');

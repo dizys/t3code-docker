@@ -174,6 +174,12 @@ and retry the stop/disable operation. Removing the networking override on a
 later recreation leaves fresh deployment DNS intact and does not adopt the
 previous network namespace's firewall.
 
+If the inbound filter cannot be checked, for example because the host is out of
+memory, Services stops Tailscale and shows it as restarting. It checks the filter
+again after a few seconds, then at most a minute apart, and starts Tailscale only
+once the filter is verified. A changed filter or a missing requirement still
+waits for your review.
+
 Users who do not enable full networking keep the standard deployment. Opening
 Services does not install Tailscale, request privileges or change networking.
 

@@ -142,6 +142,17 @@ if (phase === 'install-peer' || phase === 'install-client') {
   assert.notEqual(after.observation.run.runId, previous);
   assert.equal(after.observation.exit.runId, previous);
   assert.notEqual(after.observation.exit.exitCode, 0);
+} else if (phase === 'unchecked') {
+  // An nft that never answers, as on a host that is out of memory.
+  const before = await connected(), previous = before.observation.run.runId, nft = '/usr/sbin/nft';
+  await fs.copyFile(nft, nft + '.held'); await fs.writeFile(nft + '.silent', '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+  await fs.rename(nft + '.silent', nft);
+  try {
+    await until('Tailscale stops while its filter is unchecked', async () => { const { observation } = await tail(); return observation.state === 'restarting' && observation.process.up === false; });
+    await assert.rejects(fs.access('/sys/class/net/tailscale0')); await ordinary();
+  } finally { await fs.rename(nft + '.held', nft); }
+  const after = await connected(previous);
+  assert.equal(after.observation.exit.runId, previous);
 } else if (phase === 'disabled') {
   const value = await until('disabled service observation', async () => { const value = await tail(); return value?.observation.state === 'disabled' && value; });
   assert.equal(value.enabled, false); await assert.rejects(fs.access('/sys/class/net/tailscale0')); await ordinary();

@@ -406,6 +406,7 @@ test("Antigravity's row reads T3's provider and installer, in the shape of an ag
   assert.equal(facts.id, "antigravity");
   assert.equal(facts.managedBy, "t3");
   assert.equal(facts.version, "1.1.1");
+  assert.equal(facts.canRemove, true);
   assert.equal(facts.latestVersion, "1.2.0", "T3 pins a newer release: an update");
   assert.equal(facts.signedIn, true);
   assert.equal(facts.account, "dev@example.com");
@@ -419,6 +420,16 @@ test("Antigravity's row reads T3's provider and installer, in the shape of an ag
   const down = antigravityFacts({ error: "T3 Code did not answer" });
   assert.equal(down.reachable, false);
   assert.equal(down.available, false);
+});
+
+test("Antigravity can be installed without a reported version or an available installer", () => {
+  const setup = { canInstall: false };
+  const facts = antigravityFacts({ provider: { installed: true, version: null, setup } });
+  assert.equal(facts.available, true);
+  assert.equal(facts.installed, true);
+  assert.equal(facts.canSignIn, true);
+  assert.equal(antigravityFacts({ provider: { installed: false, setup } }).available, false);
+  assert.equal(antigravityFacts({ install: { installedVersion: "1.1.1" } }).available, false);
 });
 
 test("installing turns Antigravity on, reports T3's download, and finishes with T3", async () => {

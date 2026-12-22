@@ -470,6 +470,17 @@ test('installing a stopped userspace service needs no existing s6 run or network
   assert.equal(controller.operation(op.id).state, 'succeeded'); assert.equal(await fs.readFile(f.file, 'utf8'), original);
 });
 
+test('Tailscale stays editable while it carries other services’ routes', async t => {
+  const f = await fixture(t);
+  f.store.put({ id: 'tailscale', kind: 'service', revision: 1, enabled: true, config: systemDefinition('tailscale', { hostname: 'box', enabled: true, networkMode: 'kernel' }), artifact: { path: '/fixture/tailscale' } });
+  const route = { id: 'route', name: 'Preview over the tailnet', service: 'preview', serviceDomain: 'user', endpoint: { port: 9188, protocol: 'tcp' }, connectionProvider: 'tailscale' };
+  const networking = { requirements: async () => ({ ready: true, exitNode: { ready: true } }), validate: async () => {}, orphaned: async () => {} };
+  const controller = createController({ store: f.store, boot: 'one', networking, supervisor: { observe: async () => ({ up: false }) }, networkReferences: async () => [route], artifacts: { selection: () => ({ path: '/fixture/tailscale' }) }, system: {} });
+  t.after(() => controller.close());
+  const plan = await controller.plan({ action: 'edit', id: 'tailscale', expectedRevision: 1, configuration: { enabled: true, hostname: 'box', networkMode: 'kernel', exitNode: true } });
+  assert.deepEqual(plan.review.routes, ['Preview over the tailnet'], 'the carried route is still shown for review');
+  assert.match(plan.review.network, /Offers this container as an exit node/);
+});
 test('Services rechecks deployment before any download or stop, and reuses a completed operation', async t => {
   const f = await fixture(t), events = [];
   let available = true, running = true, networkChecks = 0;

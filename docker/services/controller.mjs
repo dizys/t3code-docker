@@ -46,7 +46,9 @@ export function createController({ store, supervisor, tools, secrets = async () 
   const checkBindings = async (id, config) => {
     if (config.endpoints.some(item => reservedPorts.includes(item.port))) throw new ServiceError("port-conflict", "That port belongs to T3 or Setup. Choose another port.", "port");
     if ([...services().filter(item => item.id !== id && !item.uninstalled).map(item => ({ endpoints: item.config.endpoints })), ...await peerPorts()].some(item => item.endpoints.some(endpoint => config.endpoints.some(candidate => candidate.port === endpoint.port)))) throw new ServiceError("port-conflict", "Another registered service declares that port. Disabled registrations keep their ports until removed or edited.", "port");
-    if ((await consumersOf(id)).some(item => item.endpoint && !config.endpoints.some(endpoint => endpoint.port === item.endpoint.port && endpoint.protocol === item.endpoint.protocol))) throw new ServiceError('dependencies', 'Move or remove this service’s routes before changing their declared endpoints.', 'endpoints');
+    // Only routes to this service use its endpoints. A connector such as
+    // Tailscale carries other services' routes and declares none itself.
+    if ((await consumersOf(id)).some(item => item.endpoint && item.service === id && (item.serviceDomain || store.domain) === store.domain && !config.endpoints.some(endpoint => endpoint.port === item.endpoint.port && endpoint.protocol === item.endpoint.protocol))) throw new ServiceError('dependencies', 'Move or remove this service’s routes before changing their declared endpoints.', 'endpoints');
   };
   const validate = async (id, input) => {
     const config = store.domain === "user" ? customDefinition(input) : systemDefinition(id, input);

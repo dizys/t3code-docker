@@ -131,6 +131,9 @@ run peer incoming
 run client crash
 run client capture
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
+run client unchecked
+run client capture
+docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
 docker rm -f "${NAME}-client" >/dev/null
 start client
 docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
@@ -142,4 +145,4 @@ run client disable
 docker restart "${NAME}-client" >/dev/null
 run client disabled
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs ordinary
-printf '%s\n' 'Tailscale full-networking acceptance passed: real peers, TCP/UDP/HTTP/HTTPS, MagicDNS, Docker/public DNS, explicit inbound Serve, exit node with private-network blocking, crash/restart/recreation, persistent identity, disable cleanup.'
+printf '%s\n' 'Tailscale full-networking acceptance passed: real peers, TCP/UDP/HTTP/HTTPS, MagicDNS, Docker/public DNS, explicit inbound Serve, exit node with private-network blocking, crash/unchecked filter/restart/recreation, persistent identity, disable cleanup.'

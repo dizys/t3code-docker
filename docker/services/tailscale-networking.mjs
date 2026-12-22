@@ -167,6 +167,9 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     if (config.exitNode) { const exitNode = (await requirements()).exitNode; if (!exitNode?.ready) throw new ServiceError('deployment-required', exitNode?.message || 'IPv4 forwarding is off in this container.', 'exitNode'); }
   };
   const prepare = async resource => {
+    // Only called while the daemon is down. A filter record left by a failed
+    // cleanup must go first, or observe() would take the new daemon for the old.
+    if (resource.config.networkMode !== 'kernel' && store.meta(KEY)) await removeFirewall();
     if (resource.config.networkMode !== 'kernel') return;
     await assertRequirements();
     let interfaceExists = true;

@@ -519,7 +519,7 @@ async function filterRecoveryFixture(t, { installed = true, onStart = () => {} }
   const controller = createController({ store: f.store, boot: 'one', now: () => clock.now, networking: f.manager, supervisor, health: async () => ({ ok: true }), artifacts: { selection: () => ({ path: '/fixture/tailscale' }), install: async (_id, value) => value }, system: { configureSystem: async () => ({}), tailscaleStatus: async () => f.connection } });
   t.after(() => controller.close());
   const tick = async (ms = 1000) => { clock.now += ms; await controller.reconcile(); return f.store.meta('observation:tailscale'); };
-  return { ...f, controller, clock, failure, starts, stops, tick, up: () => up, setUnavailable: value => { unavailable = value; }, setStopFails: value => { stopFails = value; }, restart: () => f.store.get('tailscale').restart };
+  return { ...f, controller, clock, failure, starts, stops, tick, up: () => up, setUnavailable: value => { unavailable = value; }, setStopFails: value => { stopFails = value; }, setOnStart: value => { onStart = value; }, restart: () => f.store.get('tailscale').restart };
 }
 const timedOut = () => Object.assign(new Error('Command failed: /usr/sbin/nft -j list tables'), { killed: true, signal: 'SIGTERM', code: null });
 test('an inbound filter check without an answer stops Tailscale, backs off and recovers by itself', async t => {
@@ -604,4 +604,21 @@ test('a full-networking daemon that outlives a failed mode change is stopped unt
   f.setStopFails(false); const status = await f.tick();
   assert.equal(f.up(), false); assert.equal(status.state, 'failed'); assert.match(status.reason, /still running with full networking/);
   await f.tick(); assert.equal(f.store.meta('network:tailscale:firewall'), null, 'the filter goes only after the daemon');
+});
+test('published routes start only after a filter left by a failed cleanup is removed', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  const apply = async input => {
+    const revision = f.store.get('tailscale').revision, plan = await f.controller.plan({ id: 'tailscale', expectedRevision: revision, ...input });
+    const op = f.controller.apply({ planId: plan.id, expectedRevision: revision, idempotencyKey: randomUUID(), acknowledgeAccessImpact: true });
+    await f.controller.reconcile(); while (!f.controller.idle()) await new Promise(resolve => setImmediate(resolve));
+    return f.controller.operation(op.id).state;
+  };
+  f.failure.error = timedOut();
+  assert.equal(await apply({ action: 'edit', configuration: { enabled: true, networkMode: 'userspace' } }), 'failed');
+  assert.equal(f.up(), false); assert.ok(f.store.meta('network:tailscale:firewall'), 'cleanup is still owed');
+  const starts = f.starts.length;
+  assert.notEqual(await apply({ action: 'start' }), 'succeeded'); assert.equal(f.starts.length, starts, 'nothing starts before cleanup');
+  f.failure.error = null; f.setOnStart(() => { f.clock.now += 500; });
+  assert.equal(await apply({ action: 'start' }), 'succeeded'); assert.equal(f.store.meta('network:tailscale:firewall'), null); assert.equal(f.starts.length, starts + 1); assert.equal(f.up(), true);
+  await f.tick(); assert.equal(f.up(), true, 'the new daemon is not mistaken for the old one');
 });

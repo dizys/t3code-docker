@@ -351,7 +351,13 @@ export function createController({ store, supervisor, tools, secrets = async () 
         // is stopped, and reconcile retries the stop with backoff.
         if (changed) {
           const current = store.get(id);
-          if (current) store.put({ ...current, restart: ["disable", "stop", "remove", "uninstall"].includes(action) ? { stopPending: true } : { exhausted: true, reason: message } });
+          // A filter check that got no answer keeps (or saves) its retry, so a
+          // first start recovers once the host answers again. The daemon stays
+          // stopped until that retry verifies the filter.
+          const saved = Boolean(current?.restart?.unchecked && current.restart.nextAt);
+          if (current && ["disable", "stop", "remove", "uninstall"].includes(action)) store.put({ ...current, restart: { stopPending: true } });
+          else if (current && !saved && error.code === 'network-unchecked') retryNetworking(current, message);
+          else if (current && !saved) store.put({ ...current, restart: { exhausted: true, reason: message } });
           if (!["disable", "stop", "remove", "uninstall"].includes(action)) await stopService(id).catch(() => {});
         }
         finish(op, "failed", { error: message, code: error.code || "operation" });

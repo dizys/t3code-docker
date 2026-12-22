@@ -3,6 +3,12 @@ name: patched T3 runtime
 on:
   workflow_call:
     inputs:
+      pr-nightly:
+        type: string
+      pinned-digest:
+        type: string
+      nightly-digest:
+        type: string
       bundled:
         type: boolean
         default: false
@@ -53,6 +59,7 @@ jobs:
       - id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PR_NIGHTLY: ${{ inputs.pr-nightly }}
           NATIVE_VERSION: ${{ inputs.version }}
           NATIVE_BUNDLED: ${{ inputs.bundled }}
         run: node scripts/native-runtime-plan.mjs
@@ -82,8 +89,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Verify the exact published PR archive
+        id: archive
+        if: github.event_name == 'pull_request' && inputs.pinned-digest != ''
+        env:
+          VERSION: ${{ matrix.version }}
+          DIGEST: ${{ matrix.version == inputs.pr-nightly && inputs.nightly-digest || inputs.pinned-digest }}
+        run: node scripts/pr-runtime.mjs archive "$VERSION" "$DIGEST"
       - uses: docker/setup-buildx-action@v3
+        if: steps.archive.outputs.reuse != 'true'
       - uses: docker/build-push-action@v6
+        if: steps.archive.outputs.reuse != 'true'
         with:
           context: .
           target: t3-runtime-artifact

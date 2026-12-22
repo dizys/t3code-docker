@@ -36,13 +36,14 @@ async function published(version, fetcher, lookup) {
 }
 
 export async function nativeRuntimePlan({
-  requested, bundled = false, scheduled = false, pinned,
+  requested, bundled = false, scheduled = false, pinned, nightly,
   fetcher = fetch, resolveRelease = packageRelease, lookup = distributionIndex,
 } = {}) {
   if (requested && !exactVersion(requested)) throw new Error("Choose an exact upstream T3 release.");
+  if (nightly && (!exactVersion(nightly) || channelOf(nightly) !== "nightly")) throw new Error("Expected an exact nightly release.");
   pinned ??= /ARG T3_VERSION=(\S+)/.exec(fs.readFileSync(new URL("../Dockerfile", import.meta.url), "utf8"))?.[1];
   const versions = requested ? [requested] : bundled
-    ? [pinned, (await resolveRelease("nightly", { fetcher })).version]
+    ? [pinned, nightly || (await resolveRelease("nightly", { fetcher })).version]
     : (await Promise.all([resolveRelease("stable", { fetcher }), resolveRelease("nightly", { fetcher })])).map((release) => release.version);
   if (!versions.every(exactVersion)) throw new Error("Native build plan contains an invalid version.");
   const unique = [];
@@ -60,6 +61,7 @@ export async function nativeRuntimePlan({
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const output = await nativeRuntimePlan({
+    nightly: process.env.PR_NIGHTLY,
     requested: process.env.NATIVE_VERSION?.trim(),
     bundled: process.env.NATIVE_BUNDLED === "true",
     scheduled: process.env.GITHUB_EVENT_NAME === "schedule",

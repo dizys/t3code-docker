@@ -129,3 +129,11 @@ test("missing, redirected, malformed or oversized source metadata cannot fall ba
     await assert.rejects(nativeRuntimePlan({ requested: nightly, fetcher: async () => response }));
   }
 });
+
+test("PR native builds use the same exact nightly chosen for migration smoke", async () => {
+  const world = upstream();
+  const options = { ...world, pinned: stable, bundled: true, resolveRelease: () => assert.fail("Do not follow a moving channel again") };
+  const output = await nativeRuntimePlan({ ...options, nightly });
+  assert.deepEqual(JSON.parse(output.versions), [stable, nightly]);
+  await assert.rejects(nativeRuntimePlan({ ...options, nightly: stable }), /nightly/);
+});

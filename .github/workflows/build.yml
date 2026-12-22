@@ -27,6 +27,10 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       images: ${{ steps.images.outputs.matrix }}
+      bundled: ${{ steps.runtime.outputs.version }}
+      nightly: ${{ steps.runtime.outputs.nightly }}
+      pinned-digest: ${{ steps.runtime.outputs.pinnedDigest }}
+      nightly-digest: ${{ steps.runtime.outputs.nightlyDigest }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +43,11 @@ jobs:
       - name: Classify the complete change range
         id: scope
         run: node scripts/ci-scope.mjs
+      - id: runtime
+        if: github.event_name == 'pull_request' && steps.scope.outputs.runtimeUnchanged == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/pr-runtime.mjs plan
       - id: images
         run: |
           matrix=$(node scripts/ci-images.mjs)
@@ -135,6 +144,9 @@ jobs:
     uses: ./.github/workflows/native-runtime.yml
     with:
       bundled: true
+      pr-nightly: ${{ needs.scope.outputs.nightly }}
+      pinned-digest: ${{ needs.scope.outputs.pinned-digest }}
+      nightly-digest: ${{ needs.scope.outputs.nightly-digest }}
 
   pr-native-checks:
     name: Verify native ${{ matrix.version }} (${{ matrix.arch }})
@@ -207,26 +219,25 @@ jobs:
   # measurement runs on release only. On a release tag both targets push by
   # digest and `merge` stitches the tested digests into the release tags, so
   # nothing is rebuilt between test and publish.
-  build:
+  pr-images:
     name: ${{ matrix.name }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    needs: [scope, pr-native, native-runtime]
-    if: >-
-      !cancelled() && needs.scope.result == 'success' &&
-      (needs.pr-native.result == 'success' || needs.native-runtime.result == 'success')
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.pinned-digest != ''
+    permissions:
+      contents: read
+      actions: read
     env:
-      BUNDLED: ${{ needs.pr-native.outputs.bundled || needs.native-runtime.outputs.bundled }}
-      NIGHTLY: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}
+      BUNDLED: ${{ needs.scope.outputs.bundled }}
+      NIGHTLY: ${{ needs.scope.outputs.nightly }}
+      PINNED_DIGEST: ${{ needs.scope.outputs.pinned-digest }}
       VARIANT: ${{ matrix.target }}
       TEST_IMAGE: t3code:${{ matrix.target }}
     timeout-minutes: 180
-    permissions:
-      contents: read
-      packages: write
-    strategy:
+    strategy: &image-strategy
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.images) }}
-    steps:
+    steps: &image-steps
       - *checkout
       # Docker builds and agent lifecycle installs need the same runner disk.
       # These host SDKs are unused: all product tools run inside the image.
@@ -249,16 +260,30 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - uses: actions/setup-node@v4
+        if: env.PINNED_DIGEST != ''
+        with:
+          node-version: "24"
+      - id: stage
+        if: env.PINNED_DIGEST != ''
+        run: node scripts/pr-runtime.mjs stage "$BUNDLED" "$PINNED_DIGEST"
+      - name: Wait for the current build if direct staging failed
+        if: env.PINNED_DIGEST != '' && steps.stage.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/wait-native.sh "$BUNDLED" "${{ matrix.platform }}"
       - uses: actions/download-artifact@v4
+        if: steps.stage.outputs.reuse != 'true'
         with:
           name: native-${{ env.BUNDLED }}-${{ matrix.platform }}
           path: native-bundled
       - uses: actions/download-artifact@v4
-        if: matrix.suite == 'smoke'
-        with:
+        if: matrix.suite == 'smoke' && env.PINNED_DIGEST == ''
+        with: &nightly-artifact
           name: native-${{ env.NIGHTLY }}-${{ matrix.platform }}
           path: native-nightly
       - name: Prepare the tested native runtime context
+        if: steps.stage.outputs.reuse != 'true'
         env:
           NATIVE_VERSION: ${{ env.BUNDLED }}
           NATIVE_ARCH: ${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}
@@ -337,6 +362,18 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@$digest" >> "$GITHUB_ENV"
 
+      - name: Wait for this run's exact nightly after image export
+        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/wait-native.sh "$NIGHTLY" "${{ matrix.platform }}"
+      - uses: actions/download-artifact@v4
+        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
+        with: *nightly-artifact
+      - name: Verify the nightly archive
+        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
+        working-directory: native-nightly
+        run: sha256sum -c SHA256SUMS
       - name: Smoke and service checks in separate containers
         if: matrix.suite == 'smoke'
         env:
@@ -433,6 +470,25 @@ jobs:
           df -h /
           df -i /
           docker system df || true
+
+  build:
+    name: ${{ matrix.name }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    needs: [scope, pr-native, native-runtime]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pinned-digest == '' &&
+      (needs.pr-native.result == 'success' || needs.native-runtime.result == 'success')
+    env:
+      BUNDLED: ${{ needs.pr-native.outputs.bundled || needs.native-runtime.outputs.bundled }}
+      NIGHTLY: ${{ needs.pr-native.outputs.nightly || needs.native-runtime.outputs.nightly }}
+      VARIANT: ${{ matrix.target }}
+      TEST_IMAGE: t3code:${{ matrix.target }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    strategy: *image-strategy
+    steps: *image-steps
 
   # Promote the tested digests into the release tags. No image is rebuilt: the
   # manifest list is assembled from the digests the build jobs pushed, and

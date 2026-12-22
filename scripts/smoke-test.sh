@@ -54,7 +54,7 @@ fail=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); }
 no()   { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail+1)); }
 check() {
-  local check_started=${3:-$SECONDS}
+  local check_started=$SECONDS
   if eval "$2" >/dev/null 2>&1; then
     ok "$1 ($((SECONDS - check_started))s)"
   else
@@ -738,7 +738,7 @@ t3_native_archive_stages() {
 check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
 
 check "native New project creates repositories in the workspace" \
-  docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"
+  'docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"'
 
 # This container carries an older image's settings (see LEGACY_ENV). They are
 # reported, the image still names itself correctly, and nothing it started runs
@@ -1034,8 +1034,10 @@ finish_audit() {
     check "$1" '[ "$HAS_BROWSER" -eq 0 ]'
     return
   fi
-  check "$1" 'wait "$audit_pid"' "$audit_started"
+  local result=ok
+  wait "$audit_pid" || result=no
   audit_pid=""
+  "$result" "$1 ($((SECONDS - audit_started))s)"
   cat "$audit_log" >>"$UI_AUDIT_LOG"
   rm -f "$audit_log"
   audit_log=""

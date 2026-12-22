@@ -23,6 +23,13 @@ const T3ServiceModel = (() => {
     const labels = { ready: observed?.dns === 'ready' ? t('Full networking · MagicDNS verified') : t('Full networking · MagicDNS off'), 'needs-login': t('Full networking · Sign-in needed'), 'needs-approval': t('Full networking · Approval needed'), connecting: t('Full networking · Connecting'), inactive: t('Full networking · Stopped'), blocked: t('Full networking · Deployment change needed'), error: t('Networking needs attention') };
     return { label: labels[observed?.state] || t('Full networking · Not checked'), message: observed?.message || t('Networking readiness has not been checked yet.') };
   };
+  // Only full networking can offer an exit node; published-routes mode has no row.
+  const exitNode = row => {
+    if (row.id !== 'tailscale' || row.domain !== 'system' || row.config?.networkMode !== 'kernel') return null;
+    if (row.config.exitNode !== true) return { state: 'off', label: t('Off') };
+    const observed = row.observation?.lastKnown ? null : row.observation?.networking?.exitNode;
+    return ({ offered: { state: 'offered', label: t('Offered to your tailnet') }, 'needs-approval': { state: 'needs-approval', label: t('Approve it in the Tailscale admin console') }, blocked: { state: 'blocked', label: t('Not offered: IPv4 forwarding is off') } })[observed?.state] || { state: 'unknown', label: t('Not checked') };
+  };
   const command = row => !row.config.mode ? row.config.name || row.id : row.config.mode === 'script' ? t('{shell} · shell script', { shell: row.config.shell }) : [row.config.executable, ...(row.config.argv || [])].map(value => /^[\w./:@+-]+$/.test(value) ? value : JSON.stringify(value)).join(' ');
   const matches = (row, query) => [row.config.name, row.id, command(row), ...(row.config.tools || []).map(item => item.tool + '@' + item.version)].join(' ').toLowerCase().includes(query.toLowerCase());
   const terminal = operation => ['succeeded', 'failed', 'rolled-back', 'cancelled'].includes(operation?.state);
@@ -51,5 +58,5 @@ const T3ServiceModel = (() => {
     if (connection?.state === 'NeedsMachineAuth') return ['check-approval', 'sign-out'];
     return ['Running', 'Stopped'].includes(connection?.state) ? ['sign-out'] : [];
   };
-  return { STATES, state, attention, networking, matches, command, terminal, operationLabel, key, authenticationActions, lifecycleActions };
+  return { STATES, state, attention, networking, exitNode, matches, command, terminal, operationLabel, key, authenticationActions, lifecycleActions };
 })();

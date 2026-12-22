@@ -12,9 +12,9 @@ cleanup() {
     printf '%s\n' 'Disposable client inbound filter at failure:' >&2
     docker exec -u 0 "${NAME}-client" /usr/sbin/nft -j list table inet t3code_tailscale >&2 || true
   fi
-  docker rm -f "${NAME}-client" "${NAME}-peer" "${NAME}-control" >/dev/null 2>&1 || true
+  docker rm -f "${NAME}-client" "${NAME}-peer" "${NAME}-control" "${NAME}-web" "${NAME}-router" >/dev/null 2>&1 || true
   docker volume rm "${NAME}-client-home" "${NAME}-client-system" "${NAME}-peer-home" "${NAME}-peer-system" "${NAME}-control" >/dev/null 2>&1 || true
-  docker network rm "$NAME" >/dev/null 2>&1 || true
+  docker network rm "$NAME" "${NAME}-wan" "${NAME}-far" "${NAME}-lan" >/dev/null 2>&1 || true
   rm -rf "$SCRATCH"
   return "$result"
 }
@@ -95,6 +95,33 @@ docker cp "$SCRATCH/client.json" "${NAME}-peer:/tmp/tailscale-fixture-client.jso
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
 run client publish
 run peer incoming
+# Exit node. Tailscale refuses exit traffic to subnets the exit node is
+# attached to, so the internet stand-in (203.0.113.10) sits one router hop
+# beyond the client's public-range uplink (198.51.100.0/24). 10.213.0.0/24 is
+# a private neighbour, advertised as a subnet route so that Tailscale allows
+# it and only the owned forward filter can refuse it.
+docker network create --subnet 198.51.100.0/24 "${NAME}-wan" >/dev/null
+docker network create --subnet 203.0.113.0/24 "${NAME}-far" >/dev/null
+docker network create --subnet 10.213.0.0/24 "${NAME}-lan" >/dev/null
+docker run -d --name "${NAME}-router" --network "${NAME}-wan" --ip 198.51.100.3 --cap-add NET_ADMIN \
+  --sysctl net.ipv4.ip_forward=1 --entrypoint /usr/bin/sleep "$IMAGE" infinity >/dev/null
+docker network connect --ip 203.0.113.3 "${NAME}-far" "${NAME}-router"
+docker run -d --name "${NAME}-web" --network "${NAME}-far" --ip 203.0.113.10 --cap-add NET_ADMIN --user 0:0 --entrypoint /bin/sh "$IMAGE" \
+  -c "/usr/sbin/ip route add 198.51.100.0/24 via 203.0.113.3 && exec /usr/local/bin/node -e \"require('node:http').createServer((q, s) => s.end(q.socket.remoteAddress.replace(/^::ffff:/, ''))).listen(8080)\"" >/dev/null
+docker network connect --ip 10.213.0.10 "${NAME}-lan" "${NAME}-web"
+docker network connect --ip 198.51.100.2 "${NAME}-wan" "${NAME}-client"
+docker network connect --ip 10.213.0.2 "${NAME}-lan" "${NAME}-client"
+docker exec -u 0 "${NAME}-client" /usr/sbin/ip route add 203.0.113.0/24 via 198.51.100.3
+run client exit-on
+run client subnet-on 10.213.0.0/24
+CLIENT_NODE="$(docker exec "${NAME}-control" headscale nodes list --output json | jq -er '.[] | select(.given_name == "container-client") | .id')"
+docker exec "${NAME}-control" headscale nodes approve-routes --identifier "$CLIENT_NODE" --routes '0.0.0.0/0,::/0,10.213.0.0/24' >/dev/null
+run client exit-approved
+run peer exit-use 203.0.113.10 10.213.0.10 198.51.100.2
+run client exit-off
+docker exec -u 0 "${NAME}-client" /usr/sbin/ip route del 203.0.113.0/24 via 198.51.100.3
+docker network disconnect "${NAME}-wan" "${NAME}-client"
+docker network disconnect "${NAME}-lan" "${NAME}-client"
 run client stop
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs ordinary
 docker restart "${NAME}-client" >/dev/null
@@ -118,4 +145,4 @@ run client disable
 docker restart "${NAME}-client" >/dev/null
 run client disabled
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs ordinary
-printf '%s\n' 'Tailscale full-networking acceptance passed: real peers, TCP/UDP/HTTP/HTTPS, MagicDNS, Docker/public DNS, explicit inbound Serve, crash/unchecked filter/restart/recreation, persistent identity, disable cleanup.'
+printf '%s\n' 'Tailscale full-networking acceptance passed: real peers, TCP/UDP/HTTP/HTTPS, MagicDNS, Docker/public DNS, explicit inbound Serve, exit node with private-network blocking, crash/unchecked filter/restart/recreation, persistent identity, disable cleanup.'

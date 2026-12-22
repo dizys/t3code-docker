@@ -46,7 +46,9 @@ export function createController({ store, supervisor, tools, secrets = async () 
   const checkBindings = async (id, config) => {
     if (config.endpoints.some(item => reservedPorts.includes(item.port))) throw new ServiceError("port-conflict", "That port belongs to T3 or Setup. Choose another port.", "port");
     if ([...services().filter(item => item.id !== id && !item.uninstalled).map(item => ({ endpoints: item.config.endpoints })), ...await peerPorts()].some(item => item.endpoints.some(endpoint => config.endpoints.some(candidate => candidate.port === endpoint.port)))) throw new ServiceError("port-conflict", "Another registered service declares that port. Disabled registrations keep their ports until removed or edited.", "port");
-    if ((await consumersOf(id)).some(item => item.endpoint && !config.endpoints.some(endpoint => endpoint.port === item.endpoint.port && endpoint.protocol === item.endpoint.protocol))) throw new ServiceError('dependencies', 'Move or remove this service’s routes before changing their declared endpoints.', 'endpoints');
+    // Only routes to this service use its endpoints. A connector such as
+    // Tailscale carries other services' routes and declares none itself.
+    if ((await consumersOf(id)).some(item => item.endpoint && item.service === id && (item.serviceDomain || store.domain) === store.domain && !config.endpoints.some(endpoint => endpoint.port === item.endpoint.port && endpoint.protocol === item.endpoint.protocol))) throw new ServiceError('dependencies', 'Move or remove this service’s routes before changing their declared endpoints.', 'endpoints');
   };
   const validate = async (id, input) => {
     const config = store.domain === "user" ? customDefinition(input) : systemDefinition(id, input);
@@ -127,7 +129,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
       retains: store.domain === "user" ? "Installed tools, application data and Vault entries are retained. Configuration recovery cannot undo application data changes." : action === 'uninstall' ? 'Saved settings, SSH host keys and provider identities are kept for reinstall. Software still needed by another service is kept. User Mise tools are unchanged.' : "Host and provider identities and previous verified artifacts are retained.",
       packageManager: candidate.artifact?.manager || previous?.artifact?.manager || null,
       requiresFallback: store.domain === 'system' && Boolean(previous?.enabled) && ['edit', 'update', 'migrate', 'restart', 'disable', 'stop', 'remove', 'uninstall', 'sign-out', 'unserve'].includes(action),
-      routes: consumers.map(item => item.name || item.id), network: id === 'tailscale' && (selected?.networkMode === 'kernel' || previous?.config.networkMode === 'kernel') ? 'Full networking affects every program in this container. Services manages tailnet routes and split DNS, restores deployment DNS when disconnected, and blocks unsolicited inbound traffic to ordinary listeners. Incoming access uses explicit published routes and tailnet policy. Exit nodes and subnet routing are not enabled.' : "Declaring a port does not publish it. Container port mappings and external network policy are managed separately." } });
+      routes: consumers.map(item => item.name || item.id), network: id === 'tailscale' && (selected?.networkMode === 'kernel' || previous?.config.networkMode === 'kernel') ? 'Full networking affects every program in this container. Services manages tailnet routes and split DNS, restores deployment DNS when disconnected, and blocks unsolicited inbound traffic to ordinary listeners. Incoming access uses explicit published routes and tailnet policy. ' + (id === 'tailscale' && selected?.networkMode === 'kernel' && selected?.exitNode ? 'Offers this container as an exit node: once approved in Tailscale, devices your tailnet policy allows can send internet traffic through this server’s public address. Their traffic to private, link-local and local networks is blocked; public addresses the server can reach stay reachable. Subnet routing is not enabled.' : 'Exit nodes and subnet routing are not enabled.') : "Declaring a port does not publish it. Container port mappings and external network policy are managed separately." } });
   };
   const stopService = async (id, grace) => {
     await supervisor.stop(id, grace);
@@ -252,6 +254,7 @@ export function createController({ store, supervisor, tools, secrets = async () 
         const current = store.get(id);
         const details = await system.controlTailscale(current, action, op.plan.control);
         if (action === 'sign-out') await networking?.disconnected?.();
+        if (['sign-in', 'sign-out'].includes(action)) networking?.reapply?.();
         store.transaction(() => { store.put({ ...current, revision: current.revision + 1, details: { ...current.details, ...details }, lastOperationId: op.id }); const run = store.meta('run:' + id); if (run) store.setMeta('run:' + id, { ...run, revision: current.revision + 1 }); Object.assign(op, { state: 'succeeded', phase: 'succeeded', finishedAt: now(), updatedAt: now() }); store.saveOperation(op); store.event(op.id, { phase: 'succeeded' }); });
         return;
       }
@@ -297,6 +300,10 @@ export function createController({ store, supervisor, tools, secrets = async () 
         } else {
           await checkBindings(id, candidate.config || original.config);
           if (id === 'tailscale') await networking?.validate(candidate.config || original.config);
+          // Withdraw a running exit node before committing a configuration
+          // without one. Failure leaves the previous, filtered setup untouched.
+          const next = candidate.config || original?.config;
+          if (id === 'tailscale' && original?.config.exitNode && !(next?.networkMode === 'kernel' && next?.exitNode) && (await supervisor.observe(id)).up) await networking?.withdrawExitNode?.(original);
           if (candidate.artifact) { phase(op, "stage"); candidate = { ...candidate, artifact: await withInstaller(() => artifacts.install(id, candidate.artifact)) }; }
           await checkStart();
           // Payloads stage slowly: recheck inside the activating commit so a

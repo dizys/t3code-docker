@@ -1001,15 +1001,39 @@ else
     harnesses: [.harnesses[] | {id, installed, runnable, version, failure}]}' || true
 fi
 
+# OpenCode import uses a scratch home and only needs a default agent.
+# Join before the other native probes to bound concurrent CLI memory.
+opencode_import() {
+  local executable
+  docker cp scripts/skills-import-smoke.mjs "$NAME:/tmp/skills-import-smoke.mjs" >/dev/null 2>&1 || return 1
+  executable="$(status_json | jq -r '.harnesses[] | select(.id == "opencode") | .executable')"
+  [ -n "$executable" ] && [ "$executable" != null ] || return 1
+  docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs opencode "$executable"
+}
+skills_log="$(mktemp)"
+opencode_import >"$skills_log" 2>&1 &
+skills_pid=$!
+
 # Optional agents wait for someone to ask. Ask the way the Agents page does.
 optional_agents_install() {
-  local id code
-  for id in grok cursor muse pi; do
-    status_json | jq -e ".harnesses[] | select(.id == \"$id\") | .installed == false" >/dev/null || return 1
+  local id code failed=0
+  local agents=(grok cursor muse pi) accepted=()
+  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi] | all(.installed == false)' >/dev/null || return 1
+  # The server serializes these requests. Fill its queue before polling.
+  for id in "${agents[@]}"; do
     code="$(lifecycle_post install "$id")"
-    case "$code" in 200|202) ;; *) return 1 ;; esac
-    operation_result "$id" || return 1
+    case "$code" in
+      200|202) accepted+=("$id") ;;
+      *) printf 'Install request for %s failed (HTTP %s)\n' "$id" "$code" >>"$UI_AUDIT_LOG"; failed=1 ;;
+    esac
   done
+  for id in "${accepted[@]}"; do
+    if ! operation_result "$id"; then
+      printf 'Install did not succeed for %s\n' "$id" >>"$UI_AUDIT_LOG"
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" optional_agents_install
 
@@ -1021,6 +1045,9 @@ sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "code
 }
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
+
+check "OpenCode imports skills with the installed agent (remaining wait)" 'wait "$skills_pid"'
+skills_pid=""
 
 start_audit() {
   [ "$HAS_BROWSER" -eq 1 ] || return 0
@@ -1101,7 +1128,9 @@ native_skill_controls_work() {
     else
       docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$id" "$executable" || return 1
     fi
-    docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs "$id" "$executable" || return 1
+    if [ "$id" != opencode ]; then
+      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs "$id" "$executable" || return 1
+    fi
     if [ "$id" = codex ]; then
       docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-hooks-smoke.mjs "$executable" || return 1
     fi
@@ -1150,10 +1179,8 @@ check "gateway settings work through the real Claude, Codex, OpenCode, Pi and Gr
 
 finish_audit "T3 Code's pages reach the console: the pill, Setup in Settings, the dialog"
 
-# These probes use scratch homes. Keep them serial with MCP and gateways,
-# then overlap them with sign-in waits before lifecycle changes the installs.
-skills_log="$(mktemp)"
-native_skill_controls_work >"$skills_log" 2>&1 &
+# The remaining scratch-home probes overlap sign-in until lifecycle changes the installs.
+native_skill_controls_work >>"$skills_log" 2>&1 &
 skills_pid=$!
 
 # Let the separate Claude preinstall run during the main container's launcher and auth checks.
@@ -1469,10 +1496,22 @@ sys.exit(0 if h["grok"]["signedIn"] is False and h["cursor"]["signedIn"] is Fals
 check "Grok and Cursor report a definite sign-in state" grok_reads_definitely
 
 session_state() {
-  docker exec "$NAME" sh -c "curl -sS -b /tmp/jar 'http://127.0.0.1:3774/auth/session?id=$1'"
+  docker exec "$NAME" sh -c "curl -fsS --max-time 5 -b /tmp/jar 'http://127.0.0.1:3774/auth/session?id=$1'"
 }
 signin_id() {
   auth_post "{\"agent\":\"$1\"}" /auth/signin | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'
+}
+
+wait_for_session() {
+  local id=$1 wanted=$2 attempts=${3:-31} session state attempt
+  for ((attempt=1; attempt<=attempts; attempt++)); do
+    if session="$(session_state "$id")" && state="$(jq -er '.state' <<<"$session")"; then
+      if [ "$state" = "$wanted" ]; then printf '%s' "$session"; return 0; fi
+      case "$state" in done|failed|cancelled) return 1 ;; esac
+    fi
+    if [ "$attempt" -lt "$attempts" ]; then sleep 1; fi
+  done
+  return 1
 }
 
 # Claude renders its URL as an OSC-8 hyperlink wrapped over several lines;
@@ -1531,14 +1570,10 @@ claude_code_reaches_the_prompt() {
   local id state
   id="$(signin_id claude)"
   [ -n "$id" ] || return 1
-  sleep 14
-  auth_post "{\"id\":\"$id\",\"code\":\"bogusCode123#bogusState456\"}" /auth/code >/dev/null
-  state=submitted
-  for _ in $(seq 1 20); do
-    state="$(session_state "$id" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-    [ "$state" != "submitted" ] && break
-    sleep 2
-  done
+  wait_for_session "$id" awaiting-code >/dev/null || return 1
+  auth_post "{\"id\":\"$id\",\"code\":\"bogusCode123#bogusState456\"}" /auth/code |
+    jq -e '.state == "submitted"' >/dev/null || return 1
+  wait_for_session "$id" failed 41 >/dev/null || return 1
   # And the verdict has to stick. The child is killed once its output says the
   # code was rejected, and `script` reports that kill as a clean exit, which
   # flipped the session to "done" a moment later. Re-read after it settles.
@@ -1553,18 +1588,16 @@ check "a pasted code reaches the Claude prompt" claude_code_reaches_the_prompt
 # Codex is the one whose state can be flipped from outside mid-flow, so use it
 # - signed out first, since only a transition counts.
 signin_finishes_on_transition() {
-  local id state
-  docker exec -u t3 "$NAME" sh -c 'rm -f ~/.codex/auth.json'
+  local id native_status
+  docker exec -u t3 "$NAME" sh -c 'rm -f ~/.codex/auth.json' || return 1
   id="$(signin_id codex)"
   [ -n "$id" ] || return 1
-  sleep 12
-  auth_post '{"agent":"codex","key":"sk-smoke-transition"}' /auth/apikey | grep -q '"ok":true' || return 1
-  for _ in $(seq 1 10); do
-    state="$(session_state "$id" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')"
-    [ "$state" = "done" ] && return 0
-    sleep 3
-  done
-  return 1
+  wait_for_session "$id" awaiting-browser >/dev/null || return 1
+  native_status="$(as_t3 'codex login status' 2>&1 || true)"
+  grep -qi 'not logged in' <<<"$native_status" || return 1
+  auth_post '{"agent":"codex","key":"sk-smoke-transition"}' /auth/apikey |
+    jq -e '.ok == true' >/dev/null || return 1
+  wait_for_session "$id" "done" >/dev/null
 }
 check "a sign-in finishes when the agent becomes signed in" signin_finishes_on_transition
 
@@ -1576,10 +1609,9 @@ codex_device_not_localhost() {
   docker exec -u t3 "$NAME" sh -c 'rm -f ~/.codex/auth.json'
   id="$(signin_id codex)"
   [ -n "$id" ] || return 1
-  sleep 13
-  session="$(session_state "$id")"
-  printf '%s' "$session" | grep -q 'auth.openai.com/codex/device' &&
-  ! printf '%s' "$session" | grep -q localhost
+  session="$(wait_for_session "$id" awaiting-browser)" || return 1
+  jq -e '(.url | startswith("https://auth.openai.com/codex/device")) and
+    (tostring | contains("localhost") | not)' <<<"$session" >/dev/null
 }
 check "Codex signs in by device code, not a localhost callback" codex_device_not_localhost
 
@@ -1587,8 +1619,9 @@ grok_device_code() {
   local id valid=0
   id="$(signin_id grok)"
   [ -n "$id" ] || return 1
-  sleep 12
-  if session_state "$id" | grep -q 'accounts.x.ai'; then valid=1; fi
+  if wait_for_session "$id" awaiting-browser | jq -e '.url | startswith("https://accounts.x.ai/")' >/dev/null; then
+    valid=1
+  fi
   # The device flow stays alive until browser approval. Cancel our own flow
   # even if URL capture failed, so the later uninstall is safe to proceed.
   auth_post "{\"id\":\"$id\"}" /auth/cancel | jq -e '.ok == true' >/dev/null || return 1

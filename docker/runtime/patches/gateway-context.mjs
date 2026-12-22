@@ -72,10 +72,18 @@ export function patchGatewayContext(source) {
     input.environment, compiledSelection.apiModelId, compactQuerySettings,
   ) as typeof compactQuerySettings;
 ` + before.replaceAll('compactQuerySettings', 'gatewayQuerySettings'));
-  change(adapterFile, '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
-    `            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
-            claudeGatewayContextKey(adapterOptions.environment, existing.selection.apiModelId) ===
-              claudeGatewayContextKey(adapterOptions.environment, compiledSelection.apiModelId) &&`);
+  // A live model switch keeps the process, so it must keep the same
+  // process-scoped gateway limits. 0.1.18-nightly.20261222.6600 folded the
+  // live-switch guard into one canReuse condition; the guard is the same.
+  const guards = [
+    '            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
+    '              (canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&',
+  ].filter(guard => next[adapterFile].includes(guard));
+  if (guards.length !== 1) throw new Error(`The gateway-context patch no longer matches ${adapterFile}. Review the upstream source before publishing this runtime.`);
+  const indent = guards[0].match(/^ */)[0].length + (guards[0].trimStart().startsWith('(') ? 1 : 0);
+  change(adapterFile, guards[0], `${guards[0]}
+${' '.repeat(indent)}claudeGatewayContextKey(adapterOptions.environment, existing.selection.apiModelId) ===
+${' '.repeat(indent + 2)}claudeGatewayContextKey(adapterOptions.environment, compiledSelection.apiModelId) &&`);
   // Reviewed against v0.1.11 (59651c1761f6c63e9b6056839067066968e6a406) and
   // 0.1.12-nightly.20261121.5038: upstream dropped customModelCapabilityOverrides.
   change(files[0], '  threadFind: Schema.optionalKey(Schema.Boolean),',

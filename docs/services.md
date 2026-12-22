@@ -165,8 +165,10 @@ With full container networking, **Offer this container as an exit node** in
 devices send their internet traffic through this server. It is off by default.
 
 1. Turn it on, review and apply. Tailscale restarts and advertises the exit
-   node. The editor first checks that the container forwards IPv4. Docker hosts
-   usually pass IPv4 forwarding through already. If not, merge this into the
+   node. The editor first checks that the container forwards IPv4, which Docker
+   usually turns on already. IPv6 forwarding is usually off. The exit node still
+   carries IPv4, but the Tailscale admin console then shows **Unable to relay
+   traffic**. To turn on both and clear that warning, merge this into the
    service and recreate the container:
 
    ```yaml
@@ -174,14 +176,22 @@ devices send their internet traffic through this server. It is off by default.
      t3code:
        sysctls:
          net.ipv4.ip_forward: "1"
+         net.ipv6.conf.all.forwarding: "1"
    ```
 
-2. Approve the exit node in the Tailscale admin console (**Machines → the
-   device → Edit route settings → Use as exit node**), or let an
+   Leave out the IPv6 line if the host's kernel has IPv6 disabled, because
+   Docker cannot start the container with it.
+
+2. Approve the exit node in the Tailscale admin console (**Machines**, open the
+   device's exit node settings, then **Allow exit node routing**), or let an
    `autoApprovers` entry in your tailnet policy approve it. The Tailscale
    inspector in Services shows **Approve it in the Tailscale admin console**
    until then, and **Offered to your tailnet** afterwards.
 3. On a device, choose this container in Tailscale's exit node menu.
+
+The admin console also warns when key expiry is enabled. The exit node stops
+when this device's key expires, until you sign in again. Disable key expiry for
+the device there if you want to avoid that.
 
 Traffic leaves through the server's public address, so websites see that
 address and the server's provider carries the bandwidth. Your tailnet policy
@@ -209,8 +219,8 @@ Two limits remain:
   Docker-internal names such as other Compose services. They still cannot
   connect to those addresses.
 
-Only IPv4 is forwarded unless the deployment provides IPv6 forwarding and
-an IPv6 network. Turning the option off, or switching to published routes
+IPv6 sites are reachable through the exit node only when the container also has
+an IPv6 network. The forwarding setting alone does not provide one. Turning the option off, or switching to published routes
 only, withdraws the exit node.
 
 Stopping, disabling, signing out or losing the Tailscale connection restores

@@ -1142,6 +1142,7 @@
     "other": "Jag har granskat de här plugin och deras kodåtkomst för {agents}"
   },
   "I trust {host} with these credentials": "Jag litar på {host} med de här inloggningsuppgifterna",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4-trafik fungerar. IPv6-vidarebefordran är av, så Tailscales administrationskonsol kan visa att den här maskinen inte kan vidarebefordra trafik. Lägg till de här inställningarna och återskapa containern för att få bort varningen.",
   "If the plugin changes this command, it waits for review again.": "Om pluginet ändrar det här kommandot väntar det på granskning igen.",
   "If this page is served under a path prefix, set {code}.": "Om den här sidan serveras under ett sökvägsprefix, ange {code}.",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "Om {name} ber dig logga in gör varje agent det på egen hand. Kommandona finns på serverns sida.",

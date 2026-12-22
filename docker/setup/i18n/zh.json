@@ -1119,6 +1119,7 @@
     "other": "我已检查这些插件及其在 {agents} 中的代码访问权限"
   },
   "I trust {host} with these credentials": "我信任 {host} 可使用这些凭据",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4 流量可正常转发。IPv6 转发已关闭，因此 Tailscale 管理控制台可能会提示此设备无法中继流量。要消除该警告，请添加这些设置并重新创建容器。",
   "If the plugin changes this command, it waits for review again.": "如果插件更改此命令，需重新检查。",
   "If this page is served under a path prefix, set {code}.": "如果此页面通过带前缀的路径提供，请设置 {code}。",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "若 {name} 要求登录，各智能体需分别登录。命令见服务器页面。",

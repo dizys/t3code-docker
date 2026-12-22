@@ -183,7 +183,7 @@ try {
     // Exit node: offered only with full networking, and only with IPv4 forwarding.
     const exitNode = tailnetEditor.getByRole('checkbox', { name: 'Offer this container as an exit node', exact: true });
     await exitNode.check();
-    requirementsOverride = { ready: true, message: 'This deployment supports full networking.', compose: networkSettings, checks: [{ id: 'tun', label: 'TUN device', ok: true }], exitNode: { ready: false, ipv6: false, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: false }], compose: 'services:\n  t3code:\n    sysctls:\n      net.ipv4.ip_forward: "1"\n', message: 'IPv4 forwarding is off in this container. Add the setting below, recreate the container, then check again.' } };
+    requirementsOverride = { ready: true, message: 'This deployment supports full networking.', compose: networkSettings, checks: [{ id: 'tun', label: 'TUN device', ok: true }], exitNode: { ready: false, ipv6: false, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: false }], compose: 'services:\n  t3code:\n    sysctls:\n      net.ipv4.ip_forward: "1"\n', message: 'IPv4 forwarding is off in this container. Add the settings below, recreate the container, then check again.' } };
     await tailnetEditor.getByRole('button', { name: 'Check again', exact: true }).click();
     await tailnetEditor.getByText(/IPv4 forwarding is off in this container/).waitFor();
     assert.equal(await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).isDisabled(), true, 'an exit node without forwarding cannot be saved');
@@ -197,6 +197,10 @@ try {
     await tailnetEditor.getByRole('button', { name: 'Check again', exact: true }).click();
     await tailnetEditor.getByText('Deployment ready', { exact: true }).waitFor();
     assert.equal(await tailnetEditor.getByText(/IPv4 forwarding is off/).count(), 0);
+    // The fixture forwards IPv4 only: usable, with the admin console's warning explained.
+    await tailnetEditor.getByText(/IPv6 forwarding is off, so the Tailscale admin console may say/).waitFor();
+    assert.equal(await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).isDisabled(), false, 'IPv6 forwarding is optional');
+    assert.match(await tailnetEditor.locator('[data-key="svc-exit-deployment"] pre').textContent(), /net\.ipv6\.conf\.all\.forwarding: "1"/);
     await shot('tailscale-exit-node-ready');
     await tailnetEditor.getByRole('button', { name: 'Review changes', exact: true }).click();
     const networkingReview = page.getByRole('dialog', { name: 'Review Tailscale', exact: true });

@@ -289,7 +289,7 @@ test('the owned filter rejects negation, extra states, dormant tables and extern
 });
 async function networkFixture(t, extra = {}) {
   const f = await fixture(t), calls = [], events = [];
-  let table = null, failProbe = false, forwarding = extra.forwarding ?? '1\n';
+  let table = null, failProbe = false, forwarding = extra.forwarding ?? '1\n', ipv6Forwarding = extra.ipv6Forwarding ?? (() => '0\n');
   const tail = { routes: extra.routes ?? [], sticky: false, unreadable: false };
   const dns = { preflight: async () => { events.push('dns-preflight'); }, activate: async () => { events.push('dns-activate'); }, restore: async () => { events.push('dns-restore'); }, owned: () => false, close: async () => {} };
   const run = async (file, args) => {
@@ -305,8 +305,8 @@ async function networkFixture(t, extra = {}) {
     if (file.endsWith('/tailscale') && args[1] === 'set') { const flag = args.find(arg => arg.startsWith('--advertise-exit-node=')); if (flag && !tail.sticky) tail.routes = flag.endsWith('=true') ? ['0.0.0.0/0', '::/0'] : []; }
     return { stdout: '' };
   };
-  const io = { stat: async file => { if (file.startsWith('/sys/')) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return { isCharacterDevice: () => true }; }, access: async () => {}, readFile: async file => file.startsWith('/proc/sys/net/') ? (file.endsWith('ip_forward') ? forwarding : '0\n') : 'CapEff:\t0000000000001000\n', readlink: async () => 'net:[fixture-one]' };
-  const { forwarding: _forwarding, routes: _routes, ...options } = extra;
+  const io = { stat: async file => { if (file.startsWith('/sys/')) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return { isCharacterDevice: () => true }; }, access: async () => {}, readFile: async file => file.startsWith('/proc/sys/net/') ? (file.endsWith('ip_forward') ? forwarding : ipv6Forwarding()) : 'CapEff:\t0000000000001000\n', readlink: async () => 'net:[fixture-one]' };
+  const { forwarding: _forwarding, ipv6Forwarding: _ipv6, routes: _routes, ...options } = extra;
   const manager = createTailscaleNetworking({ store: f.store, boot: 'one', env: { T3_TAILSCALE_NETWORKING: '1' }, io, run, dns, verifyExecutable: async () => {}, probeDNS: async () => { events.push('dns-probe'); if (failProbe) throw new Error('unreachable'); }, ...options });
   const resource = { id: 'tailscale', kind: 'service', revision: 1, enabled: true, config: systemDefinition('tailscale', { enabled: true, networkMode: 'kernel' }), artifact: { path: '/fixture/tailscale' } };
   const connection = { state: 'Running', ips: ['100.64.0.9'], dnsName: 'self.test.ts.net.', dnsSuffix: 'test.ts.net', magicDNSEnabled: true };
@@ -328,6 +328,15 @@ test('an exit node needs full networking and IPv4 forwarding before anything is 
   const blocked = await off.manager.observe(exit, { up: true }, off.connection, 'run-one');
   assert.equal(blocked.state, 'ready'); assert.equal(blocked.exitNode.state, 'blocked');
   assert.deepEqual(preferences(off), [['set', '--accept-dns=false', '--accept-routes=false', '--hostname=t3code', '--advertise-exit-node=false']]);
+});
+test('IPv6 forwarding is optional but reported, since Tailscale warns while either protocol is off', async t => {
+  const missing = () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); };
+  for (const [ipv6Forwarding, expected, suggested] of [[() => '0\n', false, true], [() => '1\n', true, true], [missing, null, false]]) {
+    const f = await networkFixture(t, { ipv6Forwarding }), { exitNode } = await f.manager.requirements({ fresh: true });
+    assert.equal(exitNode.ready, true); assert.equal(exitNode.ipv6, expected);
+    assert.equal(/net\.ipv6\.conf\.all\.forwarding: "1"/.test(exitNode.compose), suggested, 'a kernel without IPv6 cannot start a container with this setting');
+    await f.manager.validate({ networkMode: 'kernel', exitNode: true });
+  }
 });
 test('a ready exit node is advertised once per run and reports Tailscale approval honestly', async t => {
   const f = await networkFixture(t), exit = { ...f.resource, config: { ...f.resource.config, exitNode: true } };

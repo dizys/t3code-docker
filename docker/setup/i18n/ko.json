@@ -1119,6 +1119,7 @@
     "other": "이 플러그인과 {agents}에서의 코드 접근 권한을 검토했습니다"
   },
   "I trust {host} with these credentials": "{host}을(를) 신뢰하고 이 자격 증명을 제공합니다",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4 트래픽은 정상적으로 전달됩니다. IPv6 전달이 꺼져 있어 Tailscale 관리 콘솔에 이 기기가 트래픽을 중계할 수 없다고 표시될 수 있습니다. 이 경고를 없애려면 이 설정을 추가하고 컨테이너를 다시 만드세요.",
   "If the plugin changes this command, it waits for review again.": "플러그인이 이 명령어를 변경하면 다시 검토해야 합니다.",
   "If this page is served under a path prefix, set {code}.": "이 페이지가 경로 접두사 아래에서 제공된다면 {code}을(를) 설정하세요.",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "{name}에서 로그인을 요구하면 에이전트마다 개별적으로 로그인합니다. 명령어는 서버 페이지에 있습니다.",

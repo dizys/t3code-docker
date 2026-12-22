@@ -148,3 +148,25 @@ test('the Claude adapter patch fails closed unless exactly one adapter path is p
   assert.throws(() => patchGatewayContext({ ...source, [legacyAdapterFile]: adapter }), /no longer matches/);
   assert.throws(() => patchGatewayContext({ ...withoutAdapter, [legacyAdapterFile]: '' }), /no longer matches/);
 });
+
+test('Nightly 6600 folds the live-switch guard into canReuse and keeps the gateway limit check inside it', () => {
+  // Exact shape from 0.1.18-nightly.20261222.6600 (a382090).
+  const reuse = `          const canReuse =
+            !startsUpdatedProgram &&
+            !replaceIdleProcess &&
+            (existing.selection.queryIdentity === compiledSelection.queryIdentity ||
+              (canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&
+                (existing.selection.apiModelId === compiledSelection.apiModelId ||
+                  existing.openedPermissionMode === queryPolicy.permissionMode)));`;
+  const adapter = source[adapterFile].replace('            canApplyClaudeSelectionLive(existing.selection, compiledSelection) &&\n            nextCondition', reuse);
+  const result = patchGatewayContext({ ...source, [adapterFile]: adapter })[adapterFile];
+  assert.match(result, /\(canApplyClaudeSelectionLive\(existing\.selection, compiledSelection\) &&\n {15}claudeGatewayContextKey\(adapterOptions\.environment, existing\.selection\.apiModelId\) ===\n {17}claudeGatewayContextKey\(adapterOptions\.environment, compiledSelection\.apiModelId\) &&\n {16}\(existing\.selection\.apiModelId/);
+  const reuseBlock = result.slice(result.indexOf('const canReuse'));
+  const canReuse = new Function('startsUpdatedProgram', 'replaceIdleProcess', 'existing', 'compiledSelection', 'queryPolicy', 'canApplyClaudeSelectionLive', 'claudeGatewayContextKey', 'adapterOptions', reuseBlock + '\nreturn canReuse;');
+  const run = (from, to) => canReuse(false, false, { selection: { queryIdentity: from, apiModelId: from }, openedPermissionMode: 'default' }, { queryIdentity: to, apiModelId: to }, { permissionMode: 'default' }, () => true, key, { environment });
+  assert.equal(run('gemini-small', 'same-window'), true, 'equal limits still switch live');
+  assert.equal(run('gemini-small', 'gemini-large'), false, 'different limits need a new process');
+  assert.equal(run('gemini-large', 'gemini-large'), true, 'the same selection is reused');
+  // Both guard layouts at once are ambiguous drift.
+  assert.throws(() => patchGatewayContext({ ...source, [adapterFile]: source[adapterFile] + '\n' + reuse }), /no longer matches/);
+});

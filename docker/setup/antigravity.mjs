@@ -31,25 +31,25 @@ const progressOf = (state) => (state.phase === "downloading"
  */
 export function antigravityFacts({ provider = null, install = null, error = null } = {}) {
   const installedVersion = shortVersion(install?.installedVersion ?? (provider?.installed ? provider.version : null));
-  const pinned = shortVersion(install?.version);
+  const installed = Boolean(installedVersion) || provider?.installed === true;
+  // T3 disables managed downloads when a compatible agy is already on PATH.
+  const canInstall = provider?.setup?.canInstall !== false;
   const busy = BUSY.has(install?.phase);
   const auth = provider?.auth?.status;
   return {
     id: INSTANCE,
     name: "Antigravity",
     managedBy: "t3",
-    // T3 lists the provider only when it supports it, and offers to install it
-    // only on a platform Google publishes the runtime for.
-    available: Boolean(provider) && provider.setup?.canInstall !== false,
+    available: Boolean(provider) && (installed || canInstall),
     reachable: !error,
     error: error ? String(error).slice(0, 300) : null,
-    installed: Boolean(installedVersion),
-    runnable: Boolean(installedVersion),
+    installed,
+    runnable: installed,
     version: installedVersion,
     installedVersion,
     recordedVersion: installedVersion,
     // What T3 installs today: newer than what is on the volume is an update.
-    latestVersion: pinned,
+    latestVersion: canInstall ? shortVersion(install?.version) : null,
     enabled: provider ? provider.enabled !== false : null,
     t3Status: provider?.status ?? null,
     t3Message: provider?.message ?? null,
@@ -62,10 +62,11 @@ export function antigravityFacts({ provider = null, install = null, error = null
     failed: install?.phase === "failed",
     failure: install?.phase === "failed" ? install.message ?? "the install did not finish" : null,
     downloadBytes: install?.totalBytes ?? null,
-    managedVersions: installedVersion ? [installedVersion] : [],
+    managedVersions: install?.installedVersion ? [installedVersion] : [],
+    canRemove: install?.canRemove ?? Boolean(install?.installedVersion),
     supported: true,
-    configured: Boolean(installedVersion),
-    canSignIn: Boolean(installedVersion) && provider?.setup?.canAuthenticate !== false,
+    configured: installed,
+    canSignIn: installed && provider?.setup?.canAuthenticate !== false,
     canSetKey: false,
     keyKind: null,
     authMethod: null,

@@ -570,8 +570,10 @@ const T3Model = (() => {
     row.notice = distinctNotice(notice, row.status);
     if (updateAvailable) row.menu.push({ cmd: 'harness.update', label: t('Update to {version}', { version: latest }), icon: 'circle-arrow-up' });
     if (h.canSignIn && !(row.action && row.action.cmd === 'harness.signin')) row.menu.push({ cmd: 'harness.signin', label: h.signedIn ? t('Sign in again') : tc('button', 'Sign in'), icon: 'log-in' });
-    row.menu.push({ sep: true });
-    row.menu.push({ cmd: 'harness.uninstall', label: t('Uninstall…'), icon: 'trash-2', danger: true });
+    if (h.canRemove !== false) {
+      row.menu.push({ sep: true });
+      row.menu.push({ cmd: 'harness.uninstall', label: t('Uninstall…'), icon: 'trash-2', danger: true });
+    }
     return row;
   };
 

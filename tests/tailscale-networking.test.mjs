@@ -286,7 +286,7 @@ async function networkFixture(t, extra = {}) {
   const resource = { id: 'tailscale', kind: 'service', revision: 1, enabled: true, config: systemDefinition('tailscale', { enabled: true, networkMode: 'kernel' }), artifact: { path: '/fixture/tailscale' } };
   const connection = { state: 'Running', ips: ['100.64.0.9'], dnsName: 'self.test.ts.net.', dnsSuffix: 'test.ts.net', magicDNSEnabled: true };
   f.store.put(resource);
-  return { ...f, manager, resource, connection, calls, events, failProbe: () => { failProbe = true; }, changeFilter: () => { table.nftables[3].rule.expr = [{ accept: null }]; } };
+  return { ...f, manager, resource, connection, calls, events, run, failProbe: () => { failProbe = true; }, changeFilter: () => { table.nftables[3].rule.expr = [{ accept: null }]; } };
 }
 test('ordinary deployments perform no network probes and userspace never requests extra permissions', async t => {
   const f = await fixture(t); let reads = 0;
@@ -366,4 +366,93 @@ test('Services rechecks deployment before any download or stop, and reuses a com
   await controller.reconcile(); while (!controller.idle()) await new Promise(resolve => setImmediate(resolve));
   assert.equal(controller.operation(next.id).state, 'succeeded'); assert.ok(events.indexOf('prepare') < events.indexOf('start')); assert.ok(events.indexOf('cleanup') < events.indexOf('prepare'));
   assert.ok(networkChecks >= 3, 'a running daemon must not finish full-mode activation while its network is still connecting');
+});
+
+async function filterRecoveryFixture(t, { installed = true, onStart = () => {} } = {}) {
+  const clock = { now: 1_000_000 }, failure = { error: null, calls: 0 }, starts = [], stops = [];
+  let up = installed, runs = 1, unavailable = false, stopFails = false;
+  const f = await networkFixture(t, { now: () => clock.now, run: async (file, args) => { if (file.endsWith('/nft') && failure.error) { failure.calls++; throw failure.error; } return f.run(file, args); } });
+  const startRun = () => f.store.setMeta('run:tailscale', { runId: 'run-' + runs++, boot: 'one', revision: f.store.get('tailscale')?.revision ?? 1, payloadPid: 9, startedAt: clock.now });
+  if (installed) { await f.manager.prepare(f.resource); startRun(); } else f.store.remove('tailscale');
+  const supervisor = {
+    observe: async () => unavailable ? { up: false, unavailable: true } : { up }, prepare: async () => {},
+    start: async () => { starts.push(clock.now); up = true; startRun(); onStart({ clock, failure, starts }); },
+    // tailscaled exits cleanly on SIGTERM, which on-failure alone never restarts.
+    stop: async () => { stops.push(clock.now); if (stopFails) throw new Error('s6 busy'); up = false; f.store.setMeta('exit:tailscale', { ...f.store.meta('run:tailscale'), exitCode: 0, endedAt: clock.now }); },
+  };
+  const controller = createController({ store: f.store, boot: 'one', now: () => clock.now, networking: f.manager, supervisor, health: async () => ({ ok: true }), artifacts: { selection: () => ({ path: '/fixture/tailscale' }), install: async (_id, value) => value }, system: { configureSystem: async () => ({}), tailscaleStatus: async () => f.connection } });
+  t.after(() => controller.close());
+  const tick = async (ms = 1000) => { clock.now += ms; await controller.reconcile(); return f.store.meta('observation:tailscale'); };
+  return { ...f, controller, clock, failure, starts, stops, tick, up: () => up, setUnavailable: value => { unavailable = value; }, setStopFails: value => { stopFails = value; }, restart: () => f.store.get('tailscale').restart };
+}
+const timedOut = () => Object.assign(new Error('Command failed: /usr/sbin/nft -j list tables'), { killed: true, signal: 'SIGTERM', code: null });
+test('an inbound filter check without an answer stops Tailscale, backs off and recovers by itself', async t => {
+  const f = await filterRecoveryFixture(t);
+  assert.equal((await f.tick()).state, 'running');
+  f.failure.error = timedOut();
+  let status = await f.tick(6000);
+  assert.equal(status.state, 'restarting'); assert.match(status.reason, /could not be checked/);
+  assert.equal(f.up(), false, 'an unchecked filter still fails closed'); assert.equal(f.stops.length, 1);
+  // The outage outlasts the crash budget. Every retry checks before a start.
+  for (let i = 0; i < 600; i++) status = await f.tick();
+  assert.equal(status.state, 'restarting'); assert.equal(f.restart().exhausted, undefined); assert.deepEqual(f.starts, []);
+  const wait = f.restart().nextAt - f.clock.now; assert.ok(wait <= 60500, 'retries keep a bounded interval');
+  f.failure.error = null;
+  await f.tick(61000); status = await f.tick();
+  assert.equal(f.starts.length, 1); assert.equal(status.state, 'running'); assert.equal(status.networking.state, 'ready'); assert.equal(status.reason, undefined);
+});
+test('a check that fails after the requirements pass also recovers', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  await f.manager.requirements(); f.failure.error = timedOut();
+  assert.equal((await f.tick()).state, 'restarting'); f.failure.error = null;
+  await f.tick(3000); assert.equal((await f.tick()).state, 'running'); assert.equal(f.starts.length, 1);
+});
+test('supervisor outages around a failed filter check do not lose its retry', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  f.setUnavailable(true); assert.equal((await f.tick()).state, 'unavailable');
+  f.setUnavailable(false); f.failure.error = timedOut(); assert.equal((await f.tick(6000)).state, 'restarting');
+  f.setUnavailable(true); await f.tick(3000); f.setUnavailable(false); f.failure.error = null;
+  await f.tick(61000); assert.equal((await f.tick()).state, 'running'); assert.equal(f.starts.length, 1);
+});
+test('a daemon that could not be stopped keeps running once its filter passes again', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  f.setStopFails(true); f.failure.error = timedOut();
+  assert.match((await f.tick(6000)).reason, /Stopping the daemon could not be confirmed/);
+  f.failure.error = null; await f.tick(6000);
+  const status = await f.tick(); assert.equal(status.state, 'running'); assert.equal(status.reason, undefined); assert.deepEqual(f.starts, []);
+});
+test('an answered filter or requirement failure still waits for review', async t => {
+  for (const fail of [f => f.changeFilter(), f => { f.failure.error = Object.assign(new Error('Operation not permitted'), { killed: false, signal: null, code: 1 }); }]) {
+    const f = await filterRecoveryFixture(t); await f.tick(); fail(f);
+    assert.equal((await f.tick(6000)).state, 'failed'); assert.equal(f.restart().exhausted, true); assert.equal(f.up(), false);
+    await f.tick(120000); assert.deepEqual(f.starts, []);
+  }
+});
+test('an answered nft failure stays a review even when the requirement check was cached', async t => {
+  for (const error of [Object.assign(new Error('Operation not permitted'), { code: 1, killed: false, signal: null }), Object.assign(new Error('spawn /usr/sbin/nft ENOENT'), { code: 'ENOENT' })]) {
+    const f = await filterRecoveryFixture(t); await f.tick();
+    await f.manager.requirements(); f.failure.error = error;
+    const status = await f.tick();
+    assert.equal(status.state, 'failed', error.message); assert.equal(f.restart().exhausted, true); assert.equal(f.up(), false);
+    f.failure.error = null; await f.tick(120000); assert.deepEqual(f.starts, []);
+  }
+});
+test('nft is not probed again while an unanswered check waits for its retry', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  f.failure.error = timedOut(); await f.tick(6000);
+  const wait = f.restart().nextAt - f.clock.now, before = f.failure.calls;
+  for (let i = 0; i < Math.floor(wait / 1000) - 1; i++) await f.tick();
+  assert.equal(f.failure.calls, before, 'backoff ticks leave nft alone');
+  await f.tick(wait); assert.ok(f.failure.calls > before, 'the retry checks again');
+});
+test('a first start whose filter check gets no answer keeps its retry and recovers', async t => {
+  // nft answers the activation check, then stops answering once the daemon is up.
+  const f = await filterRecoveryFixture(t, { installed: false, onStart: ({ clock, failure, starts }) => { clock.now += 500; if (starts.length === 1) failure.error = timedOut(); } });
+  const plan = await f.controller.plan({ action: 'install', id: 'tailscale', expectedRevision: 0, configuration: { enabled: true, networkMode: 'kernel' } });
+  const op = f.controller.apply({ planId: plan.id, expectedRevision: 0, idempotencyKey: randomUUID(), acknowledgeAccessImpact: true });
+  await f.controller.reconcile(); while (!f.controller.idle()) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.starts.length, 1); assert.equal(f.controller.operation(op.id).state, 'failed'); assert.equal(f.up(), false, 'it still fails closed');
+  assert.equal(f.restart().exhausted, undefined); assert.ok(f.restart().nextAt, 'the retry is kept');
+  f.failure.error = null; await f.tick(61000); const status = await f.tick();
+  assert.equal(status.state, 'running'); assert.equal(f.starts.length, 2);
 });

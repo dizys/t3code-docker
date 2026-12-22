@@ -153,6 +153,15 @@ export function createController({ store, supervisor, tools, secrets = async () 
     Object.assign(op, { state, phase: state, updatedAt: now(), finishedAt: now(), ...detail });
     store.transaction(() => { store.saveOperation(op); store.event(op.id, { phase: state, ...detail }); });
   };
+  // The daemon is stopped, and every retry checks the filter before starting
+  // it, so waiting for an answer keeps failing closed. Like an unavailable
+  // supervisor, this is unknown rather than failed and never exhausts.
+  const retryNetworking = (resource, reason) => {
+    const restart = resource.restart || {};
+    const unchecked = [...(restart.unchecked || []).filter(at => now() - at < 5 * 60_000), now()].slice(-6);
+    // This stop is ours. Do not count its exit against the restart policy.
+    store.put({ ...resource, restart: { ...restart, unchecked, reason, exitRun: store.meta('run:' + resource.id)?.runId, nextAt: now() + Math.min(60000, 1000 * 2 ** unchecked.length) + Math.floor(Math.random() * 500) } });
+  };
   const observe = async (resource, { starting = false } = {}) => {
     const state = await supervisor.observe(resource.id), run = store.meta("run:" + resource.id), exit = store.meta("exit:" + resource.id);
     let result = { state: "unknown", at: now(), process: state, run, exit, health: null, ...(resource.restart?.reason ? { reason: resource.restart.reason } : {}) };
@@ -179,8 +188,9 @@ export function createController({ store, supervisor, tools, secrets = async () 
       catch (error) { try { await networking.disconnected?.(); } catch {} result.networking = { mode: resource.config.networkMode || 'userspace', state: 'error', message: error instanceof ServiceError ? error.message : 'Container networking needs attention. Check the deployment and retry.' }; }
       if (result.networking.fatal) {
         try { await supervisor.stop(resource.id, resource.config.shutdownMs); } catch { result.networking.message += ' Stopping the daemon could not be confirmed; check its supervisor.'; }
-        store.put({ ...resource, restart: { exhausted: true, reason: result.networking.message } });
-        result.state = 'failed'; result.reason = result.networking.message; result.process = await supervisor.observe(resource.id);
+        if (result.networking.retry) retryNetworking(resource, result.networking.message);
+        else store.put({ ...resource, restart: { exhausted: true, reason: result.networking.message } });
+        result.state = result.networking.retry ? 'restarting' : 'failed'; result.reason = result.networking.message; result.process = await supervisor.observe(resource.id);
       }
     }
     store.setMeta("observation:" + resource.id, result);
@@ -334,7 +344,13 @@ export function createController({ store, supervisor, tools, secrets = async () 
         // is stopped, and reconcile retries the stop with backoff.
         if (changed) {
           const current = store.get(id);
-          if (current) store.put({ ...current, restart: ["disable", "stop", "remove", "uninstall"].includes(action) ? { stopPending: true } : { exhausted: true, reason: message } });
+          // A filter check that got no answer keeps (or saves) its retry, so a
+          // first start recovers once the host answers again. The daemon stays
+          // stopped until that retry verifies the filter.
+          const saved = Boolean(current?.restart?.unchecked && current.restart.nextAt);
+          if (current && ["disable", "stop", "remove", "uninstall"].includes(action)) store.put({ ...current, restart: { stopPending: true } });
+          else if (current && !saved && error.code === 'network-unchecked') retryNetworking(current, message);
+          else if (current && !saved) store.put({ ...current, restart: { exhausted: true, reason: message } });
           if (!["disable", "stop", "remove", "uninstall"].includes(action)) await stopService(id).catch(() => {});
         }
         finish(op, "failed", { error: message, code: error.code || "operation" });
@@ -353,6 +369,11 @@ export function createController({ store, supervisor, tools, secrets = async () 
         // its backoff expires. This includes stopped intent and avoids s6 work.
         if (resource.restart?.unavailable && resource.restart.nextAt > now()) continue;
         const status = await observe(resource);
+        // The observation may have stopped Tailscale and saved its retry.
+        resource = store.get(resource.id);
+        // A stop that failed can leave the daemon up. Once its filter passes
+        // again there is nothing left to retry.
+        if (status.process.up && !status.networking?.fatal && resource.restart?.unchecked && resource.restart.nextAt) { resource = { ...resource, restart: {} }; store.put(resource); }
         if (!status.process.unavailable && resource.restart?.unavailable) {
           resource = { ...resource, restart: { ...resource.restart, unavailable: 0 } };
           store.put(resource);
@@ -397,8 +418,9 @@ export function createController({ store, supervisor, tools, secrets = async () 
           } else await system.configureSystem(resource, system.paths);
           await prepareNetworking(resource);
           await supervisor.start(resource.id, resource.config.shutdownMs);
-          if (restart.nextAt) store.put({ ...resource, restart: { ...restart, nextAt: null } });
+          if (restart.nextAt) store.put({ ...resource, restart: { ...restart, nextAt: null, reason: undefined } });
         } catch (error) {
+          if (error.code === 'network-unchecked') { retryNetworking(resource, error.message); continue; }
           store.put({ ...resource, restart: { ...restart, exhausted: true, code: error.code, reason: error instanceof ServiceError ? error.message : "Service recovery needs attention." } });
           store.setMeta("observation:" + resource.id, { ...status, state: error.code === "tool-unavailable" ? "tool-unavailable" : "failed", reason: error instanceof ServiceError ? error.message : "Service recovery needs attention.", at: now() });
         }

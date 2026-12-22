@@ -1142,6 +1142,7 @@
     "other": "Ich habe diese Plugins und ihren Code-Zugriff für {agents} geprüft"
   },
   "I trust {host} with these credentials": "Ich vertraue {host} diese Zugangsdaten an",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4-Verkehr funktioniert. Die IPv6-Weiterleitung ist aus, deshalb meldet die Tailscale-Admin-Konsole möglicherweise, dass dieses Gerät keinen Verkehr weiterleiten kann. Um die Warnung zu beseitigen, füge diese Einstellungen hinzu und erstelle den Container neu.",
   "If the plugin changes this command, it waits for review again.": "Ändert das Plugin diesen Befehl, wartet er erneut auf eine Prüfung.",
   "If this page is served under a path prefix, set {code}.": "Wenn diese Seite unter einem Pfadpräfix ausgeliefert wird, setze {code}.",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "Wenn {name} dich zur Anmeldung auffordert, erledigt das jeder Agent für sich. Die Befehle stehen auf der Seite des Servers.",

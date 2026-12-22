@@ -1119,6 +1119,7 @@
     "other": "これらのプラグインと {agents} でのコードアクセスを確認しました"
   },
   "I trust {host} with these credentials": "{host} を信頼し、この認証情報を渡します",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4 通信は利用できます。IPv6 転送がオフのため、Tailscale 管理コンソールに、このマシンは通信を中継できないと表示されることがあります。この警告を消すには、これらの設定を追加してコンテナを再作成してください。",
   "If the plugin changes this command, it waits for review again.": "プラグインがこのコマンドを変更すると再度確認が必要です。",
   "If this page is served under a path prefix, set {code}.": "このページをパスプレフィックス付きで配信する場合は {code} を設定してください。",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "{name} でサインインを求められたら、エージェントごとに行ってください。コマンドはサーバーのページにあります。",

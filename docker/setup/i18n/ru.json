@@ -1188,6 +1188,7 @@
     "other": "Подтверждаю проверку этих плагинов и их прав доступа к коду для {agents}"
   },
   "I trust {host} with these credentials": "Я доверяю эти учётные данные хосту {host}",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "Трафик IPv4 проходит. Пересылка IPv6 отключена, поэтому консоль администратора Tailscale может сообщать, что это устройство не может передавать трафик. Чтобы убрать предупреждение, добавьте эти настройки и пересоздайте контейнер.",
   "If the plugin changes this command, it waits for review again.": "Если плагин изменит команду, её нужно будет проверить снова.",
   "If this page is served under a path prefix, set {code}.": "Если страница доступна по пути с префиксом, задайте {code}.",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "Если {name} требует входа, каждый агент входит отдельно. Команды указаны на странице сервера.",

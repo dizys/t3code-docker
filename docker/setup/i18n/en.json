@@ -1142,6 +1142,7 @@
     "other": "I reviewed these plugins and their code access for {agents}"
   },
   "I trust {host} with these credentials": "I trust {host} with these credentials",
+  "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.": "IPv4 traffic works. IPv6 forwarding is off, so the Tailscale admin console may say this machine can’t relay traffic. To clear that warning, add these settings and recreate the container.",
   "If the plugin changes this command, it waits for review again.": "If the plugin changes this command, it waits for review again.",
   "If this page is served under a path prefix, set {code}.": "If this page is served under a path prefix, set {code}.",
   "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.": "If {name} asks you to sign in, each agent does it on its own. The commands are on the server’s page.",

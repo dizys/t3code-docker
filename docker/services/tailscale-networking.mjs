@@ -19,12 +19,16 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
 `;
-export const EXIT_NODE_COMPOSE = `# Merge into your existing t3code service; keep its other settings.
+// Tailscale advertises an exit node for IPv4 and IPv6 together and reports
+// "IP forwarding disabled" when either is off. A kernel without IPv6 has no
+// such setting, and Docker refuses to start a container that asks for one.
+export const exitNodeCompose = (ipv6 = true) => `# Merge into your existing t3code service; keep its other settings.
 services:
   t3code:
     sysctls:
       net.ipv4.ip_forward: "1"
-`;
+${ipv6 ? '      net.ipv6.conf.all.forwarding: "1"\n' : ''}`;
+export const EXIT_NODE_COMPOSE = exitNodeCompose();
 // Forwarded tailnet traffic must not reach this server's surroundings.
 // Tailscale's own exit-node filter already drops RFC 1918, link-local, CGNAT
 // and multicast. This owned filter repeats that independently of the daemon
@@ -119,9 +123,10 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     const value = { ready, retry, checks, compose: TAILSCALE_COMPOSE, message: ready ? 'This deployment supports full networking.' : 'This deployment is missing full-networking requirements. Merge the override, check host TUN support and recreate through your deployment manager.' };
     // Docker mounts /proc/sys read-only, so forwarding comes from the
     // deployment. Docker hosts usually pass IPv4 forwarding through already.
-    const forwarding = async name => { try { return (await io.readFile('/proc/sys/net/' + name, 'utf8')).trim() === '1'; } catch { return false; } };
+    // null means the kernel has no such setting.
+    const forwarding = async name => { try { return (await io.readFile('/proc/sys/net/' + name, 'utf8')).trim() === '1'; } catch (error) { return error?.code === 'ENOENT' ? null : false; } };
     const ipv4 = await forwarding('ipv4/ip_forward'), ipv6 = await forwarding('ipv6/conf/all/forwarding');
-    value.exitNode = { ready: ipv4, ipv6, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: ipv4 }], compose: EXIT_NODE_COMPOSE, message: ipv4 ? 'This deployment can forward exit-node traffic.' + (ipv6 ? '' : ' IPv6 traffic is not forwarded.') : 'IPv4 forwarding is off in this container. Add the setting below, recreate the container, then check again.' };
+    value.exitNode = { ready: ipv4 === true, ipv6, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: ipv4 === true }], compose: exitNodeCompose(ipv6 !== null), message: ipv4 ? 'This deployment can forward exit-node traffic.' + (ipv6 ? '' : ' IPv6 traffic is not forwarded.') : 'IPv4 forwarding is off in this container. Add the settings below, recreate the container, then check again.' };
     cached = { at: now(), value }; return value;
   };
   const assertRequirements = async () => { const result = await requirements({ fresh: true }); if (result.retry) throw uncheckedFilter(); if (!result.ready) throw new ServiceError('deployment-required', result.message, 'networkMode'); };

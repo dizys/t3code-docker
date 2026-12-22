@@ -80,8 +80,10 @@ and never exports an image. The four image smoke jobs still check the real
 server, pairing and Settings bridge. Each amd64 variant has a lifecycle job.
 
 Run `GITHUB_EVENT_NAME=pull_request node scripts/ci-images.mjs` to inspect the
-matrix. Local smoke tests and non-PR builds run all groups sequentially in the
-browser image. Release checks use the platform digest that will be promoted.
+matrix. Local smoke tests run the groups sequentially by default. Non-PR
+browser builds set `T3_PARALLEL_AUDITS=true` to run two groups at a time in
+the smoke container, then run Editors alone for keyboard scrolling checks.
+Release checks use the platform digest that will be promoted.
 
 The Files and shared editor smoke tests use `T3_UI_AUDIT_SCREENSHOTS=failures`
 to skip routine PNGs in the disposable container. Run the individual scripts

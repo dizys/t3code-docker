@@ -343,6 +343,7 @@ jobs:
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ env.NIGHTLY }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ env.NIGHTLY }}
           T3_SPLIT_AUDITS: ${{ github.event_name == 'pull_request' }}
+          T3_PARALLEL_AUDITS: ${{ github.event_name != 'pull_request' && matrix.target == 'browser' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &

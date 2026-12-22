@@ -37,6 +37,7 @@ test "$1" != "$FAIL"
     return result.stdout.trim().split('\n').sort();
   };
   assert.deepEqual(run('all'), expected);
+  assert.deepEqual(run('parallel'), expected);
   const jobs = imageJobs('pull_request');
   for (const [platform, runner] of [['amd64', 'ubuntu-latest'], ['arm64', 'ubuntu-24.04-arm']]) {
     const native = jobs.filter(job => job.platform === platform);
@@ -52,7 +53,10 @@ test "$1" != "$FAIL"
       return entries;
     }).sort(), expected);
   }
-  for (const entry of expected) assert.deepEqual(run('all', entry), expected);
+  for (const entry of expected) {
+    assert.deepEqual(run('all', entry), expected);
+    assert.deepEqual(run('parallel', entry), expected);
+  }
   for (const event of ['push', 'schedule', 'workflow_dispatch']) {
     assert.deepEqual(imageJobs(event), jobs.filter(job => job.suite === 'smoke'));
   }

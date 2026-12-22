@@ -28,7 +28,26 @@ case "${1:-}" in
     ./console-audits.sh archive | docker exec -i "$2" tar -xf - -C "$root"
     exit 0 ;;
   run)
-    exec docker exec -e NODE_PATH=/opt/t3-mcp/node_modules "$2" bash "$root/scripts/console-audits.sh" all "$3" ;;
+    suite=all
+    if [[ ${T3_PARALLEL_AUDITS:-false} == true ]]; then suite=parallel; fi
+    exec docker exec -e NODE_PATH=/opt/t3-mcp/node_modules "$2" bash "$root/scripts/console-audits.sh" "$suite" "$3" ;;
+  parallel)
+    run_suites() {
+      local key=$1 suite status=0
+      shift
+      for suite in "$@"; do
+        bash ./console-audits.sh "$suite" "$key" || status=1
+      done
+      return "$status"
+    }
+    status=0
+    run_suites "$2" skills forms vault &
+    first=$!
+    run_suites "$2" settings files || status=1
+    wait "$first" || status=1
+    # Skills update review needs an idle browser for native keyboard scrolling.
+    run_suites "$2" editors || status=1
+    exit "$status" ;;
 esac
 
 skills=(skills)

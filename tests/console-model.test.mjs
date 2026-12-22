@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { withI18n } from './lib/i18n.mjs';
+import { antigravityFacts } from "../docker/setup/antigravity.mjs";
 import { compareVersions } from "../docker/harness/version.mjs";
 
 // In the page's order: the route table, then the model that reads it.
@@ -1163,6 +1164,23 @@ test("an unchanged update is described as keeping the version in activity", () =
   assert.equal(M.activity(s, ui(), NOW).finished[0].text, message);
 });
 
+test("Antigravity on PATH appears in Agents and Instructions without a managed runtime or instructions file", () => {
+  const facts = antigravityFacts({
+    provider: { installed: true, version: "1.1.1", setup: { canInstall: false }, auth: { status: "authenticated" } },
+    install: { installedVersion: null, version: "agy_acp_server_1.2.0", canRemove: false },
+  });
+  assert.equal(facts.available, true);
+  assert.deepEqual(facts.managedVersions, []);
+  const status = statusWith({
+    harnesses: [harness("claude"), facts],
+    context: { providers: [{ provider: "antigravity", mode: null }] },
+  });
+  const agent = row(status, "antigravity");
+  assert.equal(agent.state, "ok");
+  assert.equal(agent.menu.some((item) => item.cmd === "harness.uninstall" || item.cmd === "harness.update"), false);
+  assert.equal(M.contextProviderRows(status)[0]?.id, "antigravity");
+});
+
 test("Antigravity reads as an agent T3 Code installs and signs in itself", () => {
   const ag = (overrides = {}) => ({
     id: "antigravity", name: "Antigravity", managedBy: "t3", available: true, reachable: true, installed: true, runnable: true,
@@ -1193,6 +1211,7 @@ test("Antigravity reads as an agent T3 Code installs and signs in itself", () =>
   assert.equal(off.state, "off");
   assert.equal(off.action.cmd, "harness.enable");
   const update = at(ag({ latestVersion: "1.2.0", signedIn: true }));
+  assert.ok(update.menu.some((item) => item.cmd === "harness.uninstall"));
   assert.equal(update.state, "update");
   assert.equal(update.status.text, "Signed in");
   const error = at(ag({ t3Status: "error", t3Message: "Google requires an eligible Antigravity subscription for this account." }));

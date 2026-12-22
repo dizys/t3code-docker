@@ -592,3 +592,16 @@ test('a first start whose filter check gets no answer keeps its retry and recove
   f.failure.error = null; await f.tick(61000); const status = await f.tick();
   assert.equal(status.state, 'running'); assert.equal(f.starts.length, 2);
 });
+test('a full-networking daemon that outlives a failed mode change is stopped until confirmed', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  f.setStopFails(true);
+  const plan = await f.controller.plan({ action: 'edit', id: 'tailscale', expectedRevision: 1, configuration: { enabled: true, networkMode: 'userspace' } });
+  const op = f.controller.apply({ planId: plan.id, expectedRevision: 1, idempotencyKey: randomUUID(), acknowledgeAccessImpact: true });
+  await f.controller.reconcile(); while (!f.controller.idle()) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.controller.operation(op.id).state, 'failed'); assert.equal(f.up(), true); assert.equal(f.store.get('tailscale').config.networkMode, 'userspace');
+  const before = f.stops.length; await f.tick(); await f.tick();
+  assert.ok(f.stops.length >= before + 2, 'each observation tries to stop it again');
+  f.setStopFails(false); const status = await f.tick();
+  assert.equal(f.up(), false); assert.equal(status.state, 'failed'); assert.match(status.reason, /still running with full networking/);
+  await f.tick(); assert.equal(f.store.meta('network:tailscale:firewall'), null, 'the filter goes only after the daemon');
+});

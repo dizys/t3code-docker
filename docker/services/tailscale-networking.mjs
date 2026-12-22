@@ -195,6 +195,11 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
   const observe = async (resource, process, connection, runId) => {
     const kernel = resource?.config.networkMode === 'kernel';
     if (!kernel || !resource.enabled || resource.uninstalled || resource.stoppedBoot === boot || !process.up) {
+      // The filter record is cleared only after a confirmed stop. If it is still
+      // here, this daemon is the full-networking one a failed change left
+      // running, and nothing would check its filter. Stop it until confirmed.
+      if (!kernel && resource?.enabled && !resource.uninstalled && resource.stoppedBoot !== boot && process.up && store.meta(KEY)?.boot === boot)
+        return { ...await failClosed({ message: 'Tailscale was still running with full networking after a change to published routes only, so it was stopped. Restart it to use published routes.' }), mode: 'userspace' };
       await dns.restore(); dnsChecked = null;
       // Published-routes mode must not forward. As soon as the daemon is up,
       // before it can connect, withdraw an exit node left from full

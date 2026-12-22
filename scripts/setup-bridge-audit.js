@@ -157,9 +157,13 @@ const run = async base => {
     expect(paired.ok(),'native pairing exchanges the disposable credential');
     await page.waitForURL(url=>!url.pathname.startsWith('/pair'),{waitUntil:'commit'});
     await visit(page,base+'/');
-    await visit(page,base+'/settings/general');await page.locator(ENTRY).waitFor();
+    const [helloResponse]=await Promise.all([
+      page.waitForResponse(response=>response.url().split('?')[0]===base+'/__setup/hello'),
+      visit(page,base+'/settings/general'),
+    ]);
+    await page.locator(ENTRY).waitFor();
     expect(await page.locator('.t3-setup-pill').count()===0,'the pill goes away after pairing');
-    const hello=await page.evaluate(()=>fetch('/__setup/hello').then(r=>r.json()));
+    const hello=await helloResponse.json();
     expect(hello.signedIn&&hello.protocol===2&&hello.nav.groups.length>0,'authenticated hello provides the navigation registry');
     const pin=await page.locator(ENTRY).evaluate(button=>{
       const pin=button.closest('[data-t3-setup-entry]'),nav=pin.parentElement,previous=pin.previousElementSibling;

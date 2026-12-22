@@ -54,7 +54,7 @@ fail=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); }
 no()   { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail+1)); }
 check() {
-  local check_started=$SECONDS
+  local check_started=${3:-$SECONDS}
   if eval "$2" >/dev/null 2>&1; then
     ok "$1 ($((SECONDS - check_started))s)"
   else
@@ -67,6 +67,8 @@ check() {
 retry() { local n=$1; shift; local i; for i in $(seq 1 "$n"); do
   if eval "$*" >/dev/null 2>&1; then return 0; fi; sleep 2; done; return 1; }
 
+audit_pid=""
+audit_log=""
 skills_pid=""
 skills_log=""
 STATE_MOUNT=""
@@ -83,7 +85,8 @@ cleanup() {
   docker rm -f "$NAME" "${NAME}-mount" "${NAME}-boot" "${NAME}-anon" "${NAME}-env" \
     "${NAME}-one" "${NAME}-badport" >/dev/null 2>&1 || true
   if [ -n "$skills_pid" ]; then wait "$skills_pid" || true; fi
-  rm -f "$skills_log"
+  if [ -n "$audit_pid" ]; then wait "$audit_pid" || true; fi
+  rm -f "$skills_log" "$audit_log"
   rm -f "${ONE_JAR:-}" 2>/dev/null || true
   rm -f "$PAGE_HTML" 2>/dev/null || true
   [ -n "$SETUP_COPY" ] && rm -rf "$SETUP_COPY" 2>/dev/null || true
@@ -1019,6 +1022,46 @@ sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "code
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
 
+start_audit() {
+  [ "$HAS_BROWSER" -eq 1 ] || return 0
+  audit_started=$SECONDS
+  audit_log="$(mktemp)"
+  "$@" >"$audit_log" 2>&1 &
+  audit_pid=$!
+}
+finish_audit() {
+  if [ "$HAS_BROWSER" -ne 1 ]; then
+    check "$1" '[ "$HAS_BROWSER" -eq 0 ]'
+    return
+  fi
+  check "$1" 'wait "$audit_pid"' "$audit_started"
+  audit_pid=""
+  cat "$audit_log" >>"$UI_AUDIT_LOG"
+  rm -f "$audit_log"
+  audit_log=""
+}
+
+# The bridge on T3's own pages, in a real browser, with the console routed
+# beside T3 on one origin (the audit starts that router itself): the pill
+# before pairing, Setup in Settings, the dialog and its phone layout.
+setup_bridge_works() {
+  local credential
+  credential="$(docker exec "$NAME" node -e '
+    const { execFileSync } = require("node:child_process");
+    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
+  ')" || return 1
+  printf '\nsetup-bridge-audit:\n'
+  docker exec \
+    -e NODE_PATH=/opt/t3-mcp/node_modules \
+    -e CHROME_PATH=/usr/bin/chromium \
+    -e T3_PAIR_CREDENTIAL="$credential" \
+    -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
+    "$NAME" node /tmp/t3-console-audits/scripts/setup-bridge-audit.js
+}
+# Only overlap the paired session with probes that use scratch homes.
+start_audit setup_bridge_works
+
 # Setup writes Pi's auth.json itself (Pi has no command that saves a key), so
 # the installed Pi must read those keys back, beside a /login subscription.
 pi_auth_native() {
@@ -1102,6 +1145,8 @@ native_gateways_work() {
   done
 }
 check "gateway settings work through the real Claude, Codex, OpenCode, Pi and Grok" "native_gateways_work >>\"$UI_AUDIT_LOG\" 2>&1"
+
+finish_audit "T3 Code's pages reach the console: the pill, Setup in Settings, the dialog"
 
 # These probes use scratch homes. Keep them serial with MCP and gateways,
 # then overlap them with sign-in waits before lifecycle changes the installs.
@@ -1777,39 +1822,15 @@ check "cloudflared's own metrics port is not offered as a user port" \
 # one group with different heights - across the viewport matrix. Only the
 # browser variant carries a browser to do it with.
 console_layout_is_clean() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
   docker exec "$NAME" test -x /usr/bin/chromium 2>/dev/null || return 1
   docker cp scripts/ui-audit.js "$NAME:/tmp/ui-audit.js" >/dev/null 2>&1 || return 1
   docker exec \
     -e NODE_PATH=/opt/t3-mcp/node_modules \
     -e CHROME_PATH=/usr/bin/chromium \
     -e T3_UI_AUDIT_DEVICE_ID="$T3_LABEL_DEVICE" \
-    "$NAME" node /tmp/ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY" \
-    >>"$UI_AUDIT_LOG" 2>&1
+    "$NAME" node /tmp/ui-audit.js "http://127.0.0.1:3774/" "$SETUP_KEY"
 }
-check "the console has no layout defects" console_layout_is_clean
-
-# The bridge on T3's own pages, in a real browser, with the console routed
-# beside T3 on one origin (the audit starts that router itself): the pill
-# before pairing, Setup in Settings, the dialog and its phone layout.
-setup_bridge_works() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  local credential
-  credential="$(docker exec "$NAME" node -e '
-    const { execFileSync } = require("node:child_process");
-    const out = execFileSync("t3", ["auth", "pairing", "create", "--base-url", "http://127.0.0.1", "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    process.stdout.write(JSON.parse(out.slice(out.indexOf("{"))).credential);
-  ')" || return 1
-  { printf '\nsetup-bridge-audit:\n'
-    docker exec \
-      -e NODE_PATH=/opt/t3-mcp/node_modules \
-      -e CHROME_PATH=/usr/bin/chromium \
-      -e T3_PAIR_CREDENTIAL="$credential" \
-      -e T3_BRIDGE_REQUIRE_NATIVE_PALETTE=1 \
-      "$NAME" node /tmp/t3-console-audits/scripts/setup-bridge-audit.js 2>&1
-  } >>"$UI_AUDIT_LOG"
-}
-check "T3 Code's pages reach the console: the pill, Setup in Settings, the dialog" setup_bridge_works
+start_audit console_layout_is_clean
 
 check "the browser gets the client script verbatim" client_script_is_verbatim
 check "and those scripts parse" \
@@ -1867,13 +1888,6 @@ check "serves the page under an unconfigured path prefix" \
   "retry 5 serves_page_under_prefix"
 check "and its routes work under that prefix" \
   "retry 5 \"docker exec $NAME sh -c \\\"curl -sS --max-time 5 -c /tmp/j2 -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/__setup/login && curl -fsS --max-time 5 -b /tmp/j2 http://127.0.0.1:3774/__setup/status | grep -q publicUrl\\\"\""
-
-# Retrying above would hide a service that is actually crash-looping, so assert
-# separately that it started once and stayed up.
-setup_stayed_up() {
-  ! docker logs "$NAME" 2>&1 | grep -q "setup service exited"
-}
-check "the setup service did not crash-loop" setup_stayed_up
 
 # T3_PUBLIC_URL is the container's own configuration: the page cannot change it.
 url_is_pinned() {
@@ -2200,6 +2214,14 @@ check "an older image's PATH is reported and set aside" \
 check "and a helper run as root under it steps down and works" \
   "output_has 'docker exec ${NAME}-boot t3-harness list' '^claude'"
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
+
+finish_audit "the console has no layout defects"
+
+# Include the live browser checks when looking for setup restarts.
+setup_stayed_up() {
+  ! docker logs "$NAME" 2>&1 | grep -q "setup service exited"
+}
+check "the setup service did not crash-loop" setup_stayed_up
 
 if [ "$HAS_BROWSER" -eq 1 ] && [ -s "$UI_AUDIT_LOG" ]; then
   printf '\nBrowser scenario timings\n'

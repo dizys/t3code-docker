@@ -1109,6 +1109,12 @@ skills_log="$(mktemp)"
 native_skill_controls_work >"$skills_log" 2>&1 &
 skills_pid=$!
 
+# Let the separate Claude preinstall run during the main container's launcher and auth checks.
+docker rm -f "${NAME}-env" >/dev/null 2>&1 || true
+env_started=false
+docker run -d --name "${NAME}-env" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
+  -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null 2>&1 && env_started=true
+
 # T3 learns about each agent through its settings file, as soon as the agent
 # lands. Read it the way T3 does: each points at the agent's launcher, which
 # runs the managed executable (and hands T3's own Update to the manager).
@@ -1331,27 +1337,63 @@ check "an unknown agent is refused" \
 # T3 Code and "Not signed in" here. Ask each CLI instead. This container only
 # preinstalls Claude, which also proves the variable picks a subset, and that a
 # harness that is not installed reads as unknown rather than signed out.
-env_token_reads_as_signed_in() {
-  docker rm -f "${NAME}-env" >/dev/null 2>&1 || true
-  docker run -d --name "${NAME}-env" -e T3_SETUP_KEY=envkey -e T3_PREINSTALL=claude \
-    -e CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-smoke "$IMAGE" >/dev/null
-  retry 25 "docker exec ${NAME}-env sh -c \"curl -sS --max-time 5 -c /tmp/envjar \
-    -d 'key=envkey' -o /dev/null http://127.0.0.1:3774/login && \
-    curl -fsS --max-time 20 -b /tmp/envjar http://127.0.0.1:3774/status | grep -q harnesses\"" || return 1
-  for _ in $(seq 1 60); do
-    [ "$(status_json "${NAME}-env" /tmp/envjar | jq -r '.setup.state // ""' 2>/dev/null)" = finished ] && break
-    sleep 4
-  done
-  retry 10 claude_reads_signed_in_from_env
+env_container_exited() {
+  case "$(docker inspect -f '{{.State.Status}}' "${NAME}-env")" in
+    dead|exited) return 0 ;;
+    *) return 1 ;;
+  esac
 }
-claude_reads_signed_in_from_env() {
-  status_json "${NAME}-env" /tmp/envjar | python3 -c '
-import json, sys
-s = json.load(sys.stdin)
-h = {a["id"]: a for a in s["harnesses"]}
-only_claude = [i["id"] for i in s["setup"]["items"]] == ["claude"]
-others_unknown = all(h[i]["signedIn"] is None and not h[i]["installed"] for i in ("codex", "grok", "cursor"))
-sys.exit(0 if h["claude"]["signedIn"] is True and only_claude and others_unknown else 1)'
+env_token_reads_as_signed_in() {
+  local state="" previous=""
+  if ! "$env_started"; then
+    echo "Claude env container failed to start" >>"$UI_AUDIT_LOG"
+    return 1
+  fi
+  for _ in $(seq 1 25); do
+    if docker exec "${NAME}-env" sh -c "
+      curl -sS --max-time 5 -c /tmp/envjar -d 'key=envkey' -o /dev/null http://127.0.0.1:3774/login &&
+      curl -fsS --max-time 20 -b /tmp/envjar http://127.0.0.1:3774/status" | jq -e '.harnesses' >/dev/null; then
+      state=connected
+      break
+    fi
+    env_container_exited && break
+    sleep 2
+  done
+  if [ "$state" != connected ]; then
+    echo "Claude env login or status unavailable" >>"$UI_AUDIT_LOG"
+    return 1
+  fi
+  local poll refresh_at=61
+  # Keep the 60 setup polls and ten shorter retries for the harness cache.
+  for poll in $(seq 1 70); do
+    previous=$state
+    state="$(status_json "${NAME}-env" /tmp/envjar | jq -er '
+      if .setup.state == "interrupted" then "interrupted"
+      elif .setup.state != "finished" then "waiting"
+      elif [.setup.items[] | [.id, .state]] != [["claude", "done"]] then "unexpected or failed plan"
+      else .harnesses | INDEX(.id) |
+        if .claude.signedIn != true then "Claude not signed in"
+        elif [.codex, .grok, .cursor] | all(.installed == false and has("signedIn") and .signedIn == null)
+        then "ready" else "unexpected agent state" end
+      end')" || state=unavailable
+    case "$state" in
+      ready) return 0 ;;
+      "unexpected or failed plan") break ;;
+      # The process can exit between reading a running record and checking its PID.
+      interrupted) [ "$previous" = interrupted ] && break ;;
+      unavailable) if env_container_exited; then state="container exited"; break; fi ;;
+      waiting) ;;
+      *) if (( poll < refresh_at )); then refresh_at=$poll; fi ;;
+    esac
+    if (( poll >= refresh_at )); then
+      (( poll - refresh_at >= 10 )) && break
+      sleep 2
+    else
+      sleep 4
+    fi
+  done
+  printf 'Claude env check failed: %s\n' "$state" >>"$UI_AUDIT_LOG"
+  return 1
 }
 check "an env-var Claude credential reads as signed in" env_token_reads_as_signed_in
 docker rm -f "${NAME}-env" >/dev/null 2>&1 || true

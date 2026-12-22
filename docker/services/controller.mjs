@@ -288,6 +288,10 @@ export function createController({ store, supervisor, tools, secrets = async () 
         } else {
           await checkBindings(id, candidate.config || original.config);
           if (id === 'tailscale') await networking?.validate(candidate.config || original.config);
+          // Withdraw a running exit node before committing a configuration
+          // without one. Failure leaves the previous, filtered setup untouched.
+          const next = candidate.config || original?.config;
+          if (id === 'tailscale' && original?.config.exitNode && !(next?.networkMode === 'kernel' && next?.exitNode) && (await supervisor.observe(id)).up) await networking?.withdrawExitNode?.(original);
           if (candidate.artifact) { phase(op, "stage"); candidate = { ...candidate, artifact: await withInstaller(() => artifacts.install(id, candidate.artifact)) }; }
           await checkStart();
           // Payloads stage slowly: recheck inside the activating commit so a
@@ -309,9 +313,6 @@ export function createController({ store, supervisor, tools, secrets = async () 
         await observe(resource); finish(op, "succeeded"); return;
       }
       phase(op, "configure");
-      // Withdraw a running exit node before the daemon restarts without the
-      // full-networking filter. Failure keeps the previous, filtered setup.
-      if (store.domain === 'system' && id === 'tailscale' && live.up && original?.config.exitNode && !(resource.config.networkMode === 'kernel' && resource.config.exitNode)) await networking?.withdrawExitNode?.(original);
       if (action !== 'start') await stopService(id, resource.config.shutdownMs);
       if (store.domain === "system") {
         const details = await system.configureSystem(resource, system.paths);

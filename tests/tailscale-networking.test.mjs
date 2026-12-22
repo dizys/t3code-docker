@@ -233,7 +233,8 @@ function firewall() {
     { rule: { family: 'inet', table: 't3code_tailscale', chain: 'input', expr: [face, structuredClone(nativeStateMatch), { accept: null }] } },
     { rule: { family: 'inet', table: 't3code_tailscale', chain: 'input', expr: [face, { drop: null }] } },
     { chain: { family: 'inet', table: 't3code_tailscale', name: 'forward', type: 'filter', hook: 'forward', prio: -10, policy: 'accept' } },
-    ...BLOCKED_FORWARD.map(([protocol, addr, len]) => ({ rule: { family: 'inet', table: 't3code_tailscale', chain: 'forward', expr: [face, { match: { op: '==', left: { payload: { protocol, field: 'daddr' } }, right: { prefix: { addr, len } } } }, { drop: null }] } })),
+    // As nft -j prints them: prefixes as objects, a full-width one as a bare address.
+    ...BLOCKED_FORWARD.map(([protocol, addr, len]) => ({ rule: { family: 'inet', table: 't3code_tailscale', chain: 'forward', expr: [face, { match: { op: '==', left: { payload: { protocol, field: 'daddr' } }, right: len === 32 ? addr : { prefix: { addr, len } } } }, { drop: null }] } })),
   ] };
 }
 const forwardAt = value => value.nftables.findIndex(item => item.chain?.name === 'forward');
@@ -245,6 +246,13 @@ test('the owned filter accepts native nftables state flags and equivalent positi
     value.nftables[2].rule.expr[1].match = { op, left: { ct: { key: 'state' } }, right: { set: ['related', 'established'] } };
     assert.equal(ownedFirewall(value), true);
   }
+});
+test('the forward filter matches nftables’ bare-address form for single hosts', () => {
+  const value = firewall(), host = value.nftables.find(item => item.rule?.expr[1]?.match?.right === '168.63.129.16');
+  assert.ok(host, 'nft -j prints 168.63.129.16/32 as a bare address'); assert.equal(ownedFirewall(value), true);
+  host.rule.expr[1].match.right = { prefix: { addr: '168.63.129.16', len: 32 } }; assert.equal(ownedFirewall(value), true, 'the equivalent prefix form is the same match');
+  host.rule.expr[1].match.right = '168.63.129.17'; assert.equal(ownedFirewall(value), false);
+  host.rule.expr[1].match.right = { prefix: { addr: '168.63.129.16', len: 31 } }; assert.equal(ownedFirewall(value), false);
 });
 test('the owned filter rejects negation, extra states, dormant tables and external rule changes', () => {
   for (const change of [
@@ -326,12 +334,14 @@ test('a ready exit node is advertised once per run and reports Tailscale approva
   assert.equal((await f.manager.requirements({ fresh: true })).exitNode.ready, true);
   await f.manager.validate(exit.config); await f.manager.prepare(exit);
   assert.equal((await f.manager.observe(exit, { up: true }, f.connection, 'run-one')).exitNode.state, 'needs-approval');
+  assert.ok(f.store.meta('network:tailscale:exit-advertised'), 'advertising is recorded for later published-routes runs');
   const offered = await f.manager.observe(exit, { up: true }, { ...f.connection, exitNodeOffered: true }, 'run-one');
   assert.equal(offered.exitNode.state, 'offered'); assert.equal(offered.dns, 'ready');
   assert.deepEqual(preferences(f), [['set', '--accept-dns=false', '--accept-routes=false', '--hostname=t3code', '--advertise-exit-node=true']]);
   // Turning it off restarts the daemon; the new run withdraws the advertisement.
   const plain = await f.manager.observe(f.resource, { up: true }, f.connection, 'run-two');
   assert.equal(plain.exitNode, undefined); assert.deepEqual(preferences(f).at(-1).at(-1), '--advertise-exit-node=false');
+  assert.equal(f.store.meta('network:tailscale:exit-advertised'), null, 'a confirmed withdrawal clears the record');
 });
 test('published-routes mode withdraws a leftover exit node, verifies it, and stops Tailscale if it stays', async t => {
   const userspaceOf = f => ({ ...f.resource, config: systemDefinition('tailscale', { enabled: true }) });
@@ -339,16 +349,27 @@ test('published-routes mode withdraws a leftover exit node, verifies it, and sto
   for (let i = 0; i < 2; i++) assert.equal((await plain.manager.observe(quiet, { up: true }, plain.connection, 'run-one')).state, 'userspace');
   assert.deepEqual(preferences(plain), [], 'nothing advertised: nothing to change');
   const f = await networkFixture(t, { routes: ['0.0.0.0/0', '::/0'] }), userspace = userspaceOf(f);
+  // Withdrawn as soon as the daemon is up, before it can connect.
   await f.manager.observe(userspace, { up: true }, { state: 'NeedsLogin' }, 'run-one');
-  assert.deepEqual(preferences(f), [], 'nothing to change before sign-in');
   for (let i = 0; i < 2; i++) assert.equal((await f.manager.observe(userspace, { up: true }, f.connection, 'run-one')).state, 'userspace');
   assert.deepEqual(preferences(f), [['set', '--advertise-exit-node=false']]); assert.deepEqual(f.tail.routes, []);
   assert.ok(!f.calls.some(([file]) => file.endsWith('/nft')), 'published-routes mode never touches the kernel firewall');
-  // An unreadable daemon is retried, never treated as withdrawn or as fatal.
+  // Unreadable with nothing ever advertised: retried, never fatal.
   const busy = await networkFixture(t, { routes: ['0.0.0.0/0', '::/0'] }); busy.tail.unreadable = true;
   assert.equal((await busy.manager.observe(userspaceOf(busy), { up: true }, busy.connection, 'run-one')).state, 'userspace');
   busy.tail.unreadable = false;
   await busy.manager.observe(userspaceOf(busy), { up: true }, busy.connection, 'run-one'); assert.deepEqual(busy.tail.routes, []);
+  // Unreadable after this container advertised: a short start-up grace, then
+  // fail closed. The check runs before sign-in completes.
+  let clock = 1000;
+  const flagged = await networkFixture(t, { routes: ['0.0.0.0/0', '::/0'], now: () => clock }); flagged.tail.unreadable = true;
+  flagged.store.setMeta('network:tailscale:exit-advertised', { boot: 'old' });
+  assert.equal((await flagged.manager.observe(userspaceOf(flagged), { up: true }, { state: 'Starting' }, 'run-one')).state, 'userspace');
+  clock += 10000;
+  assert.equal((await flagged.manager.observe(userspaceOf(flagged), { up: true }, { state: 'Starting' }, 'run-one')).fatal, true);
+  flagged.tail.unreadable = false;
+  assert.equal((await flagged.manager.observe(userspaceOf(flagged), { up: true }, { state: 'Starting' }, 'run-two')).state, 'userspace');
+  assert.deepEqual(flagged.tail.routes, []); assert.equal(flagged.store.meta('network:tailscale:exit-advertised'), null, 'a confirmed withdrawal clears the record');
   // An advertisement that will not go away stops the unfiltered daemon.
   const stuck = await networkFixture(t, { routes: ['0.0.0.0/0', '::/0'] }); stuck.tail.sticky = true;
   const failed = await stuck.manager.observe(userspaceOf(stuck), { up: true }, stuck.connection, 'run-one');
@@ -383,7 +404,8 @@ test('leaving full networking withdraws a running exit node before the daemon st
     await controller.reconcile(); while (!controller.idle()) await new Promise(resolve => setImmediate(resolve));
     assert.equal(events[0], 'withdraw:kernel', 'the exit node is withdrawn while the kernel filter still applies');
     if (stuck) {
-      assert.notEqual(controller.operation(op.id).state, 'succeeded');
+      assert.equal(controller.operation(op.id).state, 'failed');
+      assert.deepEqual(events, ['withdraw:kernel'], 'nothing is committed, stopped or restored when withdrawal fails');
       assert.equal(f.store.get('tailscale').config.networkMode, 'kernel'); assert.equal(f.store.get('tailscale').config.exitNode, true);
     } else {
       assert.equal(controller.operation(op.id).state, 'succeeded'); assert.ok(events.indexOf('withdraw:kernel') < events.indexOf('stop'));
@@ -404,7 +426,7 @@ test('full networking checks permissions before creating a filter, then verifies
   let observed = await f.manager.observe(f.resource, { up: true }, f.connection, 'run-one');
   assert.equal(observed.state, 'ready'); assert.equal(observed.dns, 'ready');
   await f.manager.observe(f.resource, { up: true }, f.connection, 'run-one');
-  assert.equal(f.calls.filter(([file]) => file.endsWith('/tailscale')).length, 1, 'reattaching must not repeatedly submit preference changes');
+  assert.equal(f.calls.filter(([file, args]) => file.endsWith('/tailscale') && args[1] === 'set').length, 1, 'reattaching must not repeatedly submit preference changes');
   assert.equal(f.events.filter(item => item === 'filter-add').length, 1);
   await f.manager.stopped(); assert.ok(f.events.lastIndexOf('dns-restore') < f.events.indexOf('filter-remove'));
   assert.equal(f.store.meta('network:tailscale:firewall'), null);

@@ -368,22 +368,22 @@ test('Services rechecks deployment before any download or stop, and reuses a com
   assert.ok(networkChecks >= 3, 'a running daemon must not finish full-mode activation while its network is still connecting');
 });
 
-async function filterRecoveryFixture(t) {
-  const clock = { now: 1_000_000 }, failure = { error: null }, starts = [], stops = [];
-  let up = true, runs = 1, unavailable = false, stopFails = false;
-  const f = await networkFixture(t, { now: () => clock.now, run: async (file, args) => { if (file.endsWith('/nft') && failure.error) throw failure.error; return f.run(file, args); } });
-  const startRun = () => f.store.setMeta('run:tailscale', { runId: 'run-' + runs++, boot: 'one', revision: 1, payloadPid: 9, startedAt: clock.now });
-  await f.manager.prepare(f.resource); startRun();
+async function filterRecoveryFixture(t, { installed = true, onStart = () => {} } = {}) {
+  const clock = { now: 1_000_000 }, failure = { error: null, calls: 0 }, starts = [], stops = [];
+  let up = installed, runs = 1, unavailable = false, stopFails = false;
+  const f = await networkFixture(t, { now: () => clock.now, run: async (file, args) => { if (file.endsWith('/nft') && failure.error) { failure.calls++; throw failure.error; } return f.run(file, args); } });
+  const startRun = () => f.store.setMeta('run:tailscale', { runId: 'run-' + runs++, boot: 'one', revision: f.store.get('tailscale')?.revision ?? 1, payloadPid: 9, startedAt: clock.now });
+  if (installed) { await f.manager.prepare(f.resource); startRun(); } else f.store.remove('tailscale');
   const supervisor = {
     observe: async () => unavailable ? { up: false, unavailable: true } : { up }, prepare: async () => {},
-    start: async () => { starts.push(clock.now); up = true; startRun(); },
+    start: async () => { starts.push(clock.now); up = true; startRun(); onStart({ clock, failure, starts }); },
     // tailscaled exits cleanly on SIGTERM, which on-failure alone never restarts.
     stop: async () => { stops.push(clock.now); if (stopFails) throw new Error('s6 busy'); up = false; f.store.setMeta('exit:tailscale', { ...f.store.meta('run:tailscale'), exitCode: 0, endedAt: clock.now }); },
   };
-  const controller = createController({ store: f.store, boot: 'one', now: () => clock.now, networking: f.manager, supervisor, health: async () => ({ ok: true }), system: { configureSystem: async () => ({}), tailscaleStatus: async () => f.connection } });
+  const controller = createController({ store: f.store, boot: 'one', now: () => clock.now, networking: f.manager, supervisor, health: async () => ({ ok: true }), artifacts: { selection: () => ({ path: '/fixture/tailscale' }), install: async (_id, value) => value }, system: { configureSystem: async () => ({}), tailscaleStatus: async () => f.connection } });
   t.after(() => controller.close());
   const tick = async (ms = 1000) => { clock.now += ms; await controller.reconcile(); return f.store.meta('observation:tailscale'); };
-  return { ...f, clock, failure, starts, stops, tick, up: () => up, setUnavailable: value => { unavailable = value; }, setStopFails: value => { stopFails = value; }, restart: () => f.store.get('tailscale').restart };
+  return { ...f, controller, clock, failure, starts, stops, tick, up: () => up, setUnavailable: value => { unavailable = value; }, setStopFails: value => { stopFails = value; }, restart: () => f.store.get('tailscale').restart };
 }
 const timedOut = () => Object.assign(new Error('Command failed: /usr/sbin/nft -j list tables'), { killed: true, signal: 'SIGTERM', code: null });
 test('an inbound filter check without an answer stops Tailscale, backs off and recovers by itself', async t => {
@@ -427,4 +427,32 @@ test('an answered filter or requirement failure still waits for review', async t
     assert.equal((await f.tick(6000)).state, 'failed'); assert.equal(f.restart().exhausted, true); assert.equal(f.up(), false);
     await f.tick(120000); assert.deepEqual(f.starts, []);
   }
+});
+test('an answered nft failure stays a review even when the requirement check was cached', async t => {
+  for (const error of [Object.assign(new Error('Operation not permitted'), { code: 1, killed: false, signal: null }), Object.assign(new Error('spawn /usr/sbin/nft ENOENT'), { code: 'ENOENT' })]) {
+    const f = await filterRecoveryFixture(t); await f.tick();
+    await f.manager.requirements(); f.failure.error = error;
+    const status = await f.tick();
+    assert.equal(status.state, 'failed', error.message); assert.equal(f.restart().exhausted, true); assert.equal(f.up(), false);
+    f.failure.error = null; await f.tick(120000); assert.deepEqual(f.starts, []);
+  }
+});
+test('nft is not probed again while an unanswered check waits for its retry', async t => {
+  const f = await filterRecoveryFixture(t); await f.tick();
+  f.failure.error = timedOut(); await f.tick(6000);
+  const wait = f.restart().nextAt - f.clock.now, before = f.failure.calls;
+  for (let i = 0; i < Math.floor(wait / 1000) - 1; i++) await f.tick();
+  assert.equal(f.failure.calls, before, 'backoff ticks leave nft alone');
+  await f.tick(wait); assert.ok(f.failure.calls > before, 'the retry checks again');
+});
+test('a first start whose filter check gets no answer keeps its retry and recovers', async t => {
+  // nft answers the activation check, then stops answering once the daemon is up.
+  const f = await filterRecoveryFixture(t, { installed: false, onStart: ({ clock, failure, starts }) => { clock.now += 500; if (starts.length === 1) failure.error = timedOut(); } });
+  const plan = await f.controller.plan({ action: 'install', id: 'tailscale', expectedRevision: 0, configuration: { enabled: true, networkMode: 'kernel' } });
+  const op = f.controller.apply({ planId: plan.id, expectedRevision: 0, idempotencyKey: randomUUID(), acknowledgeAccessImpact: true });
+  await f.controller.reconcile(); while (!f.controller.idle()) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.starts.length, 1); assert.equal(f.controller.operation(op.id).state, 'failed'); assert.equal(f.up(), false, 'it still fails closed');
+  assert.equal(f.restart().exhausted, undefined); assert.ok(f.restart().nextAt, 'the retry is kept');
+  f.failure.error = null; await f.tick(61000); const status = await f.tick();
+  assert.equal(status.state, 'running'); assert.equal(f.starts.length, 2);
 });

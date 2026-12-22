@@ -107,7 +107,9 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
   };
   const ensureFirewall = async () => {
     try { await verifyFirewall(); }
-    catch (error) { throw error instanceof ServiceError ? error : uncheckedFilter(); }
+    // Classify like the requirement check: an exit status or a missing nft is
+    // an answer that needs review, not a retry.
+    catch (error) { throw error instanceof ServiceError ? error : unanswered(error) ? uncheckedFilter() : new ServiceError('network-firewall', 'The inbound filter could not be checked. Full networking needs to stop.', 'networkMode'); }
   };
   const removeFirewall = async () => {
     const saved = store.meta(KEY);
@@ -144,7 +146,10 @@ export function createTailscaleNetworking({ store, boot, env = process.env, io =
     if (!kernel || !resource.enabled || resource.uninstalled || resource.stoppedBoot === boot || !process.up) {
       await dns.restore(); dnsChecked = null;
       // An unavailable supervisor is not proof that the daemon has stopped.
-      if (!process.up && !process.unavailable) await removeFirewall();
+      // While an unanswered check waits for its retry, nft is not probed again:
+      // the retry itself cleans up and verifies before any start.
+      const waiting = resource?.restart?.unchecked && resource.restart.nextAt > now();
+      if (!process.up && !process.unavailable && !waiting) await removeFirewall();
       return { mode: kernel ? 'kernel' : 'userspace', state: kernel ? 'inactive' : 'userspace', dns: 'deployment', message: kernel ? 'Full networking is stopped. Deployment DNS is in use.' : 'Published TCP routes only. Ordinary programs use deployment networking.' };
     }
     const required = await requirements();

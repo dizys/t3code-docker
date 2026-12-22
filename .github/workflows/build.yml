@@ -258,7 +258,16 @@ jobs:
         id: image
         run: echo "slug=$(printf '%s' '${{ env.IMAGE }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
+      # The default builder can import GHA cache and load images without a tarball on containerd.
+      - name: Check for a local containerd image store
+        id: store
+        if: github.event_name == 'pull_request' && runner.environment == 'github-hosted' && (matrix.suite == 'smoke' || matrix.suite == 'lifecycle')
+        run: |
+          if docker info --format '{{json .DriverStatus}}' | grep -Fq 'io.containerd.snapshotter.v1'; then
+            echo 'exporter=type=docker,compression=uncompressed' >> "$GITHUB_OUTPUT"
+          fi
       - uses: docker/setup-buildx-action@v3
+        if: steps.store.outputs.exporter == ''
 
       - uses: actions/setup-node@v4
         if: env.PINNED_DIGEST != ''
@@ -330,8 +339,8 @@ jobs:
           platforms: linux/${{ matrix.platform }}
           # Tag pushes go to the registry by digest so the checks below pull the
           # exact artifact that would be released; everything else stays local.
-          load: ${{ github.ref_type != 'tag' && !steps.layouts.outputs.target }}
-          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || '' }}
+          load: ${{ github.ref_type != 'tag' && !steps.layouts.outputs.target && !steps.store.outputs.exporter }}
+          outputs: ${{ steps.layouts.outputs.target && 'type=cacheonly' || github.ref_type == 'tag' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, steps.image.outputs.slug) || steps.store.outputs.exporter }}
           tags: ${{ github.ref_type != 'tag' && format('t3code:{0}', matrix.target) || '' }}
           labels: ${{ steps.meta.outputs.labels }}
           # The setup page shows this, so a pull can be confirmed at a glance.

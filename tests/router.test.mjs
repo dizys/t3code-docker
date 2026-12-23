@@ -171,6 +171,31 @@ test("a trusted proxy's proto and host are kept, its chain extended with the pee
   assert.deepEqual(valuesOf(untrusted, "x-forwarded-proto"), ["http"], "without the opt-in a claimed scheme is still dropped");
 });
 
+test("a request for the https public URL is https without trusting any header", () => {
+  const proto = (host, publicUrl, options = {}, extra = []) =>
+    valuesOf(forwardHeaders(["Host", host, ...extra], { peer: "10.1.0.3", publicUrl, ...options }), "x-forwarded-proto");
+  const url = "https://t3.example.com";
+  assert.deepEqual(proto("t3.example.com", url), ["https"]);
+  assert.deepEqual(proto("T3.Example.com:443", url), ["https"], "case and the default port do not matter");
+  assert.deepEqual(proto("t3.example.com:8443", "https://t3.example.com:8443"), ["https"]);
+  assert.deepEqual(proto("t3.example.com", url, {}, ["X-Forwarded-Proto", "http"]), ["https"], "a claimed scheme is still dropped");
+
+  for (const [host, publicUrl, why] of [
+    ["other.example.com", url, "another name"],
+    ["t3.example.com.evil.test", url, "a longer name"],
+    ["t3.example.com:8080", url, "another port, such as the published one"],
+    ["t3.example.com", "http://t3.example.com", "an http public URL"],
+    ["t3.example.com", null, "no public URL"],
+    ["t3.example.com", "t3.example.com", "a pinned address without a scheme"],
+    ["bad host", url, "a Host that is not one"],
+  ]) assert.deepEqual(proto(host, publicUrl), ["http"], why);
+
+  const trusted = { trustedProxy: true };
+  assert.deepEqual(proto("internal:8080", url, trusted, ["X-Forwarded-Host", "t3.example.com"]), ["https"], "a trusted proxy that names only the host");
+  assert.deepEqual(proto("internal:8080", url, {}, ["X-Forwarded-Host", "t3.example.com"]), ["http"], "an untrusted one names nothing");
+  assert.deepEqual(proto("t3.example.com", url, trusted, ["X-Forwarded-Proto", "http"]), ["http"], "a trusted proxy's own answer wins");
+});
+
 test("an upgrade keeps exactly one Connection: Upgrade and the protocol asked for", () => {
   const out = forwardHeaders([
     "Host", "h", "Connection", "keep-alive, Upgrade", "Upgrade", "websocket", "Sec-WebSocket-Key", "k",
@@ -269,13 +294,14 @@ const fakeService = async (name, handler) => {
 };
 
 /** The router in front of the two fakes, on its own loopback port. */
-const routerFor = async ({ t3, setup, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false }) => {
+const routerFor = async ({ t3, setup, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false, publicUrl }) => {
   const lines = [];
   const server = createRouterServer({
     t3: { host: "127.0.0.1", port: t3.port },
     setup: setup ? { host: "127.0.0.1", port: setup.port } : null,
     setupPrefix,
     trustedProxy,
+    publicUrl,
     log: (line) => lines.push(line),
   });
   const port = await listen(server);
@@ -361,6 +387,29 @@ test("a trusted proxy's https reaches the upstream, so setup cookies stay Secure
   assert.equal(seen.headers["x-forwarded-proto"], "https");
   assert.equal(seen.headers["x-forwarded-host"], "t3.example.com");
   assert.equal(seen.headers["x-forwarded-for"], "203.0.113.7, 127.0.0.1", "the proxy chain is extended with this hop's peer");
+});
+
+test("the public URL is asked per request, for requests and upgrades alike", async (t) => {
+  const t3 = await fakeService("t3");
+  let url = null;
+  const router = await routerFor({ t3, setup: null, publicUrl: () => url });
+  t.after(() => closeAll(router.server, t3.server));
+  const proto = async () => {
+    await request(router.port, { path: "/oauth/token", headers: { host: "t3.example.com" } });
+    return t3.seen.at(-1).headers["x-forwarded-proto"];
+  };
+  assert.equal(await proto(), "http");
+  url = "https://t3.example.com";
+  assert.equal(await proto(), "https", "an address saved later applies without a restart");
+
+  let upgraded = null;
+  t3.server.on("upgrade", (req, socket) => {
+    upgraded = req.headers["x-forwarded-proto"];
+    socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n");
+  });
+  const { socket } = await rawExchange(router.port, UPGRADE("/ws"), /\r\n\r\n/);
+  socket.destroy();
+  assert.equal(upgraded, "https", "a WebSocket upgrade is signed the same way");
 });
 
 test("every Set-Cookie comes back, and statuses, redirects and HEAD pass through", async (t) => {

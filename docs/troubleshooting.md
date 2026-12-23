@@ -6,6 +6,15 @@ which expires five minutes after startup (use `t3-pair`); the link uses a
 `172.x` or `192.0.2.x` address, which means no public URL was set when it was made; or the
 token was already used. Tokens are single-use, so create one per device.
 
+**The iOS app says "The environment credential is invalid", but pairing works
+in a browser.** T3 Code thinks requests to your `https://` address arrive over
+plain HTTP, so it refuses the address the app signed. A new code won't help.
+With `T3_SINGLE_PORT`, set the same `https://` address as the
+[public URL](remote-access.md#the-public-url), or see
+[Exposing it through one hostname](remote-access.md#exposing-it-through-one-hostname)
+if you use several. With your own proxy in front of port 3773, make it send
+`X-Forwarded-Proto: https`.
+
 **A provider is missing from Settings → Providers.** Each provider must be
 turned on for the environment and signed in on the server; `t3-doctor` shows
 both. Right after a first start, also check the setup page: the agent may still

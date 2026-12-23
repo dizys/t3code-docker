@@ -2095,6 +2095,42 @@ check "the router refuses a setup prefix that hides T3's health endpoint" \
   "docker exec ${NAME}-one /usr/local/bin/node --input-type=module -e \"import { normalizePrefix } from '/opt/t3-router/router.mjs'; process.exit(normalizePrefix('/.well-known/t3') === null ? 0 : 1)\""
 check "the router did not crash-loop" "! output_has 'docker logs ${NAME}-one' 'router exited'"
 
+# The iOS app signs the https address it pairs with. T3 Code checks that
+# signature before the code, so a throwaway key and a made-up code show whether
+# it sees the public URL as https: "request_mismatch" means it does not.
+one_pairing_proof() {
+  docker exec -e "PROOF_URL=$1/oauth/token" "${NAME}-one" /usr/local/bin/node -e '
+    const { generateKeyPairSync, sign, randomUUID } = require("node:crypto");
+    const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const { kty, crv, x, y } = publicKey.export({ format: "jwk" });
+    const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const url = process.env.PROOF_URL;
+    const claims = { htm: "POST", htu: url, jti: randomUUID(), iat: Math.floor(Date.now() / 1000) };
+    const text = `${part({ typ: "dpop+jwt", alg: "ES256", jwk: { kty, crv, x, y } })}.${part(claims)}`;
+    const signature = sign("sha256", Buffer.from(text), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
+    const body = new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange", subject_token: "NOTAREALCODE",
+      subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+    }).toString();
+    const req = require("node:http").request({
+      host: "127.0.0.1", port: 8080, path: "/oauth/token", method: "POST", timeout: 10000,
+      headers: { host: new URL(url).host, dpop: `${text}.${signature}`, "content-type": "application/x-www-form-urlencoded", "content-length": Buffer.byteLength(body) },
+    }, async (res) => {
+      let answer = "";
+      for await (const chunk of res) answer += chunk;
+      const { reason, dpopFailureReason } = JSON.parse(answer);
+      console.log(`${res.statusCode} ${reason} ${dpopFailureReason ?? "signature-accepted"}`);
+    });
+    req.on("timeout", () => req.destroy(new Error("timed out")));
+    req.end(body);
+  '
+}
+check "a pairing request signed for the https public URL is accepted, as the iOS app sends it" \
+  "[ \"\$(one_pairing_proof '${ONE_PLATFORM_URL}')\" = '401 invalid_credential signature-accepted' ]"
+check "and one signed for an https address that is not the public URL is not" \
+  "[ \"\$(one_pairing_proof 'https://other.example.com')\" = '401 invalid_credential request_mismatch' ]"
+
 # The public URL without T3_PUBLIC_URL: the platform's, then one saved on the
 # setup page, which applies at once, reaches t3-pair, and survives a restart,
 # then the platform's again once it is cleared.

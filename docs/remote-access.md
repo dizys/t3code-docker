@@ -174,11 +174,16 @@ With Cloudflare Tunnel that is one public hostname entry, `t3.example.com` to
 any configuration. Opened there, the setup page also offers
 `https://t3.example.com` as the [public URL](#the-public-url).
 
-For this HTTPS tunnel, set `T3_TRUST_PROXY_HEADERS=1` in `.env` when using
-the repository's Compose file. In your own Compose file, add
-`T3_TRUST_PROXY_HEADERS: "1"` under `environment`. Enable it only when
-the listener is reachable solely through your proxy or tunnel. This lets
-the setup page see the external HTTPS scheme and set secure cookies.
+Set that `https://` address as the public URL. Requests for it are then treated
+as HTTPS, which the iOS app needs to pair: it signs the `https://` address, and
+T3 Code refuses the signature if it believes the request came over plain HTTP.
+It also makes the setup page's cookies secure.
+
+If you use other `https://` hostnames too, or your proxy changes the `Host`
+header, also set `T3_TRUST_PROXY_HEADERS=1` in `.env` when using the
+repository's Compose file. In your own Compose file, add
+`T3_TRUST_PROXY_HEADERS: "1"` under `environment`. Enable it only when the
+listener is reachable solely through your proxy or tunnel.
 
 What to expect from it:
 
@@ -188,12 +193,11 @@ What to expect from it:
   and opens T3 Code once it answers. Anything else gets a `503` with
   `Retry-After`.
 - It sets `X-Forwarded-For` to the visitor's address as actually seen, and
-  `X-Forwarded-Proto`/`X-Forwarded-Host` from the actual connection. Headers
-  a client claims are dropped, so a directly reached router cannot be fed a
-  spoofed scheme or host. When the port is reachable solely through your
-  TLS-terminating proxy or tunnel, set `T3_TRUST_PROXY_HEADERS=1` to keep the
-  proxy's proto and host instead, so the setup page sees `https` and keeps
-  the `Secure` flag on its cookies.
+  `X-Forwarded-Proto`/`X-Forwarded-Host` from the actual connection. The one
+  exception is a request for your `https://` public URL, which is reported as
+  `https`. Forwarding headers a client sends are dropped, so a directly
+  reached router can't be fed a false address or host. With
+  `T3_TRUST_PROXY_HEADERS=1` it keeps the proxy's proto and host instead.
   The setup page counts wrong keys per visitor from that address.
 - Ports 3773 and 3774 still answer inside the container, so `t3-pair`,
   `t3-expose` and anything else that talks to them keep working.

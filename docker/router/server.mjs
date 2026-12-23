@@ -6,7 +6,14 @@
 //                             one port could never work
 //
 // See router.mjs for what it does to a request.
+import { existsSync } from "node:fs";
 import { createRouterServer, readConfig } from "./router.mjs";
+
+// The setup page's module decides the public address, so the two agree. They
+// are siblings in the image (/opt/t3-*) and in the source tree.
+const source = new URL("../setup/public-url.mjs", import.meta.url);
+const installed = new URL("../t3-setup/public-url.mjs", import.meta.url);
+const { readSaved, resolvePublicUrl } = await import(existsSync(source) ? source.href : installed.href);
 
 const log = (line) => console.log(`[router] ${line}`);
 const fatal = (line) => {
@@ -27,7 +34,17 @@ try {
 if (process.argv.includes("--check")) process.exit(0);
 if (!config) fatal("T3_SINGLE_PORT is not set; there is nothing to route.");
 
-const server = createRouterServer({ ...config, log });
+// Saving an address on the setup page applies without a restart, so it is read
+// again, at most once a second however many requests arrive.
+const stateDir = process.env.T3CODE_HOME || `${process.env.HOME || "/home/t3"}/.t3`;
+let known = { url: null, at: -Infinity };
+const publicUrl = () => {
+  const now = performance.now();
+  if (now - known.at >= 1_000) known = { url: resolvePublicUrl({ saved: readSaved(stateDir) }).url, at: now };
+  return known.url;
+};
+
+const server = createRouterServer({ ...config, publicUrl, log });
 
 // Both stacks where the container has IPv6 (Fly's and Railway's private
 // networks are IPv6), IPv4 alone where it does not.

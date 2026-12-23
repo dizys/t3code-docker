@@ -112,6 +112,16 @@ const firstScheme = (value) => String(value ?? "").split(",")
   .map((part) => part.trim().toLowerCase())
   .find((part) => part === "http" || part === "https") ?? null;
 
+/** Whether a Host names the public address, and that address is https://. */
+const isPublicHttps = (host, publicUrl) => {
+  if (!host || !/^https:\/\//i.test(publicUrl ?? "")) return false;
+  try {
+    return new URL(`https://${host}`).host === new URL(publicUrl).host;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Request headers for the next hop, from the client's raw headers (so repeated
  * headers stay repeated, in order, with their original case).
@@ -126,8 +136,15 @@ const firstScheme = (value) => String(value ?? "").split(",")
  * T3_TRUST_PROXY_HEADERS), the proxy's Proto and Host are kept and its
  * For chain is extended with this hop's peer, so the setup page sees https
  * and keeps the Secure flag on its cookies.
+ *
+ * publicUrl is this server's configured address. A request for exactly that
+ * https:// address came through whatever ends TLS in front of here, so its
+ * scheme is https with no header trusted. T3 Code needs the right one: a phone
+ * signs the address it pairs with, and a signature for https does not match a
+ * request reported as http. Someone who reaches this port directly can send
+ * that Host too, but gains nothing: it only picks the scheme the owner configured.
  */
-export const forwardHeaders = (raw, { peer, encrypted = false, upgrade = null, trustedProxy = false } = {}) => {
+export const forwardHeaders = (raw, { peer, encrypted = false, upgrade = null, trustedProxy = false, publicUrl = null } = {}) => {
   const listed = connectionTokens(raw);
   const out = [];
   const forwardedFor = [];
@@ -151,14 +168,16 @@ export const forwardHeaders = (raw, { peer, encrypted = false, upgrade = null, t
     out.push(name, value);
   }
   const address = plainAddress(peer);
+  const asked = (trustedProxy ? forwardedHost : null) ?? host;
+  const scheme = encrypted || isPublicHttps(asked, publicUrl) ? "https" : "http";
   if (trustedProxy) {
     if (address) forwardedFor.push(address);
     if (forwardedFor.length) out.push("X-Forwarded-For", forwardedFor.join(", "));
-    out.push("X-Forwarded-Proto", proto ?? (encrypted ? "https" : "http"));
-    if (forwardedHost ?? host) out.push("X-Forwarded-Host", forwardedHost ?? host);
+    out.push("X-Forwarded-Proto", proto ?? scheme);
+    if (asked) out.push("X-Forwarded-Host", asked);
   } else {
     if (address) out.push("X-Forwarded-For", address);
-    out.push("X-Forwarded-Proto", encrypted ? "https" : "http");
+    out.push("X-Forwarded-Proto", scheme);
     if (host) out.push("X-Forwarded-Host", host);
   }
   if (upgrade) out.push("Connection", "Upgrade", "Upgrade", upgrade);
@@ -301,12 +320,13 @@ const rawResponse = (status, reason, headers, body) => {
  *   setup        { host, port } | null     the setup page; null sends everything to T3
  *   setupPrefix  "/__setup"                the path the setup page answers under
  *   trustedProxy false                     keep the proxy's X-Forwarded-Proto/Host (T3_TRUST_PROXY_HEADERS)
+ *   publicUrl    () => string | null       this server's address, asked per request since Setup can change it
  *   log          (line) => void            state changes only, never per request
  *
  * Returns { handleRequest, handleUpgrade, close }, for an http.Server's
  * "request" and "upgrade" events. createRouterServer wires them up.
  */
-export function createRouter({ t3, setup = null, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false, log = () => {} }) {
+export function createRouter({ t3, setup = null, setupPrefix = DEFAULT_SETUP_PREFIX, trustedProxy = false, publicUrl = () => null, log = () => {} }) {
   const prefix = setup ? setupPrefix : null;
   const upstreams = { t3, setup };
   // Kept alive: a browser loading T3 Code fetches dozens of assets, and a new
@@ -345,7 +365,7 @@ export function createRouter({ t3, setup = null, setupPrefix = DEFAULT_SETUP_PRE
   const handleRequest = (req, res) => {
     const service = serviceOf(req.url);
     const { host, port } = upstreams[service];
-    const headers = forwardHeaders(req.rawHeaders, { peer: req.socket.remoteAddress, encrypted: Boolean(req.socket.encrypted), trustedProxy });
+    const headers = forwardHeaders(req.rawHeaders, { peer: req.socket.remoteAddress, encrypted: Boolean(req.socket.encrypted), trustedProxy, publicUrl: publicUrl() });
     if (!req.headers.host) headers.push("Host", `${host}:${port}`);
     const body = hasBody(req);
     let current = null;
@@ -449,6 +469,7 @@ export function createRouter({ t3, setup = null, setupPrefix = DEFAULT_SETUP_PRE
         peer: req.socket.remoteAddress,
         encrypted: Boolean(req.socket.encrypted),
         trustedProxy,
+        publicUrl: publicUrl(),
         upgrade: req.headers.upgrade,
       }),
     });

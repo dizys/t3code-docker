@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { filesFixture } from './lib/files-fixture.mjs';
 import { createUploads,CHUNK_BYTES } from '../docker/setup/files/uploads.mjs';
+import { createFilesService } from '../docker/setup/files.mjs';
 
 const item=(name='folder/file.txt',size=5)=>({path:name,size,lastModified:1700000000000});
 test('uploads resume from persisted offsets and publish only complete files',async t=>{
@@ -159,4 +160,28 @@ test('start measures the mount the upload lands on, not the destination',async t
   // headroom, which a leaked 5 GiB reservation would have denied.
   const next=await uploads.start({dest:f.workspace,items:[item('after.bin',2*1024**3)]});
   await uploads.cancel({ids:next.uploads.map(row=>row.id)});
+});
+
+test('a burst of uploads shares one pressure cleanup and preserves Undo',async t=>{
+  const {home,workspace,activity}=await filesFixture(t);
+  let clock=Date.now();
+  const service=createFilesService({home,workspace,activity,env:{},maintenance:false,now:()=>clock});
+  t.after(()=>service.stop());
+  const trash=service.trashService,file=path.join(workspace,'file');
+  await fs.writeFile(file,'old');await trash.move({paths:[file]});
+  clock+=11*60_000;
+  await fs.writeFile(file,'recent');const recent=await trash.move({paths:[file]});
+  const {uploads}=await service.uploads.start({dest:workspace,items:[item('a',1),item('b',1)]});
+  for(const {id} of uploads)await service.uploads.chunk({id,offset:0},Buffer.from('x'));
+  const statfs=fs.statfs;
+  t.mock.method(fs,'statfs',root=>root===trash.locations[0]?Promise.resolve({blocks:100,bavail:5,bsize:1}):statfs(root));
+  const scans=t.mock.method(trash,'retention');
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const {id} of uploads)await service.uploads.finish({id});
+  t.mock.timers.tick(1000);
+  assert.equal(scans.mock.callCount(),1);
+  await scans.mock.calls[0].result;
+  assert.deepEqual((await trash.list()).items.map(row=>row.id),recent.ids);
+  await trash.restore({undo:recent.undo});
+  assert.equal(await fs.readFile(file,'utf8'),'recent');
 });

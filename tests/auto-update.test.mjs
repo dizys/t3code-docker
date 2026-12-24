@@ -1,4 +1,7 @@
 import { describe, it } from "node:test";
+import * as fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import {
   DEFAULT_POLICY,
@@ -17,11 +20,17 @@ import {
 } from "../docker/setup/auto-update.mjs";
 import { createLatestCache } from "../docker/setup/latest.mjs";
 
-for (const outcome of ["exception", "error", "warning"]) it(`incomplete T3 checks stay on schedule across restart (${outcome})`, async () => {
-  let clock = 1_800_000_000_000, stored = "{}", calls = 0, state = {};
-  const fs = { readFile: async () => stored, mkdir: async () => {}, writeFile: async (_file, text) => { stored = text; } };
+async function tempStateDir(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "t3-auto-update-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+for (const outcome of ["exception", "error", "warning"]) it(`incomplete T3 checks stay on schedule across restart (${outcome})`, async (t) => {
+  let clock = 1_800_000_000_000, calls = 0, state = {};
+  const stateDir = await tempStateDir(t);
   const policy = normalizePolicy({ t3: { enabled: true, checkMinutes: 15 } });
-  const persist = async (patch) => { state = await writeUpdateState(fs, "/state", patch); };
+  const persist = async (patch) => { state = await writeUpdateState(fs, stateDir, patch); };
   const check = async () => {
     calls++;
     if (outcome === "exception") throw new Error("offline");
@@ -33,7 +42,7 @@ for (const outcome of ["exception", "error", "warning"]) it(`incomplete T3 check
   assert.equal(state.lastT3AttemptAt, attemptedAt);
   assert.equal(state.lastT3CheckAt, null);
   await persist({ lastSkillsRunAt: clock });
-  state = await readUpdateState(fs, "/state");
+  state = await readUpdateState(fs, stateDir);
   clock += 14 * 60_000;
   await tick();
   assert.equal(calls, 1, "neither restart nor another state write forgets the attempt");
@@ -304,15 +313,14 @@ it("passive console reads let every schedule go idle while input and writes post
   assert.equal(countsAsActivity({ method: "POST", headers }), true);
 });
 
-it("keeps a bounded history after recovery without duplicating unchanged failures", async () => {
-  let stored = "{}";
-  const fs = { readFile: async () => stored, mkdir: async () => {}, writeFile: async (_, text) => { stored = text; } };
+it("keeps a bounded history after recovery without duplicating unchanged failures", async (t) => {
+  const stateDir = await tempStateDir(t);
   const failed = Array.from({ length: 101 }, (_, index) => ({ binding: String(index), status: "error", reason: "source" }));
-  await writeUpdateState(fs, "/state", { skillChecks: failed });
-  await writeUpdateState(fs, "/state", { skillChecks: failed });
-  await writeUpdateState(fs, "/state", { skillChecks: [{ binding: "100", status: "installed" }] });
-  await writeUpdateState(fs, "/state", { lastProviderRunAt: 10 });
-  const { skillHistory } = await readUpdateState(fs, "/state");
+  await writeUpdateState(fs, stateDir, { skillChecks: failed });
+  await writeUpdateState(fs, stateDir, { skillChecks: failed });
+  await writeUpdateState(fs, stateDir, { skillChecks: [{ binding: "100", status: "installed" }] });
+  await writeUpdateState(fs, stateDir, { lastProviderRunAt: 10 });
+  const { skillHistory } = await readUpdateState(fs, stateDir);
   assert.equal(skillHistory.length, 100);
   assert.equal(skillHistory[0].binding, "2");
   assert.equal(skillHistory.at(-1).status, "installed");

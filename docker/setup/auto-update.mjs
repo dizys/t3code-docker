@@ -3,7 +3,7 @@
 // The console never updates anything on its own unless this policy says so.
 // When enabled, a background pass checks for new releases every
 // `checkMinutes` and installs them only after `idleMinutes` without activity.
-import { randomBytes } from "node:crypto";
+import { writeJsonAtomic } from "./atomic-write.mjs";
 
 export const countsAsActivity = req => req.method !== "GET" || req.headers["x-t3-background"] !== "1";
 
@@ -93,29 +93,6 @@ export function normalizePolicy(input) {
 export const policyPath = (stateDir) => `${stateDir}/setup/auto-update.json`;
 export const statePath = (stateDir) => `${stateDir}/setup/auto-update-state.json`;
 
-/**
- * Replace durably: a power loss or a concurrent POST from another tab must
- * never leave a torn file behind. The readers treat any unreadable file as
- * defaults (everything disabled), so a half-written policy would silently
- * turn schedules off. Write to a unique temp file and rename over the
- * target, so the path holds either the old or the new document, never a
- * mix. `fs` is the injected subset the server passes in; older callers
- * without `rename` keep the direct write.
- */
-async function writeFileAtomic(fs, file, text) {
-  if (typeof fs.rename !== "function") {
-    await fs.writeFile(file, text);
-    return;
-  }
-  const tmp = `${file}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`;
-  try {
-    await fs.writeFile(tmp, text, { encoding: "utf8", flag: "wx" });
-    await fs.rename(tmp, file);
-  } finally {
-    try { await fs.rm?.(tmp, { force: true }); } catch { /* renamed, or best effort */ }
-  }
-}
-
 export async function readPolicy(fs, stateDir) {
   try {
     const raw = JSON.parse(await fs.readFile(policyPath(stateDir), "utf8"));
@@ -127,8 +104,7 @@ export async function readPolicy(fs, stateDir) {
 
 export async function writePolicy(fs, stateDir, input) {
   const policy = normalizePolicy(input);
-  await fs.mkdir(`${stateDir}/setup`, { recursive: true });
-  await writeFileAtomic(fs, policyPath(stateDir), `${JSON.stringify(policy, null, 2)}\n`);
+  await writeJsonAtomic(fs, policyPath(stateDir), policy);
   return policy;
 }
 
@@ -174,8 +150,7 @@ export async function writeUpdateState(fs, stateDir, patch) {
     });
     next.skillHistory = [...(current.skillHistory ?? []), ...changes].slice(-100);
   }
-  await fs.mkdir(`${stateDir}/setup`, { recursive: true });
-  await writeFileAtomic(fs, statePath(stateDir), `${JSON.stringify(next, null, 2)}\n`);
+  await writeJsonAtomic(fs, statePath(stateDir), next);
   return next;
 }
 

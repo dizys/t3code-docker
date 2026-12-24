@@ -1784,6 +1784,17 @@ test("Cursor gets a link on the t3 PATH exactly while it is installed", async ()
   assert.equal(fs.links.has(link), false, "gone with the install");
 });
 
+test("releasing the lock succeeds when the directory lock is unavailable", async () => {
+  const fs = new MemoryFs();
+  const ctx = { fs, lockPath: "/state/harness.lock", pid: 1, now: () => 1_700_000_000_000, lockStaleMs: 60_000, isAlive: () => true, startTimeOf: () => "100" };
+  const held = await lock.acquireLock(ctx, { id: "claude", operation: "install" });
+  assert.equal(held.acquired, true);
+  fs.withDirectoryLock = async () => { throw new Error("spawn /usr/bin/flock EAGAIN"); };
+  await held.release();
+  assert.equal(await lock.liveHolder(ctx), null);
+  assert.equal((await lock.acquireLock(ctx, { id: "codex", operation: "install" })).acquired, true);
+});
+
 test("breaking a stale lock never deletes one another process just took", async () => {
   const fs = new MemoryFs();
   const lockPath = path.join(STATE_DIR, "harness.lock");

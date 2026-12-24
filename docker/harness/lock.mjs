@@ -120,11 +120,18 @@ export async function acquireLock(ctx, { id, operation }) {
     return {
       acquired: true,
       holder,
-      release: () => ctx.fs.withDirectoryLock(path.dirname(ctx.lockPath), async () => {
-        const current = await readLock(ctx);
-        if (current?.token !== token) return;
-        try { await ctx.fs.unlink(ctx.lockPath); } catch { /* already gone */ }
-      }),
+      // Never rejects: callers release in `finally`, where an error would hide
+      // the finished operation. If the directory lock is unavailable, releasing
+      // our own lock still beats leaving it held by a live process.
+      release: async () => {
+        const remove = async () => {
+          const current = await readLock(ctx);
+          if (current?.token !== token) return;
+          try { await ctx.fs.unlink(ctx.lockPath); } catch { /* already gone */ }
+        };
+        try { await ctx.fs.withDirectoryLock(path.dirname(ctx.lockPath), remove); }
+        catch { await remove(); }
+      },
     };
   }
 

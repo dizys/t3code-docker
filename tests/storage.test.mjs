@@ -385,7 +385,7 @@ test("package commands executed through node and Go compiler processes block cle
   for (const args of [["npm install"], ["npm exec tool"], ["node", "/tools/npx-cli.js", "tool"], ["node", "/tools/npm-cli.js", "ci"], ["pnpm", "install"], ["yarn", "add", "foo"], ["bun", "install"], ["/go/pkg/tool/linux/compile", "-o", "obj"],
     ["uv", "pip", "install", "requests"], ["uv", "sync"], ["pip", "install", "x"], ["pip3", "download", "x"], ["cargo", "build"], ["cargo", "fetch"], ["rustc", "--crate-name", "x"],
     ["deno", "run", "main.ts"], ["mise", "install"], ["mise", "up"], ["bunx", "prettier"], ["go", "build", "./..."]]) assert.equal(buildsOrInstallsRunning({ complete: true, processes: [{ args }] }), true, args.join(" "));
-  for (const args of [["node", "server.mjs"], ["mise", "ls"], ["mise", "cache", "path"], ["cargo", "--version"], ["uv", "--version"], ["git", "status"]]) assert.equal(buildsOrInstallsRunning({ complete: true, processes: [{ args }] }), false, args.join(" "));
+  for (const args of [["npm run dev"], ["npm start"], ["node", "server.mjs"], ["mise", "ls"], ["mise", "cache", "path"], ["cargo", "--version"], ["uv", "--version"], ["git", "status"]]) assert.equal(buildsOrInstallsRunning({ complete: true, processes: [{ args }] }), false, args.join(" "));
 });
 
 test("uv, bun and mise caches clear through their own native commands", async (t) => {
@@ -665,6 +665,11 @@ test("daily stale cleanup requires opt-in, a complete process check and exact di
   await write(old, "1234abcf", magic);
   await fs.link(path.join(old, "1234abcf"), path.join(tmp, "shared"));
   await write(version(process.version), "1234abcd", magic);
+  const runtime = version("v26.99.1");
+  await write(runtime, "1234abcd", magic);
+  const lastUse = new Date(clock - 9 * day);
+  await fs.utimes(path.join(runtime, "1234abcd"), lastUse, lastUse);
+
   await write(f.workspace, "1234abcd", magic);
   await fs.symlink(f.workspace, version("v18.1.2"));
   await fs.symlink(path.join(f.workspace, "1234abcd"), path.join(old, "deadbeef"));
@@ -689,12 +694,20 @@ test("daily stale cleanup requires opt-in, a complete process check and exact di
   await fs.access(probe("abcdef"));
   complete = true;
   clock += 3_600_000;
-  await tick();
+  if (process.getuid() === 0) await tick();
+  else {
+    await write(probe("denied"), "package.json", marker);
+    await fs.chmod(probe("denied"), 0o000);
+    try { await tick(); }
+    finally { await fs.chmod(probe("denied"), 0o700); }
+    await fs.access(path.join(probe("denied"), "package.json"));
+  }
   await assert.rejects(fs.access(probe("abcdef")), { code: "ENOENT" });
   await assert.rejects(fs.access(path.join(old, "1234abcd")), { code: "ENOENT" });
   for (const suffix of ["active", "custom", "recent", "extras"]) await fs.access(path.join(probe(suffix), "package.json"));
   for (const file of ["1234abce", "1234abcf", "deadbeef"]) await fs.access(path.join(old, file));
   await fs.access(path.join(version(process.version), "1234abcd"));
+  await fs.access(path.join(runtime, "1234abcd"));
   await fs.access(path.join(f.workspace, "1234abcd"));
   await write(probe("second"), "package.json", marker);
   clock += day - 1;

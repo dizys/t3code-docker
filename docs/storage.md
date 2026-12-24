@@ -120,7 +120,9 @@ This separate opt-in adds two locations independently of the tool selection:
 - Storage's temporary `t3-storage-XXXXXX` and `t3-storage-bun-XXXXXX`
   directories containing only the exact scratch manifest created by Setup.
 - Recognized Node compile files in `~/.cache/t3code/compile-cache` for versions
-  other than Setup's own Node version. Node rebuilds these on demand.
+  other than Setup's own Node version. Because T3 can embed a different Node,
+  Setup also keeps the most recently used remaining version, including ties.
+  Node rebuilds removed entries on demand.
 
 The first check is due ten minutes after Setup starts, then daily while a usable
 inventory and valid policy are available. An incomplete process check retries

@@ -15,6 +15,7 @@ export async function credentialsFixture() {
   const env = { ...process.env, HOME: home, T3CODE_HOME: path.join(home, '.t3'), T3_WORKSPACE: path.join(home, 'workspace'),
     CODEX_HOME: path.join(home, '.codex'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
     MISE_DATA_DIR: path.join(home, '.local/share/mise'), MISE_STATE_DIR: path.join(home, '.local/state/mise'), MISE_CONFIG_DIR: path.join(home, '.config/mise'),
+    T3_STORAGE_SCAN_INTERVAL_MINUTES: '0',
     T3_SETUP_PORT: String(port), T3_SETUP_KEY: 'credential-fixture-key', T3_SETUP_KEY_SOURCE: 'env', T3_INFRA_LAUNCHER: '/bin/false', T3CODE_PORT: '1', T3_SETUP_ACCEPT_T3_SESSIONS: '0' };
   const child = spawn(process.execPath, [fileURLToPath(new URL('../../docker/setup/server.mjs', import.meta.url))], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', chunk => { logs += chunk; }); child.stderr.on('data', chunk => { logs += chunk; });

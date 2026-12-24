@@ -300,10 +300,15 @@ register_projects() {
 
   local dir
   register_one_project() {
-    local attempt
+    local attempt error
+    local duplicate=$'(^|\n)''\[[0-9:.]+\] ERROR \(#[0-9]+\): ProjectAlreadyExistsError:'
     for attempt in 1 2 3; do
-      if "$T3_INFRA_LAUNCHER" project add "$1" >/dev/null 2>&1; then
+      if error=$("$T3_INFRA_LAUNCHER" project add "$1" 2>&1 >/dev/null); then
         log "registered project $1"
+        return 0
+      fi
+      if [[ "$error" =~ $duplicate ]]; then
+        log "project already registered $1"
         return 0
       fi
       [ "$attempt" = 3 ] || sleep 1

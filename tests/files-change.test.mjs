@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { promises as fs, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { filesFixture } from './lib/files-fixture.mjs';
 import { readText } from '../docker/setup/files/text.mjs';
@@ -87,3 +87,40 @@ test('exclusive rename normalizes GNU refused-replacement exits and verifies suc
  const refusal=Object.assign(new Error('mv: not replacing destination'),{code:1});await assert.rejects(renameExclusive(a,b,{run:async()=>{throw refusal;}}),{code:'exists'});assert.equal(await fs.readFile(a,'utf8'),'keep source');assert.equal(await fs.readFile(b,'utf8'),'keep destination');
  const moved=path.join(workspace,'moved');await renameExclusive(a,moved,{run:async()=>{await fs.rename(a,moved);throw Object.assign(new Error('late CLI exit'),{code:1});}});assert.equal(await fs.readFile(moved,'utf8'),'keep source');assert.equal(await fs.stat(a).then(()=>true,()=>false),false);
 });
+
+for(const change of ['edit','replacement','nested edit','no change']){
+  test('cross-disk move with '+change+' after publication',async t=>{
+    const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+    const source=path.join(workspace,'source'),nested=change==='nested edit'||change==='no change';
+    if(nested)await fs.mkdir(source);
+    const file=nested?path.join(source,'file'):source;
+    await fs.writeFile(file,'original');
+    const replacement=path.join(workspace,'replacement');
+    if(change==='replacement')await fs.writeFile(replacement,'new file');
+
+    const forPath=guard.mounts.forPath;
+    guard.mounts.forPath=async(value,options)=>{
+      const facts=await forPath(value,options);
+      return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+    };
+    const add=jobs.add;
+    jobs.add=(kind,label,work,facts)=>add(kind,label,context=>work({...context,progress:update=>{
+      context.progress(update);
+      if(!update.publishedPaths||change==='no change')return;
+      if(change==='replacement')renameSync(replacement,file);
+      else writeFileSync(file,'edited after publication');
+    }}),facts);
+
+    const result=await changes.move({paths:[source],dest:home}),job=await jobs.settled(result.job);
+    assert.equal(await fs.readFile(path.join(home,path.relative(workspace,file)),'utf8'),'original');
+    if(change==='no change'){
+      assert.equal(job.state,'done',job.error);
+      assert.deepEqual(await fs.readdir(workspace),[]);
+    }else{
+      assert.equal(await fs.readFile(file,'utf8'),change==='replacement'?'new file':'edited after publication');
+      assert.equal(job.state,'failed');
+      assert.equal(job.code,'changed');
+      assert.match(job.error,/Published copies were kept/);
+    }
+  });
+}

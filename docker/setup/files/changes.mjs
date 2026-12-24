@@ -5,6 +5,27 @@ import { fail, inside, normalizePath, validateName } from './paths.mjs';
 import { maybeStat, pathsOf, uniqueName, same, copyEntry, treeRevision, checkAbort, renameExclusive } from './entries.mjs';
 import { readText, EDIT_BYTES, statRevision } from './text.mjs';
 
+async function removeMovedSource({pin,stat},before) {
+  const conflict='A source changed after copying.';
+  if(!same(stat,await maybeStat(pin.pinned)))fail('changed',conflict);
+  // Detach before checking the tree so a new entry at the source name is never removed.
+  const dir=await fs.mkdtemp(path.join(path.dirname(pin.pinned),'.t3-move-')),held=path.join(dir,'item');
+  try{
+    try{await fs.rename(pin.pinned,held);}
+    catch(error){if(error.code==='ENOENT')fail('changed',conflict);throw error;}
+    try{
+      const current=await treeRevision(held,{renamedFrom:stat});
+      if(current.identity!==before.identity||current.revision!==before.revision||await maybeStat(pin.pinned))fail('changed',conflict);
+      await fs.rm(held,{recursive:true});
+    }catch(error){
+      try{await renameExclusive(held,pin.pinned);}
+      catch{fail('changed','Check the source and the saved item at '+path.join(pin.parent,path.basename(dir),'item')+'.');}
+      throw error;
+    }
+    if(await maybeStat(pin.pinned))fail('changed',conflict);
+  }finally{await fs.rmdir(dir).catch(()=>{});}
+}
+
 export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
   const undos=new Map(),requests=new Map();
   const rememberUndo=items=>{const token='undo_'+randomUUID();if(undos.size>=128)undos.delete(undos.keys().next().value);undos.set(token,{at:now(),items});return token;};
@@ -98,7 +119,7 @@ export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
             await renameExclusive(item.stage,to.pin.pinned);output.push(to.path);publishedPaths.push(to.path);progress({publishedPaths:[...publishedPaths]});published=true;
           }
           published=true;
-          if(!copy)for(let index=0;index<staged.length;index++)await fs.rm(rows[index*2].pin.pinned,{recursive:true,force:false});
+          if(!copy)for(let index=0;index<staged.length;index++)await removeMovedSource(rows[index*2],staged[index].before);
           return {ok:true,paths:output,copied:copy?output.length:0,moved:copy?0:output.length};
         });
       }catch(error){if(published)error.message+=' Published copies were kept; check the destination before retrying.';throw error;}

@@ -2652,6 +2652,7 @@
   "Settings → Source Control": "Ustawienia → Kontrola wersji",
   "Setup": "Konfiguracja",
   "Setup console": "Konfiguracja",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Konfiguracja nie ma uprawnień do odczytu ich zawartości. Rozmiary oznaczone ≥ to wartości minimalne, a automatyczne czyszczenie pomija tylko pamięci podręczne, których to dotyczy.",
   "Setup failure details": "Szczegóły błędów konfiguracji",
   "Setup failures": "Błędy konfiguracji",
   "Setup is taking longer than expected": "Konfiguracja ładuje się dłużej niż zwykle",
@@ -4326,6 +4327,12 @@
     "few": "{count} foldery",
     "many": "{count} folderów",
     "other": "{count} folderu"
+  },
+  "{count} folders can’t be measured": {
+    "one": "Nie można zmierzyć {count} folderu",
+    "few": "Nie można zmierzyć {count} folderów",
+    "many": "Nie można zmierzyć {count} folderów",
+    "other": "Nie można zmierzyć {count} folderu"
   },
   "{count} gateways": {
     "one": "{count} brama",

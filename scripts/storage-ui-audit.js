@@ -294,9 +294,20 @@ const geometry = () => {
       mock.options.failAt = null; await surface.locator('[data-cleanup-remaining]').click();
       await surface.locator('[data-cleanup-confirm]:not([disabled])').waitFor();
       assert.equal(await surface.locator('[data-cleanup-id]').count(),1,'partial retry reviews only remaining caches'); await closeReview();
-      for (const scenario of ['critical','empty','scanning','running','partial','loading']) {
-        mock.options.scenario = scenario; await navigate(); await check(scenario);
+      for (const scenario of ['critical','empty','scanning','running','partial','unreadable','loading']) {
+        mock.options.scenario = scenario;
+        // A fresh page: an earlier failed cleanup keeps its own alert until reload.
+        if (scenario==='unreadable') await page.reload();
+        await navigate(); await check(scenario);
         if (['scanning','running','loading'].includes(scenario)) assert.equal(await surface.locator('[data-key=storage-clean-all]').isDisabled(),true,tag+' '+scenario);
+        if (scenario==='unreadable') {
+          const note = surface.locator('[data-key=storage-unreadable]');
+          assert.equal(await surface.locator('.tc-storage-notice--danger').count(),0,'known gaps are not an alert');
+          await note.getByText('5 folders can’t be measured',{exact:true}).waitFor(); await note.getByText('and 2 more',{exact:true}).waitFor();
+          assert.equal(await note.locator('li.tc-mono').count(),3,'the note names folders without listing all of them');
+          await surface.locator('[data-cmd="storage.details"]').click();
+          assert.equal(await surface.locator('[data-key=storage-data-backups] .tc-storage-size').textContent(),'≥ 25 kB');
+        }
         if (scenario==='empty') { await surface.locator('[data-key=storage-clean-all]').click(); await surface.getByText('Nothing can be cleaned in this review.',{exact:false}).waitFor(); await closeReview(); }
       }
       assert.deepEqual(errors,[]); await context.close();

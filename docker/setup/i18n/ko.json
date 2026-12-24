@@ -2499,6 +2499,7 @@
   "Settings → Source Control": "설정 → 소스 제어",
   "Setup": "설정 도우미",
   "Setup console": "설정 도우미 콘솔",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "설정 도우미에 이 폴더의 내용을 볼 권한이 없습니다. ≥로 표시된 크기는 최솟값이며, 자동 정리는 영향을 받는 캐시만 건너뜁니다.",
   "Setup failure details": "설정 도우미 오류 세부 정보",
   "Setup failures": "설정 도우미 오류",
   "Setup is taking longer than expected": "설정 도우미를 여는 데 예상보다 오래 걸립니다",
@@ -4017,6 +4018,9 @@
   },
   "{count} folders": {
     "other": "폴더 {count}개"
+  },
+  "{count} folders can’t be measured": {
+    "other": "폴더 {count}개의 크기를 측정할 수 없습니다"
   },
   "{count} gateways": {
     "other": "게이트웨이 {count}개"

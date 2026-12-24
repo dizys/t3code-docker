@@ -2601,6 +2601,7 @@
   "Settings → Source Control": "Paramètres → Gestion de versions",
   "Setup": "Configuration",
   "Setup console": "Console de configuration",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Configuration n’a pas l’autorisation d’en lire le contenu. Les tailles marquées ≥ sont des minimums, et le nettoyage automatique n’ignore que les caches concernés.",
   "Setup failure details": "Détails des échecs de configuration",
   "Setup failures": "Échecs de configuration",
   "Setup is taking longer than expected": "Configuration prend plus de temps que prévu",
@@ -4223,6 +4224,11 @@
     "one": "{count} dossier",
     "many": "{count} dossiers",
     "other": "{count} dossiers"
+  },
+  "{count} folders can’t be measured": {
+    "one": "{count} dossier ne peut pas être mesuré",
+    "many": "{count} de dossiers ne peuvent pas être mesurés",
+    "other": "{count} dossiers ne peuvent pas être mesurés"
   },
   "{count} gateways": {
     "one": "{count} passerelle",

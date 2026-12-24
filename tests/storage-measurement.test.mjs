@@ -46,3 +46,32 @@ test("fallback retains permission-error totals but timeouts never replace a good
   } }), /did not finish/);
   assert.equal(calls, 1, "a timeout must not begin another traversal");
 });
+
+const denied = (stderr, stdout) => async () => { throw Object.assign(new Error("du"), { code: 1, stdout, stderr }); };
+
+test("a scan names the folders it could not open and ignores files that disappeared", async (t) => {
+  const target = await root(t), out = `4096\t${target}\n`;
+  const vanished = `du: cannot access '${target}/gone': No such file or directory\n`;
+  assert.deepEqual(await measureStorage([target], { run: denied(vanished, out) }), { sizes: { [target]: 4096 }, partial: false });
+  assert.deepEqual(await measureStorage([target], { run: denied(`${vanished}du: cannot read directory '${target}/a b': Permission denied\ndu: cannot access "${target}/it's": Permission denied\n`, out) }),
+    { sizes: { [target]: 4096 }, partial: true, unreadable: [`${target}/a b`, `${target}/it's`] });
+  for (const unclear of [
+    `du: cannot read directory '${target}/a'$'\\n''b': Permission denied`,
+    `du: cannot read directory '${target}/a': Input/output error`,
+    "du: fts_read failed: Permission denied",
+    `du: cannot access '${target}': No such file or directory`,
+  ]) assert.deepEqual(await measureStorage([target], { run: denied(`du: cannot read directory '${target}/known': Permission denied\n${unclear}\n`, out) }),
+    { sizes: { [target]: 4096 }, partial: true }, unclear);
+});
+
+test("a real unreadable folder is reported by du itself", { skip: process.getuid?.() === 0 && "root can read every folder" }, async (t) => {
+  const target = await root(t), closed = path.join(target, "backups/update"), inner = path.join(closed, "cache");
+  await fs.mkdir(inner, { recursive: true });
+  await fs.chmod(closed, 0);
+  try {
+    const measured = await measureStorage([target]);
+    assert.equal(measured.partial, true); assert.deepEqual(measured.unreadable, [closed]);
+    assert.ok(measured.sizes[target] > 0);
+    assert.deepEqual(await measureStorage([inner]), { sizes: {}, partial: true, unreadable: [inner] });
+  } finally { await fs.chmod(closed, 0o700); }
+});

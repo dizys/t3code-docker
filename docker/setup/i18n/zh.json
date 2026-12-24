@@ -2499,6 +2499,7 @@
   "Settings → Source Control": "设置 → 版本控制",
   "Setup": "配置中心",
   "Setup console": "配置中心控制台",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "配置中心没有权限查看其中的内容。标有 ≥ 的大小为最小值，自动清理只会跳过受影响的缓存。",
   "Setup failure details": "配置失败详情",
   "Setup failures": "配置失败",
   "Setup is taking longer than expected": "配置中心加载时间比预期长",
@@ -4017,6 +4018,9 @@
   },
   "{count} folders": {
     "other": "{count} 个文件夹"
+  },
+  "{count} folders can’t be measured": {
+    "other": "无法测量 {count} 个文件夹"
   },
   "{count} gateways": {
     "other": "{count} 个网关"

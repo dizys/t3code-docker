@@ -2652,6 +2652,7 @@
   "Settings → Source Control": "Настройки → Контроль версий",
   "Setup": "Консоль настройки",
   "Setup console": "Консоль настройки",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "У консоли настройки нет прав на просмотр содержимого. Размеры со знаком ≥ — минимальные, а автоматическая очистка пропускает только затронутые кеши.",
   "Setup failure details": "Сведения об ошибках настройки",
   "Setup failures": "Ошибки настройки",
   "Setup is taking longer than expected": "Консоль настройки загружается дольше обычного",
@@ -4326,6 +4327,12 @@
     "few": "{count} папки",
     "many": "{count} папок",
     "other": "{count} папки"
+  },
+  "{count} folders can’t be measured": {
+    "one": "Не удаётся измерить {count} папку",
+    "few": "Не удаётся измерить {count} папки",
+    "many": "Не удаётся измерить {count} папок",
+    "other": "Не удаётся измерить {count} папки"
   },
   "{count} gateways": {
     "one": "{count} шлюз",

@@ -15,6 +15,7 @@ const createStorageFixtures = () => {
     cleanable: !['bun','deno'].includes(row.id), protection: row.id === 'bun' ? 'Shared dependencies kept' : row.id === 'deno' ? 'Tool unavailable' : null,
     unavailable: row.id === 'bun' ? 'Bun’s shared store is used by installed project dependencies.' : row.id === 'deno' ? 'Install Deno to clean this cache.' : null }));
   const status = () => ({ at: options.scenario === 'loading' ? null : Date.now()-120000, refreshing: options.scenario === 'scanning',
+    unreadable: options.scenario === 'unreadable' ? { count: 5, paths: ['19','20','21','22','23'].map(day => '/home/t3/.t3/backups/update-v0.30.0-2026-12-'+day+'T10-50-10Z') } : null,
     error: options.scenario === 'partial' ? 'Some folders could not be read. Sizes are partial estimates.' : null,
     policy: structuredClone(policy), policyRevision: policyRevision(policy),
     cachePolicies: CACHES.map(({id,label,icon,budgetKey,defaultGB})=>({id,label,icon,budgetKey,defaultBytes:defaultGB*GB})),
@@ -22,7 +23,7 @@ const createStorageFixtures = () => {
     operation: options.scenario === 'running' ? { id:'other-job',ids:['npm'],state:'running',phase:'npm',completedIds:[],remainingIds:['npm'] } : structuredClone(operation),
     categories: options.scenario === 'loading' ? [] : [...rows(),
       {id:'tools',label:'Agents & toolchains',path:'/home/t3/.local/share/mise/installs',bytes:7.1*GB},
-      {id:'backups',label:'Upgrade backups',path:'/home/t3/.t3/backups',bytes:13.6*GB},
+      {id:'backups',label:'Upgrade backups',path:'/home/t3/.t3/backups',bytes:options.scenario === 'unreadable' ? 24576 : 13.6*GB,incomplete:options.scenario === 'unreadable'},
       {id:'history',label:'Threads & agent data',path:'/home/t3/.t3/userdata',bytes:2.4*GB},
       {id:'workspace',label:'Projects',path:'/workspace/a-project-with-a-long-name/local-application-state',bytes:22*GB}] });
   const answer = (body,status=200) => ({body,status});

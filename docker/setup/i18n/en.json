@@ -2550,6 +2550,7 @@
   "Settings → Source Control": "Settings → Source Control",
   "Setup": "Setup",
   "Setup console": "Setup console",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.",
   "Setup failure details": "Setup failure details",
   "Setup failures": "Setup failures",
   "Setup is taking longer than expected": "Setup is taking longer than expected",
@@ -4120,6 +4121,10 @@
   "{count} folders": {
     "one": "{count} folder",
     "other": "{count} folders"
+  },
+  "{count} folders can’t be measured": {
+    "one": "{count} folder can’t be measured",
+    "other": "{count} folders can’t be measured"
   },
   "{count} gateways": {
     "one": "{count} gateway",

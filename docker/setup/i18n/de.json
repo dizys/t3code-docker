@@ -2550,6 +2550,7 @@
   "Settings → Source Control": "Einstellungen → Versionskontrolle",
   "Setup": "Setup",
   "Setup console": "Setup-Konsole",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Setup darf nicht hineinsehen. Mit ≥ markierte Größen sind Mindestwerte. Die automatische Bereinigung überspringt nur die davon betroffenen Caches.",
   "Setup failure details": "Details zu Setup-Fehlern",
   "Setup failures": "Setup-Fehler",
   "Setup is taking longer than expected": "Setup braucht länger als erwartet",
@@ -4120,6 +4121,10 @@
   "{count} folders": {
     "one": "{count} Ordner",
     "other": "{count} Ordner"
+  },
+  "{count} folders can’t be measured": {
+    "one": "{count} Ordner kann nicht gemessen werden",
+    "other": "{count} Ordner können nicht gemessen werden"
   },
   "{count} gateways": {
     "one": "{count} Gateway",

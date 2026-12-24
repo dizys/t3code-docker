@@ -2601,6 +2601,7 @@
   "Settings → Source Control": "Ajustes → Control de versiones",
   "Setup": "Configuración",
   "Setup console": "Consola de configuración",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Configuración no tiene permiso para ver su contenido. Los tamaños marcados con ≥ son mínimos y la limpieza automática solo omite las cachés afectadas.",
   "Setup failure details": "Detalles de los fallos de configuración",
   "Setup failures": "Fallos de configuración",
   "Setup is taking longer than expected": "Configuración está tardando más de lo esperado",
@@ -4223,6 +4224,11 @@
     "one": "{count} carpeta",
     "many": "{count} carpetas",
     "other": "{count} carpetas"
+  },
+  "{count} folders can’t be measured": {
+    "one": "No se puede medir {count} carpeta",
+    "many": "No se pueden medir {count} de carpetas",
+    "other": "No se pueden medir {count} carpetas"
   },
   "{count} gateways": {
     "one": "{count} pasarela",

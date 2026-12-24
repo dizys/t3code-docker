@@ -2601,6 +2601,7 @@
   "Settings → Source Control": "Configurações → Controle de versão",
   "Setup": "Setup",
   "Setup console": "Console do Setup",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "O Setup não tem permissão para ver o conteúdo. Os tamanhos marcados com ≥ são mínimos, e a limpeza automática ignora apenas os caches afetados.",
   "Setup failure details": "Detalhes das falhas do setup",
   "Setup failures": "Falhas do setup",
   "Setup is taking longer than expected": "O Setup está demorando mais que o esperado",
@@ -4223,6 +4224,11 @@
     "one": "{count} pasta",
     "many": "{count} pastas",
     "other": "{count} pastas"
+  },
+  "{count} folders can’t be measured": {
+    "one": "Não é possível medir {count} pasta",
+    "many": "Não é possível medir {count} de pastas",
+    "other": "Não é possível medir {count} pastas"
   },
   "{count} gateways": {
     "one": "{count} gateway",

@@ -2550,6 +2550,7 @@
   "Settings → Source Control": "Inställningar → Versionshantering",
   "Setup": "Konfiguration",
   "Setup console": "Konfigurationskonsol",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Konfiguration har inte behörighet att läsa innehållet. Storlekar markerade med ≥ är minimivärden, och den automatiska rensningen hoppar bara över de cacheminnen som påverkas.",
   "Setup failure details": "Detaljer om konfigurationsfel",
   "Setup failures": "Konfigurationsfel",
   "Setup is taking longer than expected": "Konfiguration tar längre tid än väntat",
@@ -4120,6 +4121,10 @@
   "{count} folders": {
     "one": "{count} mapp",
     "other": "{count} mappar"
+  },
+  "{count} folders can’t be measured": {
+    "one": "{count} mapp kan inte mätas",
+    "other": "{count} mappar kan inte mätas"
   },
   "{count} gateways": {
     "one": "{count} gateway",

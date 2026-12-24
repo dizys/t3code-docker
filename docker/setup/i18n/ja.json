@@ -2499,6 +2499,7 @@
   "Settings → Source Control": "設定 → ソース管理",
   "Setup": "セットアップ",
   "Setup console": "セットアップコンソール",
+  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "セットアップには中身を読み取る権限がありません。≥ の付いたサイズは最小値です。自動クリーンアップの対象外になるのは、影響を受けるキャッシュだけです。",
   "Setup failure details": "セットアップ失敗の詳細",
   "Setup failures": "セットアップの失敗",
   "Setup is taking longer than expected": "セットアップの読み込みに時間がかかっています",
@@ -4017,6 +4018,9 @@
   },
   "{count} folders": {
     "other": "フォルダー {count} 個"
+  },
+  "{count} folders can’t be measured": {
+    "other": "{count} 個のフォルダーを測定できません"
   },
   "{count} gateways": {
     "other": "ゲートウェイ {count} 件"

@@ -258,6 +258,11 @@ html.tc-locked { overflow: hidden; }
 .tc-storage-notice strong { font-weight: 500; }
 .tc-storage-notice p { margin: 0.25rem 0 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 .tc-storage-notice .tc-btn { margin-top: 0.625rem; }
+.tc-storage-unreadable { margin-top: 0.75rem; }
+.tc-storage-unreadable ul { margin: 0.5rem 0 0; padding: 0; list-style: none; color: var(--fg-muted); }
+.tc-storage-unreadable li { overflow-wrap: anywhere; }
+.tc-storage-unreadable li + li { margin-top: 0.25rem; }
+.tc-storage-unreadable .tc-mono { font-size: 0.75rem; }
 .tc-storage-notice--danger { border-color: color-mix(in srgb, var(--danger-text) 24%, var(--border)); }
 .tc-storage-notice--danger > .tc-icon { color: var(--danger-text); }
 .tc-storage-last { font-size: 0.75rem; line-height: 1.125rem; color: var(--fg-muted); flex-wrap: wrap; }

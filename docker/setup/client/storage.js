@@ -127,6 +127,17 @@ const T3StorageUI = (() => {
     const part = (id, title, body, action) => html`<section class="tc-section" aria-labelledby="${id}" data-key="${id}">
       <div class="tc-section-head"><h2 class="tc-section-title" id="${id}">${title}</h2>${action ? html`<div class="tc-section-actions">${action}</div>` : ''}</div>${body}</section>`;
 
+    // Known gaps are a property of the folders, not a fault to act on. Say which
+    // folders and what it changes, beside the sizes it changes.
+    const unreadableNote = (unreadable) => {
+      if (!unreadable?.count) return '';
+      const shown = unreadable.paths.slice(0, 3), rest = unreadable.count - shown.length;
+      return html`<div class="tc-storage-notice tc-storage-unreadable" role="note" data-key="storage-unreadable">${icon('lock')}<div>
+        <strong>${tn(unreadable.count, '{count} folder can’t be measured', '{count} folders can’t be measured')}</strong>
+        <p>${t('Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.')}</p>
+        <ul>${shown.map((folder) => html`<li class="tc-mono">${folder}</li>`)}${rest > 0 ? html`<li>${t('and {count} more', { count: T3I18n.number(rest) })}</li>` : ''}</ul></div></div>`;
+    };
+
     const content = () => {
       const current = view(), running = busy(), disk = current.disk, op = current.operation;
       const statusError = error || current.policyError || current.error;
@@ -165,7 +176,7 @@ const T3StorageUI = (() => {
           <div id="storage-data" class="tc-storage-data"${expanded ? '' : raw(' hidden')}>
             ${current.dataRows.map((row) => html`<div class="tc-storage-data-row" data-key="storage-data-${row.id}"><div><span class="tc-row-name">${row.label}</span><span class="tc-storage-path tc-mono" title="${row.path}">${row.path}</span></div><span class="tc-storage-size">${row.size}</span>${['workspace','history','backups'].includes(row.id)?html`<a class="tc-btn tc-btn--ghost tc-btn--sm" href="${row.id==='workspace'?'#files':'#files/path/'+row.path.split('/').map(encodeURIComponent).join('/')}" aria-label="${t('Open {name} in Files', { name: row.label })}">${icon('folder-open')}${t('Open in Files')}</a>`:''}</div>`)}
             <p class="tc-hint tc-storage-data-note">${t('Folder sizes are estimates. Projects, agent profiles and backups are managed separately from tool caches.')}</p>
-          </div></div>`)}
+          </div></div>${unreadableNote(current.unreadable)}`)}
         </div></div>
         ${op && op.state !== 'running' ? html`<div class="tc-storage-last"><span aria-hidden="true">${icon(op.state === 'succeeded' ? 'circle-check' : 'triangle-alert', 'tc-icon--sm')}</span><span>${lastResult(op)}</span>${cacheOperation ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="storage.clean" data-id="operation" data-key="storage-operation">${t('View result')}</button>` : ''}</div>` : ''}
       </div>`;

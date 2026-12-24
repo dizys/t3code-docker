@@ -641,6 +641,45 @@ test("automatic cleanup rechecks fresh sizes independently under the lock", asyn
   assert.deepEqual(f.manager.snapshot().operation.ids, ["npm"]);
 });
 
+test("a cache larger than its inventory row is cleaned once it stops growing", async (t) => {
+  let clock = 1000, direct = GB;
+  const f = await fixture(t, { now: () => clock, measure: async (roots) => ({
+    sizes: Object.fromEntries(roots.map((p) => [p, p.endsWith("_cacache") ? direct : 42])), partial: false,
+  }) });
+  await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, npmBudgetBytes: GB / 4 });
+  await f.manager.refresh();
+  // Files hard-linked elsewhere are missing from the inventory row for good.
+  direct = 2 * GB;
+  clock += 600_000; await f.manager.maintain(); assert.equal(f.calls.length, 0);
+  direct = 3 * GB;
+  clock += 599_999; await f.manager.maintain();
+  clock += 1; await f.manager.maintain(); assert.equal(f.calls.length, 0, "it is still growing");
+  clock += 599_999; await f.manager.maintain(); assert.equal(f.calls.length, 0);
+  clock += 1; await f.manager.maintain(); assert.deepEqual(f.calls.map(({ args }) => args[0]), ["/bin/node"]);
+});
+
+test("a cache already back under budget is not measured again every minute", async (t) => {
+  let clock = 1000, direct = false, measured = 0;
+  const f = await fixture(t, { now: () => clock, measure: async (roots) => {
+    if (direct) measured++;
+    return { sizes: Object.fromEntries(roots.map((p) => [p, direct ? 42 : GB])), partial: false };
+  } });
+  await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
+  await f.manager.refresh();
+  direct = true;
+  clock += 600_000;
+  for (let minute = 0; minute < 10; minute++) { await f.manager.maintain(); clock += 60_000; }
+  assert.equal(measured, 1); assert.equal(f.calls.length, 0);
+});
+
+test("npx blocks npm cleanup while it downloads, not while its tool runs", () => {
+  const npx = { pid: 10, parent: 1, args: ["npm exec @playwright/mcp"] };
+  const running = (...processes) => buildsOrInstallsRunning({ complete: true, processes }, ["npm"]);
+  assert.equal(running(npx), true);
+  assert.equal(running(npx, { pid: 11, parent: 10, args: ["sh", "-c", "playwright-mcp"] }), false);
+  assert.equal(running(npx, { pid: 11, parent: 10, args: ["npm install"] }), true);
+});
+
 test("daily stale cleanup requires opt-in, a complete process check and exact disposable files", async (t) => {
   const day = 86_400_000;
   let clock = Date.now() + 10 * day, complete = false, checks = 0;

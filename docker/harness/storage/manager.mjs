@@ -78,6 +78,7 @@ export function createStorageManager(options = {}) {
   const lastActivity = new Map();
   const markActive = (ids) => { for (const id of ids) lastActivity.set(id, now()); };
   markActive(CACHE_IDS);
+  const measuredBytes = new Map();
   const days = Number(env.T3_STORAGE_STALE_DAYS);
   let nextSweep = now() + IDLE_MS;
   let facts = { at: null, refreshing: false, disk: null, categories: [], cleanableBytes: 0,
@@ -281,6 +282,7 @@ export function createStorageManager(options = {}) {
     }
     const held = await lock.acquireLock(ctx, { id: "storage", operation: "clean" });
     if (held && !held.acquired) return errorResult("busy", "An installation or cleanup is running. Try again when it finishes.");
+    const requested = ids;
     let operation, scratch = null;
     const report = async (patch) => {
       operation = { ...operation, ...patch }; facts.operation = operation;
@@ -331,8 +333,13 @@ export function createStorageManager(options = {}) {
         selected = selected.filter(({ id, target, bytes }) => {
           const { budgetKey } = CACHES.find((cache) => cache.id === id);
           const row = facts.categories.find((item) => item.id === id);
-          return facts.policy.automaticCaches.includes(id) && row?.cleanable && !row.incomplete
-            && row.path === target && bytes > facts.policy[budgetKey] && bytes <= row.bytes
+          // Growth is activity: wait another quiet period. Later checks compare
+          // with this measurement, because the inventory counts files that are
+          // hard-linked elsewhere only once and can stay below it for good.
+          const grew = bytes > (measuredBytes.get(id) ?? row?.bytes);
+          measuredBytes.set(id, bytes);
+          return !grew && facts.policy.automaticCaches.includes(id) && row?.cleanable && !row.incomplete
+            && row.path === target && bytes > facts.policy[budgetKey]
             && now() - lastActivity.get(id) >= IDLE_MS;
         });
         if (!selected.length) return;
@@ -362,6 +369,7 @@ export function createStorageManager(options = {}) {
         const after = await measure([cache.target]);
         if (after.partial) throw new Error("Cleanup finished, but its result could not be fully measured. Refresh storage.");
         const remainingBytes = after.sizes[cache.target] ?? 0;
+        measuredBytes.set(cache.id, remainingBytes);
         operation.cacheResults = { ...operation.cacheResults, [cache.id]: remainingBytes };
         const row = facts.categories.find((item) => item.id === cache.id);
         if (row) row.bytes = remainingBytes;
@@ -377,7 +385,8 @@ export function createStorageManager(options = {}) {
       if (operation) await report({ state: "failed", finishedAt: now(), error: error.message }).catch(() => {});
       return errorResult("failed", error.message || "Cleanup failed. Refresh and try again.");
     } finally {
-      markActive(ids);
+      // Includes caches skipped above, so they are not measured every minute.
+      markActive(requested);
       if (scratch) await io.rm(scratch, { recursive: true, force: true }).catch(() => {});
       await held?.release();
       // Affected caches were already measured. Update the filesystem meter

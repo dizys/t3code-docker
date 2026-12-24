@@ -88,7 +88,7 @@ an edited draft asks before discarding it.
   checked every minute. Each cache needs ten quiet minutes of its own.
   Growth or activity in one tool leaves unrelated caches eligible. Before
   cleaning, Setup checks the location, current preferences and measured size
-  again. A cache that grew since inventory waits for another scan.
+  again. A cache that grew since its last measurement waits another ten minutes.
   **Cache selection & limits** reveals a compact list of cache choices and budgets.
   A limit is a trigger, not a target size. uv still prunes only unused entries.
   An unchanged cache is not repeatedly cleaned for 24 hours after an attempt that

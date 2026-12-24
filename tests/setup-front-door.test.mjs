@@ -10,6 +10,9 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
+import { get } from "node:http";
+import { buffer } from "node:stream/consumers";
+import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 import { createKeyThrottle } from "../docker/setup/key-throttle.mjs";
@@ -185,6 +188,27 @@ const launch = async (t) => {
   }
   return base;
 };
+
+test("Setup negotiates compressed pages and keeps each script nonce local to its response", async (t) => {
+  const base = await launch(t);
+  const nonces = new Set();
+  const page = async (accept, encoding, decode) => {
+    const [response] = await once(get(base, { headers: { "accept-encoding": accept, "x-t3-setup-key": "front-door-fixture-key" } }), "response");
+    assert.equal(response.headers["content-encoding"], encoding);
+    const nonce = response.headers["content-security-policy"].match(/'nonce-([^']+)'/)[1];
+    assert.ok(!nonces.has(nonce));
+    nonces.add(nonce);
+    const html = decode(await buffer(response)).toString();
+    assert.ok(html.includes(`<script nonce="${nonce}">`));
+    return html.replaceAll(nonce, "NONCE");
+  };
+  const [plain, gzip, zstd] = await Promise.all([
+    page("identity", undefined, (bytes) => bytes),
+    page("gzip, zstd;q=0", "gzip", gunzipSync),
+    page("gzip, deflate, br, zstd", "zstd", zstdDecompressSync),
+  ]);
+  assert.ok(gzip === plain && zstd === plain);
+});
 
 test("a database port needs confirmation before tunnel startup", { timeout: 30000 }, async (t) => {
   const base = await launch(t);

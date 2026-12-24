@@ -146,6 +146,42 @@ test('current gateway readers retain model routing and report custom accounts th
   assert.throws(() => patchGatewayQuota({ ...input, [api]: input[api].replace('].toSorted();', '].sort();') }), /no longer matches/);
 });
 
+test('Nightly 6701 call messages, contract entry points and shared notices keep the additional reader', () => {
+  const [api, shared] = files;
+  const detail = '"The provider is rate-limiting usage checks for this account. T3 Code retries on the next refresh."';
+  const call = `    const call: HubCall = (url, data) =>
+      apiCall(
+        hub,
+        account,
+        provider.header(account),
+        url,
+        ${detail},
+        data,
+      );`;
+  const input = {
+    ...localizedNoticesSource,
+    [api]: 'import { UsageLimitSourceError } from "@t3tools/contracts/providerUsageLimits";\n' + localizedNoticesSource[api]
+      .replace('  project_id: Schema.optional(Schema.String),', '  id_token: Schema.optional(Schema.Struct({})),')
+      .replace('    url: string,\n    data?: unknown,', '    url: string,\n    rateLimitDetail: string,\n    data?: unknown,')
+      .replace(`    const call: HubCall = (url, data) =>
+      apiCall(hub, account, provider.header(account, platform, architecture), url, data);`, call),
+    [shared]: `        if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
+  const failedAccounts = unshownFailedHubAccounts(presentations);`,
+    [localizedNoticesFile]: '  return collectLimitNoticesWith(presentations, limitNoticeCopy(resolve));',
+  };
+  const patched = patchGatewayQuota(input);
+  assert.ok(patched[api].includes(call), 'native accounts keep their own call');
+  assert.ok(patched[api].includes(`apiCall(hub, { ...account, ...entry }, headers, url, ${detail}, data)`), 'request data never lands in the message argument');
+  assert.ok(!patched[quotaFile].includes('"@t3tools/contracts"'));
+  assert.equal(patched[quotaFile].split('"@t3tools/contracts/providerUsageLimits"').length, 3);
+  assert.equal(patchGatewayQuota(localizedNoticesSource)[quotaFile], quotaSource, 'older releases keep the contracts index');
+  assert.equal(patched[localizedNoticesFile], input[localizedNoticesFile]);
+  assert.match(patched[shared], /unavailable\?\.reason === "unsupported" && unavailable\.message/);
+  for (const [file, before, after] of [[api, 'T3 Code retries on the next refresh.', 'Try later.'], [api, '    rateLimitDetail: string,\n', ''], [shared, 'unshownFailedHubAccounts(presentations)', 'otherAccounts(presentations)']]) {
+    assert.throws(() => patchGatewayQuota({ ...input, [file]: input[file].replace(before, after) }), /no longer matches/);
+  }
+});
+
 test('account warnings preserve native notice ordering, deduplication and localization', () => {
   const warning = notice => ({windows: [], notice});
   const presentations = new Map([

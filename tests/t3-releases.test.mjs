@@ -337,6 +337,13 @@ test("archive paths, links, special files and excessive expansion fail before ex
   assert.equal(validateArchive(`${root}/\n${root}/t3\n`, row("d", 0) + row(), root), 12);
   for (const name of ["/tmp/escape", `${root}/../escape`, "elsewhere/t3", `${root}/dir\\escape`, `${root}/./t3`, `${root}//t3`, `${root}/t3\n${root}/t3`]) assert.throws(() => validateArchive(name, row(), root), /unsafe/);
   for (const type of ["l", "h", "b", "c", "p"]) assert.throws(() => validateArchive(`${root}/t3`, row(type), root), /unsupported/);
+  // Upstream archives may leave the version out of the root, for this machine's
+  // architecture only and for every entry. The image's own archives never do.
+  const plain = `t3-linux-${process.arch}`, other = `t3-linux-${process.arch === "x64" ? "arm64" : "x64"}`, upstream = { upstream: true };
+  assert.equal(validateArchive(`${plain}/\n${plain}/t3\n`, row("d", 0) + row(), root, upstream), 12);
+  assert.equal(validateArchive(`${root}/\n${root}/t3\n`, row("d", 0) + row(), root, upstream), 12);
+  assert.throws(() => validateArchive(`${plain}/t3`, row(), root), /unsafe/);
+  for (const name of [`${other}/t3`, `${plain}/t3\n${root}/t3`, `${root}/t3\n${plain}/t3`, `${plain}/../escape`, `${plain}-x/t3`, plain + "/t3\n/tmp/escape"]) assert.throws(() => validateArchive(name, row(), root, upstream), /unsafe/);
   assert.throws(() => validateArchive(`${root}/t3`, row("-", 1024 ** 3 + 1), root), /unpacked release/);
 });
 

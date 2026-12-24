@@ -148,9 +148,13 @@ export async function packageRelease(channel, { fetcher = fetch, arch = process.
   return releaseForVersion(await latestReleaseVersion(channel, { fetcher, token }), { fetcher, arch });
 }
 
-/** Only ordinary files/directories under this exact archive root may extract. */
-export function validateArchive(names, types, root) {
+/** Only ordinary files/directories under one expected archive root may extract.
+ * Since 0.1.18-nightly.20261223.6701 upstream omits the version from that root;
+ * its download address and checksum still bind the archive to the release. */
+export function validateArchive(names, types, root, { upstream = false } = {}) {
   if (!/^t3-\d+\.\d+\.\d+(?:-nightly\.\d{8}\.\d+)?-linux-(?:x64|arm64)$/.test(root)) throw new Error("Invalid release archive root.");
+  const unversioned = root.replace(/^t3-.*-linux-/, "t3-linux-");
+  if (upstream && names.startsWith(`${unversioned}/`)) root = unversioned;
   const seen = new Set();
   for (const name of names.trimEnd().split("\n")) {
     const parts = name.replace(/\/$/, "").split("/");
@@ -228,7 +232,7 @@ export async function unpackRelease(stage, release, { fetcher = fetch, run = exe
   const options = { timeout: 60_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } };
   const names = await run("/usr/bin/tar", ["-tzf", archive], options);
   const types = await run("/usr/bin/tar", ["-tvzf", archive], options);
-  const unpacked = validateArchive(names.stdout, types.stdout, release.root);
+  const unpacked = validateArchive(names.stdout, types.stdout, release.root, { upstream: release.patchRevision === undefined });
   await writableSpace(stage, unpacked);
   await fs.mkdir(destination, { mode: 0o700 });
   await run("/usr/bin/tar", ["-xzf", archive, "--no-same-owner", "--no-same-permissions", "--strip-components=1", "-C", destination], options);

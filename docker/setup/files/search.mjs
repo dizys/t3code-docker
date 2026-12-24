@@ -41,8 +41,9 @@ export function createSearchService({ policy, sizes, git, rebuildable: rebuildab
     if(!path.isAbsolute(expanded))return {ok:true,base:null,matches:[]};
     const base=q.endsWith('/')?expanded:path.dirname(expanded),prefix=q.endsWith('/')?'':path.basename(expanded).toLocaleLowerCase();
     const resolved=await fs.realpath(base);
-    const {rows,overflow}=await directoryEntries(resolved);
-    const folders=rows.filter(row=>row.name.toLocaleLowerCase().startsWith(prefix)&&(row.stat?.isDirectory()||row.stat?.isSymbolicLink())).sort((a,b)=>a.name.localeCompare(b.name));
+    const filterName=prefix ? name=>name.toLocaleLowerCase().startsWith(prefix) : undefined;
+    const {rows,overflow}=await directoryEntries(resolved,{filterName});
+    const folders=rows.filter(row=>row.stat?.isDirectory()||row.stat?.isSymbolicLink()).sort((a,b)=>a.name.localeCompare(b.name));
     const matches=[];
     for(const row of folders){
       if(matches.length>=20)break;

@@ -6,6 +6,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { createFilesService, filesFailure } from '../docker/setup/files.mjs';
+import { directoryEntries } from '../docker/setup/files/listing.mjs';
 import { walk, allocatedBytes } from '../docker/setup/files/walk.mjs';
 import { createThreadFacts } from '../docker/setup/files/activity.mjs';
 const run=promisify(execFile);
@@ -30,6 +31,20 @@ test('browse is not jailed; link entries preserve their identity and opening fol
   assert.equal((await service.handle('/files/list',{query:query({path:external})})).entries[0].name,'hello.txt');
   assert.equal((await service.handle('/files/list',{query:query({path:path.join(workspace,'managed-alias')})})).managed.root,path.join(home,'.t3'));
   assert.equal(service.capabilities.change,true);assert.equal(service.capabilities.archives,true);assert.equal(service.capabilities.space,true);
+});
+
+test('folder suggestions match names before reading metadata without widening the scan',async t=>{
+  const {workspace,external,service}=await fixture(t);
+  await fs.mkdir(path.join(workspace,'other'));
+  await fs.symlink(external,path.join(workspace,'École'));
+  await fs.writeFile(path.join(workspace,'éclair'),'');
+  const limited=await directoryEntries(workspace,{limit:2,filterName:()=>false});
+  assert.equal(limited.overflow,true);
+  assert.deepEqual(limited.rows,[]);
+  const lstat=t.mock.method(fs,'lstat');
+  const result=await service.handle('/files/suggest',{query:query({q:workspace+'/é'})});
+  assert.deepEqual(result.matches.map(row=>row.path),[path.join(workspace,'École')]);
+  assert(!lstat.mock.calls.some(call=>path.basename(call.arguments[0])==='other'));
 });
 
 test('listing has stable etags, natural sorting, hidden counts and explicit 500 / 20,000 paging',async t=>{

@@ -254,6 +254,9 @@ export async function processSnapshot({ pid = process.pid, uid = process.getuid?
         if (includeOpenFiles && owner.uid === uid && !["ENOENT", "ESRCH"].includes(error.code)) complete = false;
         return null;
       });
+      // The parent pid is the second field after the parenthesised name.
+      const parent = await fs.readFile(path.join(directory, "stat"), "utf8")
+        .then((stat) => Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]), () => null);
       const openFiles = [];
       if (includeOpenFiles && owner.uid === uid) {
         try {
@@ -265,7 +268,7 @@ export async function processSnapshot({ pid = process.pid, uid = process.getuid?
           }
         } catch (error) { if (!["ENOENT", "ESRCH"].includes(error.code)) complete = false; }
       }
-      processes.push({ pid: Number(name), uid: owner.uid, args, executable, cwd, ...(includeOpenFiles ? { openFiles } : {}) });
+      processes.push({ pid: Number(name), parent, uid: owner.uid, args, executable, cwd, ...(includeOpenFiles ? { openFiles } : {}) });
     } catch (error) { if (owner.uid === uid && error.code !== "ENOENT" && error.code !== "ESRCH") complete = false; }
   }
   return { complete, processes };
@@ -274,7 +277,7 @@ export async function processSnapshot({ pid = process.pid, uid = process.getuid?
 export function buildsOrInstallsRunning(snapshot, cacheIds = null) {
   if (!snapshot.complete) return true;
   const relevant = (...ids) => !cacheIds || ids.some((id) => cacheIds.includes(id));
-  return snapshot.processes.some(({ args, executable }) => {
+  return snapshot.processes.some(({ pid, args, executable }) => {
     const bin = path.basename(executable || args[0] || "");
     if (["go", "compile", "link"].includes(bin)) return relevant("go", "gomod");
     if (bin === "rustc") return relevant("mise");
@@ -288,8 +291,18 @@ export function buildsOrInstallsRunning(snapshot, cacheIds = null) {
     // Bun can auto-install imports while running an application, and uv run
     // and uvx use environments in the cache. They are activity, not idle time.
     if (bin === "bun" && !(args.length === 2 && /^(--version|-v|--help|-h)$/.test(args[1]))) return relevant("bun");
+    // npm rewrites argv into a single process title after startup.
+    if (/^npm (?:install|i|ci|add|update|upgrade|cache|pack|fetch|rebuild)(?: |$)/.test(args[0])) return relevant("npm");
+    // npx stays the parent of the tool it runs, such as an MCP server, and only
+    // needs the download cache until then. It starts tools through a shell;
+    // other children, such as git, belong to the download.
+    if (/^(?:npm (?:exec|x)|npx)(?: |$)/.test(args[0]) || args.some((arg) => /(?:^|\/)npx(?:-cli\.js)?$/.test(arg))) {
+      const started = pid && snapshot.processes.some((child) => child.parent === pid
+        && /^(?:ba|da)?sh$/.test(path.basename(child.args[0])) && child.args[1] === "-c");
+      return !started && relevant("npm");
+    }
     const packageTool = args.findIndex((arg) => /(?:^|\/)(?:npm(?:-cli\.js)?|pnpm(?:\.cjs)?|yarn(?:\.js)?|bun)$/.test(arg));
-    if (packageTool !== -1 && args.slice(packageTool + 1).some((arg) => /^(install|ci|add|update|upgrade|exec|dlx)$/.test(arg))) return relevant(path.basename(args[packageTool]) === "bun" ? "bun" : "npm");
+    if (packageTool !== -1 && args.slice(packageTool + 1).some((arg) => /^(install|i|ci|add|update|upgrade|exec|dlx|cache|pack|fetch|rebuild)$/.test(arg))) return relevant(path.basename(args[packageTool]) === "bun" ? "bun" : "npm");
     const uvTool = args.findIndex((arg) => /(?:^|\/)(?:uv|pip(?:\d(?:\.\d+)?)?)$/.test(arg));
     return uvTool !== -1 && args.slice(uvTool + 1).some((arg) => /^(run|install|sync|add|lock|pip|tool|venv|download|wheel)$/.test(arg)) && relevant("uv");
   });

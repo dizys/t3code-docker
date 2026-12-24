@@ -85,7 +85,10 @@ concurrent change asks you to reload the latest preferences before saving. Closi
 an edited draft asks before discarding it.
 
 - **Automatic cache cleanup** starts off. When enabled, the selected caches are
-  cleaned after ten quiet minutes when they exceed their individual limits.
+  checked every minute. Each cache needs ten quiet minutes of its own.
+  Growth or activity in one tool leaves unrelated caches eligible. Before
+  cleaning, Setup checks the location, current preferences and measured size
+  again. A cache that grew since its last measurement waits another ten minutes.
   **Cache selection & limits** reveals a compact list of cache choices and budgets.
   A limit is a trigger, not a target size. uv still prunes only unused entries.
   An unchanged cache is not repeatedly cleaned for 24 hours after an attempt that
@@ -106,6 +109,27 @@ set). **Existing preferences keep their original Go/npm background-cleanup scope
 upgrading the image does not opt additional tools into automatic cleanup. Select
 other caches explicitly in Configure. Missing budgets receive the defaults above;
 invalid preferences pause automatic maintenance.
+
+### Optional daily cleanup
+
+To enable this on an existing installation, set `T3_STORAGE_STALE_DAYS=14`
+in Compose's `.env`, recreate the container with the same volumes, and enable
+**Automatic cache cleanup**. The default is off (`0`). Use 7–365 whole days.
+This separate opt-in adds two locations independently of the tool selection:
+
+- Storage's temporary `t3-storage-XXXXXX` and `t3-storage-bun-XXXXXX`
+  directories containing only the exact scratch manifest created by Setup.
+- Recognized Node compile files in `~/.cache/t3code/compile-cache` for versions
+  other than Setup's own Node version. Because T3 can embed a different Node,
+  Setup also keeps the most recently used remaining version, including ties.
+  Node rebuilds removed entries on demand.
+
+The first check is due ten minutes after Setup starts, then daily while a usable
+inventory and valid policy are available. An incomplete process check retries
+in an hour. Setup skips linked paths, shared files, recently accessed or changed
+files, and directories referenced by running processes. Removals are counted in
+the container log. There is no general sweep of `/tmp`, test homes, worktrees,
+browser installations, package stores, credentials, backups or project builds.
 
 ## Command line
 

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { paths, containerBoot } from '../docker/services/paths.mjs';
+import { createUserTools } from '../docker/services/user-tools.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -146,6 +149,34 @@ test('editing a legacy service does not silently migrate its package ownership',
   const op = controller.apply({ planId: plan.id, expectedRevision: 1, idempotencyKey: randomUUID() });
   await controller.reconcile(); while (!controller.idle()) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(controller.operation(op.id).state, 'succeeded'); assert.equal(installs, 0); assert.deepEqual(store.get('tailscale').artifact, artifact);
+});
+
+test('finish preserves each failed launch after a successful run', { skip: process.getuid() === 0 }, async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 't3-launch-'));
+  const env = { HOME: home, T3CODE_HOME: home };
+  const store = openStore(paths('user', env).root, { domain: 'user' });
+  t.after(async () => { store.close(); await fs.rm(home, { recursive: true, force: true }); });
+  const cwd = path.join(home, 'project');
+  await fs.mkdir(cwd);
+  const config = customDefinition({ name: 'Preview', mode: 'executable', executable: '/bin/true', cwd, enabled: true });
+  const { receipt } = await createUserTools({ home, stateHome: store.root }).resolve(config);
+  store.put({ ...service, config, receipt });
+  const invoke = (script, ...args) => spawnSync(process.execPath, [`docker/services/${script}.mjs`, 'user', 'preview', ...args], { env }).status;
+  assert.equal(invoke('execute'), 0);
+  assert.equal(invoke('finish', '0', '0'), 125);
+  await fs.rmdir(cwd);
+
+  const controller = createController({ store, boot: containerBoot(), supervisor: { observe: async () => ({ up: false }) } });
+  t.after(() => controller.close());
+  for (const count of [1, 2]) {
+    assert.equal(invoke('execute'), 126);
+    const exit = store.meta('exit:preview');
+    assert.match(exit.reason, /Review it before retrying/);
+    assert.equal(invoke('finish', '126', '0'), 125);
+    assert.deepEqual(store.meta('exit:preview'), exit);
+    await controller.reconcile();
+    assert.equal(store.get('preview').restart.failures.length, count);
+  }
 });
 
 test('restart budget is bounded and temporary stop takes precedence over an expired backoff', async t => {

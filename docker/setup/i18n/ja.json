@@ -572,6 +572,7 @@
   "Copy instead, and keep the originals": "移動せずにコピーして元の項目を残す",
   "Copy items": "項目をコピー",
   "Copy link": "リンクをコピー",
+  "Copy listed paths": "表示中のパスをコピー",
   "Copy name": "名前をコピー",
   "Copy path": "パスをコピー",
   "Copy paths": "パスをコピー",
@@ -1624,6 +1625,7 @@
   "Not a {git} repository": "{git} リポジトリではありません",
   "Not added": "追加されていません",
   "Not added yet": "未追加",
+  "Not affected": "影響なし",
   "Not answering": "応答なし",
   "Not assigned": "未割り当て",
   "Not attempted before first start stopped.": "初回起動が停止するまでに試行されませんでした。",
@@ -2499,6 +2501,7 @@
   "Settings → Source Control": "設定 → ソース管理",
   "Setup": "セットアップ",
   "Setup console": "セットアップコンソール",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "セットアップには中身を読み取る権限がないため、これらを含むサイズは最小値です。",
   "Setup failure details": "セットアップ失敗の詳細",
   "Setup failures": "セットアップの失敗",
   "Setup is taking longer than expected": "セットアップの読み込みに時間がかかっています",
@@ -2688,6 +2691,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "このサーバーの {agent} を {label} サブスクリプションからサインアウトします。他のプロバイダーと環境のキーは保持します。",
   "Size not measured": "サイズ未測定",
   "Sizes appear as folders are measured.": "フォルダーの測定が終わり次第、サイズが表示されます。",
+  "Sizes marked ≥": "≥ の付いたサイズ",
+  "Sizes marked ≥ don’t include them.": "≥ の付いたサイズには含まれていません。",
   "Sizes view": "サイズ表示",
   "Skill Markdown copied": "スキルの Markdown をコピーしました",
   "Skill actions": "スキルの操作",
@@ -2711,6 +2716,7 @@
   "Skills that mention {name}, from {page}.": "{page} にある {name} に言及したスキルです。",
   "Skills use it, so it can’t change later.": "スキルで使うため後から変更できません。",
   "Skip to {skill}": "{skill} に移動",
+  "Skips {names}": "対象外：{names}",
   "Snapshot expired": "スナップショットの期限切れ",
   "Snapshot held for 10 minutes": "スナップショットを 10 分間保持",
   "Snapshot of {version}, held for 10 minutes": "{version} のスナップショットを 10 分間保持",
@@ -3088,6 +3094,7 @@
   "Three tests are already running. Wait for one to finish.": "すでに 3 件のテストを実行中です。1 件が完了するまでお待ちください。",
   "Time limit": "制限時間",
   "Timed out": "タイムアウト",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "測定するには、ホスト側で {user} ユーザーが読み取れるようにしてから、ストレージを更新してください。",
   "Toggle details panel": "詳細パネルの表示を切り替え",
   "Toggle selection": "選択状態を切り替え",
   "Token": "トークン",
@@ -4018,6 +4025,9 @@
   "{count} folders": {
     "other": "フォルダー {count} 個"
   },
+  "{count} folders can’t be measured": {
+    "other": "{count} 個のフォルダーを測定できません"
+  },
   "{count} gateways": {
     "other": "ゲートウェイ {count} 件"
   },
@@ -4082,6 +4092,9 @@
   },
   "{count} more items": {
     "other": "他 {count} 件"
+  },
+  "{count} more locations aren’t listed.": {
+    "other": "ほかに {count} か所あります（一覧には表示されていません）。"
   },
   "{count} more need attention": "ほか {count} 件の確認が必要",
   "{count} more updates": {

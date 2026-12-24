@@ -54,18 +54,42 @@ export async function filesystemUsage(target) {
     severity: usedPercent === null ? "unknown" : usedPercent >= 90 ? "critical" : usedPercent >= 80 ? "warning" : "ok" };
 }
 
+/** What `du` could not reach, from its C-locale errors. A file that disappeared
+ * during the scan has no size to miss. Returns null when any error is not
+ * understood, so the caller cannot tell which totals are affected. */
+export function unreadablePaths(stderr, roots = []) {
+  const found = [];
+  for (const line of String(stderr || "").split("\n")) {
+    if (!line) continue;
+    // Names du escapes (quotes, control characters) are left as not understood.
+    const match = /^du: cannot (?:read directory|access) (?:'([^']+)'|"([^"\\$`]+)"): (.+)$/.exec(line);
+    const target = match && (match[1] ?? match[2]);
+    if (!target || !path.isAbsolute(target)) return null;
+    if (match[3] === "No such file or directory" && !roots.includes(target)) continue;
+    if (match[3] !== "Permission denied") return null;
+    found.push(target);
+  }
+  return [...new Set(found)];
+}
+
 /** One bounded traversal. Descendant sizes come from that same traversal,
- * so category subtraction cannot count a file twice through nested folders. */
+ * so category subtraction cannot count a file twice through nested folders.
+ * `partial` totals are too low. They come with `unreadable`, the paths left out,
+ * only when every gap is known. */
 export async function measureStorage(roots, { timeout = 120_000, run = exec } = {}) {
   const deadline = Date.now() + timeout;
   const targets = [...new Set(roots)];
-  const existing = [];
+  const existing = [], blocked = [];
   for (const target of targets) {
     try { if ((await fs.lstat(target)).isDirectory()) existing.push(target); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
+    catch (error) {
+      // A target inside a folder this user cannot open is a known gap.
+      if (error.code === "EACCES") blocked.push(target);
+      else if (error.code !== "ENOENT") throw error;
+    }
   }
-  if (!existing.length) return { sizes: {}, partial: false };
-  let stdout = "", partial = false;
+  if (!existing.length) return { sizes: {}, partial: blocked.length > 0, ...(blocked.length ? { unreadable: blocked } : {}) };
+  let stdout = "", partial = false, unreadable = [];
   try {
     ({ stdout } = await run("du", ["-x", "-B1", "--max-depth=5", "--", ...existing], {
       timeout, maxBuffer: 8 * 1024 * 1024, encoding: "utf8", env: { ...process.env, LC_ALL: "C" },
@@ -86,10 +110,13 @@ export async function measureStorage(roots, { timeout = 120_000, run = exec } = 
         if (fallback.killed || fallback.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || !fallback.stdout) throw new Error("Storage measurement did not finish. Try again later.");
         stdout = fallback.stdout;
       }
-      partial = true; // Descendant sizes are unavailable, so never authorize cleanup.
+      partial = true; unreadable = null; // Descendant sizes are unavailable, so never authorize cleanup.
     } else {
-      if (error.killed || !error.stdout) throw new Error("Storage measurement did not finish. Try again later.");
-      stdout = error.stdout; partial = true;
+      // A signal ends the traversal early, whatever du had printed by then.
+      if (error.killed || error.signal || !error.stdout) throw new Error("Storage measurement did not finish. Try again later.");
+      stdout = error.stdout;
+      unreadable = error.code === 1 && error.stderr ? unreadablePaths(error.stderr, existing) : null;
+      partial = !unreadable;
     }
   }
   const sizes = {};
@@ -97,7 +124,8 @@ export async function measureStorage(roots, { timeout = 120_000, run = exec } = 
     const match = /^(\d+)\t(.+)$/.exec(line);
     if (match) sizes[match[2]] = Number(match[1]);
   }
-  return { sizes, partial };
+  const gaps = unreadable && [...unreadable, ...blocked];
+  return { sizes, partial: partial || gaps.length > 0, ...(gaps?.length ? { unreadable: gaps } : {}) };
 }
 
 export async function executableOnPath(name, env) {

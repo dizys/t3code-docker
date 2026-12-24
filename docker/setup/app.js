@@ -3894,6 +3894,7 @@
     'storage.refresh': () => storageUI.refresh(),
     'storage.preferences': () => storageUI.preferences(),
     'storage.versions': () => storageUI.reviewVersions(),
+    'storage.unreadable': () => storageUI.unreadable(),
     'storage.details': () => storageUI.toggle(),
     'plugins.refresh': () => pluginsUI.refresh(),
     'plugins.add': () => pluginsUI.add(),

@@ -594,6 +594,7 @@
   "Copy instead, and keep the originals": "Copiar en su lugar y conservar los originales",
   "Copy items": "Copiar elementos",
   "Copy link": "Copiar enlace",
+  "Copy listed paths": "Copiar las rutas de la lista",
   "Copy name": "Copiar nombre",
   "Copy path": "Copiar ruta",
   "Copy paths": "Copiar rutas",
@@ -1688,6 +1689,7 @@
   "Not a {git} repository": "No es un repositorio de {git}",
   "Not added": "No añadido",
   "Not added yet": "Aún no añadido",
+  "Not affected": "No se ve afectada",
   "Not answering": "No responde",
   "Not assigned": "Sin asignar",
   "Not attempted before first start stopped.": "No se intentó antes de que el primer arranque se detuviera.",
@@ -2601,6 +2603,7 @@
   "Settings → Source Control": "Ajustes → Control de versiones",
   "Setup": "Configuración",
   "Setup console": "Consola de configuración",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "Configuración no tiene permiso para ver su contenido, así que los tamaños que las incluyen son mínimos.",
   "Setup failure details": "Detalles de los fallos de configuración",
   "Setup failures": "Fallos de configuración",
   "Setup is taking longer than expected": "Configuración está tardando más de lo esperado",
@@ -2808,6 +2811,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Cierra la sesión de {agent} en tu suscripción de {label} en este servidor. Los demás proveedores y claves del entorno se conservan.",
   "Size not measured": "Tamaño sin medir",
   "Sizes appear as folders are measured.": "Los tamaños aparecen a medida que se miden las carpetas.",
+  "Sizes marked ≥": "Tamaños con ≥",
+  "Sizes marked ≥ don’t include them.": "Los tamaños marcados con ≥ no las incluyen.",
   "Sizes view": "Vista de tamaños",
   "Skill Markdown copied": "Markdown del skill copiado",
   "Skill actions": "Acciones del skill",
@@ -2831,6 +2836,7 @@
   "Skills that mention {name}, from {page}.": "Skills que mencionan {name}, de {page}.",
   "Skills use it, so it can’t change later.": "Los skills lo usan, así que no se puede cambiar después.",
   "Skip to {skill}": "Ir a {skill}",
+  "Skips {names}": "Omite {names}",
   "Snapshot expired": "La instantánea caducó",
   "Snapshot held for 10 minutes": "Instantánea conservada durante 10 minutos",
   "Snapshot of {version}, held for 10 minutes": "Instantánea de {version}, conservada durante 10 minutos",
@@ -3212,6 +3218,7 @@
   "Three tests are already running. Wait for one to finish.": "Ya hay tres pruebas en ejecución. Espera a que termine una.",
   "Time limit": "Tiempo límite",
   "Timed out": "Tiempo de espera agotado",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "Para medirlas, haz que el usuario {user} pueda leerlas desde el host y luego actualiza Almacenamiento.",
   "Toggle details panel": "Mostrar u ocultar el panel de detalles",
   "Toggle selection": "Alternar la selección",
   "Token": "Token",
@@ -4224,6 +4231,11 @@
     "many": "{count} carpetas",
     "other": "{count} carpetas"
   },
+  "{count} folders can’t be measured": {
+    "one": "No se puede medir {count} carpeta",
+    "many": "No se pueden medir {count} de carpetas",
+    "other": "No se pueden medir {count} carpetas"
+  },
   "{count} gateways": {
     "one": "{count} pasarela",
     "many": "{count} pasarelas",
@@ -4330,6 +4342,11 @@
     "one": "{count} elemento más",
     "many": "{count} elementos más",
     "other": "{count} elementos más"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "{count} ubicación más no aparece en la lista.",
+    "many": "{count} de ubicaciones más no aparecen en la lista.",
+    "other": "{count} ubicaciones más no aparecen en la lista."
   },
   "{count} more need attention": "{count} más requieren atención",
   "{count} more updates": {

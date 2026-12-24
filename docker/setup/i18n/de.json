@@ -583,6 +583,7 @@
   "Copy instead, and keep the originals": "Stattdessen kopieren und die Originale behalten",
   "Copy items": "Elemente kopieren",
   "Copy link": "Link kopieren",
+  "Copy listed paths": "Aufgeführte Pfade kopieren",
   "Copy name": "Namen kopieren",
   "Copy path": "Pfad kopieren",
   "Copy paths": "Pfade kopieren",
@@ -1656,6 +1657,7 @@
   "Not a {git} repository": "Kein {git}-Repository",
   "Not added": "Nicht hinzugefügt",
   "Not added yet": "Noch nicht hinzugefügt",
+  "Not affected": "Nicht betroffen",
   "Not answering": "Antwortet nicht",
   "Not assigned": "Nicht zugewiesen",
   "Not attempted before first start stopped.": "Nicht versucht, bevor der erste Start stoppte.",
@@ -2550,6 +2552,7 @@
   "Settings → Source Control": "Einstellungen → Versionskontrolle",
   "Setup": "Setup",
   "Setup console": "Setup-Konsole",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "Setup darf nicht hineinsehen, daher sind Größen, die sie einschließen, Mindestwerte.",
   "Setup failure details": "Details zu Setup-Fehlern",
   "Setup failures": "Setup-Fehler",
   "Setup is taking longer than expected": "Setup braucht länger als erwartet",
@@ -2748,6 +2751,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Meldet {agent} von deinem {label}-Abo auf diesem Server ab. Andere Anbieter und Schlüssel in der Umgebung bleiben erhalten.",
   "Size not measured": "Größe nicht gemessen",
   "Sizes appear as folders are measured.": "Größen erscheinen, sobald Ordner gemessen sind.",
+  "Sizes marked ≥": "Größen mit ≥",
+  "Sizes marked ≥ don’t include them.": "In Größen mit ≥ sind sie nicht enthalten.",
   "Sizes view": "Größenansicht",
   "Skill Markdown copied": "Skill-Markdown kopiert",
   "Skill actions": "Skill-Aktionen",
@@ -2771,6 +2776,7 @@
   "Skills that mention {name}, from {page}.": "Skills, die {name} erwähnen, aus {page}.",
   "Skills use it, so it can’t change later.": "Skills nutzen ihn, daher lässt er sich später nicht ändern.",
   "Skip to {skill}": "Zu {skill} springen",
+  "Skips {names}": "Überspringt {names}",
   "Snapshot expired": "Snapshot abgelaufen",
   "Snapshot held for 10 minutes": "Snapshot wird 10 Minuten gehalten",
   "Snapshot of {version}, held for 10 minutes": "Snapshot von {version}, 10 Minuten gehalten",
@@ -3150,6 +3156,7 @@
   "Three tests are already running. Wait for one to finish.": "Es laufen bereits drei Tests. Warte, bis einer fertig ist.",
   "Time limit": "Zeitlimit",
   "Timed out": "Zeitüberschreitung",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "Um sie zu messen, mache sie vom Host aus für den Benutzer {user} lesbar und aktualisiere dann den Speicher.",
   "Toggle details panel": "Detailbereich umschalten",
   "Toggle selection": "Auswahl umschalten",
   "Token": "Token",
@@ -4121,6 +4128,10 @@
     "one": "{count} Ordner",
     "other": "{count} Ordner"
   },
+  "{count} folders can’t be measured": {
+    "one": "{count} Ordner kann nicht gemessen werden",
+    "other": "{count} Ordner können nicht gemessen werden"
+  },
   "{count} gateways": {
     "one": "{count} Gateway",
     "other": "{count} Gateways"
@@ -4206,6 +4217,10 @@
   "{count} more items": {
     "one": "{count} weiteres Element",
     "other": "{count} weitere Elemente"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "{count} weiterer Ort ist nicht aufgeführt.",
+    "other": "{count} weitere Orte sind nicht aufgeführt."
   },
   "{count} more need attention": "{count} weitere brauchen Aufmerksamkeit",
   "{count} more updates": {

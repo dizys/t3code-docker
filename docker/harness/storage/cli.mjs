@@ -53,10 +53,20 @@ export async function runStorageCli(args, { create = createStorageManager, out =
       else {
         out(status.disk ? `Filesystem: ${bytes(status.disk.availableBytes)} available · ${status.disk.usedPercent}% used` : "Filesystem usage could not be read.");
         if (status.at) {
-          for (const row of status.categories) out(`  ${row.label.padEnd(24)} ${bytes(row.bytes)}${row.unavailable ? ` · ${row.unavailable}` : ""}`);
+          for (const row of status.categories) out(`  ${row.label.padEnd(24)} ${row.incomplete ? "at least " : ""}${bytes(row.bytes)}${row.unavailable ? ` · ${row.unavailable}` : ""}`);
           out(`Cached data available for review: ${bytes(status.cleanableBytes)}`);
           out(`Measured: ${new Date(status.at).toISOString()}`);
         } else out("No inventory yet. Run t3-storage scan to measure folders.");
+        if (status.unreadable) {
+          const { count, folders, groups } = status.unreadable;
+          out(`${count} ${count === 1 ? "folder" : "folders"} could not be read, so sizes that include ${count === 1 ? "it" : "them"} are too low:`);
+          for (const group of groups) {
+            out(`  ${group.folder}${group.folder.endsWith("/") ? "" : "/"}`);
+            for (const name of group.names) out(`    ${name}`);
+            if (group.count > group.names.length) out(`    and ${group.count - group.names.length} more`);
+          }
+          if (folders > groups.length) out(`  and ${folders - groups.length} more locations`);
+        }
         if (status.error) out(status.error);
       }
       return status.disk ? 0 : 1;

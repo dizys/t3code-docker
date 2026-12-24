@@ -65,6 +65,10 @@ test("storage view handles loading, unknown sizes, disk pressure, and job progre
   assert.equal(view.disk.tone, 'danger'); assert.equal(view.busy, true);
   assert.match(view.progress, /npm/); assert.equal(view.cacheRows[1].canClean, false);
   assert.equal(M.storageView({ storage: { disk: { usedPercent: 150 } } }, NOW).disk.usedPercent, 100);
+  assert.deepEqual(M.storageView({ storage: { categories: [{ id: 'backups', bytes: 24576, incomplete: true }, { id: 'workspace', bytes: 24576 }, { id: 'agents', incomplete: true }] } }, NOW).dataRows.map((row) => row.size),
+    ['≥ ' + M.formatBytes(24576), M.formatBytes(24576), M.formatBytes(null)]);
+  const gaps = M.storageView({ storage: { categories: [{ id: 'backups', label: 'Upgrade backups', bytes: 1, incomplete: true }, { id: 'go', kind: 'cache', label: 'Go build cache', bytes: 1, incomplete: true }, { id: 'npm', kind: 'cache', label: 'npm downloads', bytes: 1 }] } }, NOW);
+  assert.deepEqual([gaps.gapSizes, gaps.gapCaches], [['Upgrade backups', 'Go build cache'], ['Go build cache']]);
   assert.equal(M.storageView({ storage: { disk: { usedPercent: null } } }, NOW).disk, null);
   assert.equal(M.storageView({ storage: { operation: { state: 'interrupted' } } }, NOW).busy, false);
 });

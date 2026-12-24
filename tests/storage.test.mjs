@@ -280,6 +280,49 @@ test("opt-in budget maintenance waits for ten quiet minutes and stops for build 
   assert.equal(f.manager.snapshot().operation.automatic, true);
 });
 
+test("folders that cannot be read are named and hold back only the caches they touch", async (t) => {
+  let clock = 1000, unreadable = null;
+  const f = await fixture(t, { now: () => clock,
+    measure: async (roots) => unreadable === "fail" ? Promise.reject(new Error("scan failed")) : ({ sizes: Object.fromEntries(roots.map((p) => [p, GB])),
+      ...(roots.some((p) => p.endsWith("/home")) && unreadable ? { partial: true, ...(unreadable.length ? { unreadable } : {}) } : { partial: false }) }) });
+  await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
+  const row = (id) => f.manager.snapshot().categories.find((item) => item.id === id);
+  const idleRun = async () => { clock += 25 * 3_600_000; await f.manager.refresh(); clock += 11 * 60_000; await f.manager.maintain(); return f.calls.splice(0).map(({ args }) => args[0]); };
+
+  unreadable = []; // Partial, and the scan cannot say what it missed.
+  assert.deepEqual(await idleRun(), []);
+  assert.match(f.manager.snapshot().error, /could not be read/); assert.equal(f.manager.snapshot().unreadable, null);
+
+  const backup = path.join(f.home, ".t3/backups/update-v1");
+  unreadable = [backup, path.join(f.go, "aa")];
+  assert.deepEqual(await idleRun(), ["/bin/node"], "only the cache with a gap waits");
+  assert.equal(f.manager.snapshot().error, null);
+  assert.deepEqual(f.manager.snapshot().unreadable, { count: 2, folders: 2, groups: [
+    { folder: f.go, count: 1, names: ["aa"] }, { folder: path.join(f.home, ".t3/backups"), count: 1, names: ["update-v1"] }] });
+  assert.deepEqual(["go", "npm", "backups", "workspace", "other-home"].map((id) => Boolean(row(id).incomplete)), [true, false, true, false, false]);
+  const lines = []; assert.equal(await runStorageCli(["status"], { create: () => f.manager, out: (line) => lines.push(line) }), 0);
+  assert.match(lines.join("\n"), /Upgrade backups\s+at least 1\.0 GB/); assert.match(lines.join("\n"), /2 folders could not be read, .*\n(?:.*\n)*  .*backups\/\n    update-v1/);
+
+  // A later scan that fails keeps the old sizes, which are no basis for cleanup.
+  unreadable = "fail"; assert.deepEqual(await idleRun(), []); assert.match(f.manager.snapshot().error, /scan failed/);
+  assert.equal(f.manager.snapshot().unreadable.count, 2);
+
+  unreadable = [path.join(f.go, "aa")]; // Inside a managed cache, so already outside Other caches.
+  await f.manager.refresh(); assert.equal(row("go").incomplete, true); assert.equal(row("other-caches").incomplete, undefined);
+  unreadable = [path.join(f.home, ".cache")];
+  await f.manager.refresh(); assert.equal(row("go").incomplete, true); assert.equal(row("other-caches").incomplete, true);
+
+  unreadable = [path.join(f.home, "private")];
+  await f.manager.refresh(); assert.equal(row("other-home").incomplete, true); assert.equal(row("backups").incomplete, undefined);
+  // Thousands in one place never crowd out the others, and the payload stays small.
+  unreadable = [...Array.from({ length: 3000 }, (_, i) => path.join(f.home, `private/folder-${i}`)),
+    ...Array.from({ length: 30 }, (_, i) => path.join(f.home, `place-${String(i).padStart(2, "0")}/closed`))];
+  await f.manager.refresh(); const many = f.manager.snapshot().unreadable;
+  assert.deepEqual([many.count, many.folders, many.groups.length], [3030, 31, 20]);
+  assert.deepEqual([many.groups[0].count, many.groups[0].names.length, many.groups[1].names], [3000, 12, ["closed"]]);
+  assert.ok(JSON.stringify(many).length < 8192);
+});
+
 for (const reused of [false, true]) test(`maintenance heals a ${reused ? "recycled" : "dead"} PID without a status poll`, async (t) => {
   let clock = 1000;
   const f = await fixture(t, { now: () => clock, isAlive: (pid) => pid === process.pid || (reused && pid === 424242),

@@ -605,6 +605,7 @@
   "Copy instead, and keep the originals": "Skopiuj i zachowaj oryginały",
   "Copy items": "Kopiuj elementy",
   "Copy link": "Kopiuj link",
+  "Copy listed paths": "Kopiuj ścieżki z listy",
   "Copy name": "Kopiuj nazwę",
   "Copy path": "Skopiuj ścieżkę",
   "Copy paths": "Kopiuj ścieżki",
@@ -1720,6 +1721,7 @@
   "Not a {git} repository": "To nie jest repozytorium {git}",
   "Not added": "Nie dodano",
   "Not added yet": "Jeszcze nie dodano",
+  "Not affected": "Bez wpływu",
   "Not answering": "Nie odpowiada",
   "Not assigned": "Nie przypisano",
   "Not attempted before first start stopped.": "Nie podjęto próby przed przerwaniem pierwszego uruchomienia.",
@@ -2652,6 +2654,7 @@
   "Settings → Source Control": "Ustawienia → Kontrola wersji",
   "Setup": "Konfiguracja",
   "Setup console": "Konfiguracja",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "Konfiguracja nie ma uprawnień do odczytu ich zawartości, więc rozmiary, które je obejmują, to wartości minimalne.",
   "Setup failure details": "Szczegóły błędów konfiguracji",
   "Setup failures": "Błędy konfiguracji",
   "Setup is taking longer than expected": "Konfiguracja ładuje się dłużej niż zwykle",
@@ -2868,6 +2871,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Wylogowuje agenta {agent} z subskrypcji {label} na tym serwerze. Pozostali dostawcy i klucze w środowisku pozostaną bez zmian.",
   "Size not measured": "Nie zmierzono rozmiaru",
   "Sizes appear as folders are measured.": "Rozmiary będą się pojawiać w miarę pomiaru folderów.",
+  "Sizes marked ≥": "Rozmiary oznaczone ≥",
+  "Sizes marked ≥ don’t include them.": "Rozmiary oznaczone ≥ ich nie uwzględniają.",
   "Sizes view": "Widok rozmiarów",
   "Skill Markdown copied": "Skopiowano treść umiejętności w formacie Markdown",
   "Skill actions": "Działania dotyczące umiejętności",
@@ -2891,6 +2896,7 @@
   "Skills that mention {name}, from {page}.": "Umiejętności ze strony „{page}”, w których występuje {name}.",
   "Skills use it, so it can’t change later.": "Tej nazwy używają umiejętności, więc nie można jej później zmienić.",
   "Skip to {skill}": "Przejdź do umiejętności {skill}",
+  "Skips {names}": "Pomija: {names}",
   "Snapshot expired": "Migawka wygasła",
   "Snapshot held for 10 minutes": "Migawka jest przechowywana przez 10 minut",
   "Snapshot of {version}, held for 10 minutes": "Migawka wersji {version} jest przechowywana przez 10 minut",
@@ -3274,6 +3280,7 @@
   "Three tests are already running. Wait for one to finish.": "Trwają już trzy testy. Poczekaj na zakończenie jednego z nich.",
   "Time limit": "Limit czasu",
   "Timed out": "Przekroczono limit czasu",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "Aby je zmierzyć, nadaj na hoście użytkownikowi {user} prawo do ich odczytu, a potem odśwież Miejsce na dysku.",
   "Toggle details panel": "Pokaż lub ukryj panel szczegółów",
   "Toggle selection": "Zaznacz lub odznacz",
   "Token": "Token",
@@ -4327,6 +4334,12 @@
     "many": "{count} folderów",
     "other": "{count} folderu"
   },
+  "{count} folders can’t be measured": {
+    "one": "Nie można zmierzyć {count} folderu",
+    "few": "Nie można zmierzyć {count} folderów",
+    "many": "Nie można zmierzyć {count} folderów",
+    "other": "Nie można zmierzyć {count} folderu"
+  },
   "{count} gateways": {
     "one": "{count} brama",
     "few": "{count} bramy",
@@ -4454,6 +4467,12 @@
     "few": "jeszcze {count} elementy",
     "many": "jeszcze {count} elementów",
     "other": "jeszcze {count} elementu"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "{count} dodatkowej lokalizacji nie ma na liście.",
+    "few": "{count} dodatkowych lokalizacji nie ma na liście.",
+    "many": "{count} dodatkowych lokalizacji nie ma na liście.",
+    "other": "{count} dodatkowej lokalizacji nie ma na liście."
   },
   "{count} more need attention": "Nadal wymagają uwagi: {count}",
   "{count} more updates": {

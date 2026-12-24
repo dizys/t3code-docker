@@ -583,6 +583,7 @@
   "Copy instead, and keep the originals": "Copy instead, and keep the originals",
   "Copy items": "Copy items",
   "Copy link": "Copy link",
+  "Copy listed paths": "Copy listed paths",
   "Copy name": "Copy name",
   "Copy path": "Copy path",
   "Copy paths": "Copy paths",
@@ -1656,6 +1657,7 @@
   "Not a {git} repository": "Not a {git} repository",
   "Not added": "Not added",
   "Not added yet": "Not added yet",
+  "Not affected": "Not affected",
   "Not answering": "Not answering",
   "Not assigned": "Not assigned",
   "Not attempted before first start stopped.": "Not attempted before first start stopped.",
@@ -2550,6 +2552,7 @@
   "Settings → Source Control": "Settings → Source Control",
   "Setup": "Setup",
   "Setup console": "Setup console",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "Setup doesn’t have permission to look inside, so sizes that include them are minimums.",
   "Setup failure details": "Setup failure details",
   "Setup failures": "Setup failures",
   "Setup is taking longer than expected": "Setup is taking longer than expected",
@@ -2748,6 +2751,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.",
   "Size not measured": "Size not measured",
   "Sizes appear as folders are measured.": "Sizes appear as folders are measured.",
+  "Sizes marked ≥": "Sizes marked ≥",
+  "Sizes marked ≥ don’t include them.": "Sizes marked ≥ don’t include them.",
   "Sizes view": "Sizes view",
   "Skill Markdown copied": "Skill Markdown copied",
   "Skill actions": "Skill actions",
@@ -2771,6 +2776,7 @@
   "Skills that mention {name}, from {page}.": "Skills that mention {name}, from {page}.",
   "Skills use it, so it can’t change later.": "Skills use it, so it can’t change later.",
   "Skip to {skill}": "Skip to {skill}",
+  "Skips {names}": "Skips {names}",
   "Snapshot expired": "Snapshot expired",
   "Snapshot held for 10 minutes": "Snapshot held for 10 minutes",
   "Snapshot of {version}, held for 10 minutes": "Snapshot of {version}, held for 10 minutes",
@@ -3150,6 +3156,7 @@
   "Three tests are already running. Wait for one to finish.": "Three tests are already running. Wait for one to finish.",
   "Time limit": "Time limit",
   "Timed out": "Timed out",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "To measure them, make them readable to the {user} user from the host, then refresh Storage.",
   "Toggle details panel": "Toggle details panel",
   "Toggle selection": "Toggle selection",
   "Token": "Token",
@@ -4121,6 +4128,10 @@
     "one": "{count} folder",
     "other": "{count} folders"
   },
+  "{count} folders can’t be measured": {
+    "one": "{count} folder can’t be measured",
+    "other": "{count} folders can’t be measured"
+  },
   "{count} gateways": {
     "one": "{count} gateway",
     "other": "{count} gateways"
@@ -4206,6 +4217,10 @@
   "{count} more items": {
     "one": "{count} more item",
     "other": "{count} more items"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "{count} more location isn’t listed.",
+    "other": "{count} more locations aren’t listed."
   },
   "{count} more need attention": "{count} more need attention",
   "{count} more updates": {

@@ -594,6 +594,7 @@
   "Copy instead, and keep the originals": "Copiar em vez disso e manter os originais",
   "Copy items": "Copiar itens",
   "Copy link": "Copiar link",
+  "Copy listed paths": "Copiar caminhos da lista",
   "Copy name": "Copiar nome",
   "Copy path": "Copiar caminho",
   "Copy paths": "Copiar caminhos",
@@ -1688,6 +1689,7 @@
   "Not a {git} repository": "Não é um repositório {git}",
   "Not added": "Não adicionado",
   "Not added yet": "Ainda não adicionado",
+  "Not affected": "Não afetada",
   "Not answering": "Sem resposta",
   "Not assigned": "Não atribuído",
   "Not attempted before first start stopped.": "Não foi tentado antes de a primeira inicialização parar.",
@@ -2601,6 +2603,7 @@
   "Settings → Source Control": "Configurações → Controle de versão",
   "Setup": "Setup",
   "Setup console": "Console do Setup",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "O Setup não tem permissão para ver o conteúdo, então os tamanhos que as incluem são mínimos.",
   "Setup failure details": "Detalhes das falhas do setup",
   "Setup failures": "Falhas do setup",
   "Setup is taking longer than expected": "O Setup está demorando mais que o esperado",
@@ -2808,6 +2811,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Desconecta {agent} da sua assinatura de {label} neste servidor. Os outros provedores e chaves do ambiente permanecem.",
   "Size not measured": "Tamanho não medido",
   "Sizes appear as folders are measured.": "Os tamanhos aparecem à medida que as pastas são medidas.",
+  "Sizes marked ≥": "Tamanhos com ≥",
+  "Sizes marked ≥ don’t include them.": "Os tamanhos marcados com ≥ não as incluem.",
   "Sizes view": "Visualização de tamanhos",
   "Skill Markdown copied": "Markdown do skill copiado",
   "Skill actions": "Ações do skill",
@@ -2831,6 +2836,7 @@
   "Skills that mention {name}, from {page}.": "Skills que mencionam {name}, de {page}.",
   "Skills use it, so it can’t change later.": "Os skills o usam, então não pode ser alterado depois.",
   "Skip to {skill}": "Ir para {skill}",
+  "Skips {names}": "Ignora {names}",
   "Snapshot expired": "O snapshot expirou",
   "Snapshot held for 10 minutes": "Snapshot mantido por 10 minutos",
   "Snapshot of {version}, held for 10 minutes": "Snapshot de {version}, mantido por 10 minutos",
@@ -3212,6 +3218,7 @@
   "Three tests are already running. Wait for one to finish.": "Já há três testes em execução. Aguarde um terminar.",
   "Time limit": "Tempo limite",
   "Timed out": "Tempo esgotado",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "Para medi-las, permita no host que o usuário {user} as leia e depois atualize o Armazenamento.",
   "Toggle details panel": "Mostrar ou ocultar o painel de detalhes",
   "Toggle selection": "Alternar a seleção",
   "Token": "Token",
@@ -4224,6 +4231,11 @@
     "many": "{count} pastas",
     "other": "{count} pastas"
   },
+  "{count} folders can’t be measured": {
+    "one": "Não é possível medir {count} pasta",
+    "many": "Não é possível medir {count} de pastas",
+    "other": "Não é possível medir {count} pastas"
+  },
   "{count} gateways": {
     "one": "{count} gateway",
     "many": "{count} gateways",
@@ -4330,6 +4342,11 @@
     "one": "mais {count} item",
     "many": "mais {count} itens",
     "other": "mais {count} itens"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "Mais {count} local não está na lista.",
+    "many": "Mais {count} de locais não estão na lista.",
+    "other": "Mais {count} locais não estão na lista."
   },
   "{count} more need attention": "Mais {count} precisam de atenção",
   "{count} more updates": {

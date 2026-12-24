@@ -18,7 +18,23 @@ const MINUTE_MS = 60_000;
 const DEFAULT_SCAN_MINUTES = 10;
 // Node converts delays above its signed 32-bit timer limit to one millisecond.
 const MAX_SCAN_MINUTES = Math.floor(2_147_483_647 / MINUTE_MS);
+const MAX_UNREADABLE_GROUPS = 20, MAX_UNREADABLE_NAMES = 12;
 const TERMINAL = new Set(["succeeded", "failed", "interrupted"]);
+/** Unreadable folders by the folder that holds them, largest group first. Status
+ * polls carry this, so it is bounded; the counts stay exact. */
+export function groupUnreadable(paths) {
+  if (!paths?.length) return null;
+  const groups = new Map();
+  for (const target of paths) {
+    const parent = path.dirname(target);
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(path.basename(target));
+  }
+  const ordered = [...groups].map(([folder, names]) => ({ folder, count: names.length, names: names.sort().slice(0, MAX_UNREADABLE_NAMES) }))
+    .sort((a, b) => b.count - a.count || (a.folder < b.folder ? -1 : 1));
+  return { count: paths.length, folders: ordered.length, groups: ordered.slice(0, MAX_UNREADABLE_GROUPS) };
+}
+
 const errorResult = (code, error) => ({ ok: false, code, error });
 
 function scanIntervalMs(value) {
@@ -62,7 +78,7 @@ export function createStorageManager(options = {}) {
   let facts = { at: null, refreshing: false, disk: null, categories: [], cleanableBytes: 0,
     volumeKind: null, workspaceKind: null, volumeBytes: null, workspaceProjects: null,
     volumeName: null, stateVolumeName: null, workspaceVolumeName: null,
-    cachePolicies, policy: { ...DEFAULT_POLICY }, policyError: null, error: null, partial: false, operation: null };
+    cachePolicies, policy: { ...DEFAULT_POLICY }, policyError: null, error: null, partial: false, unreadable: null, operation: null };
 
   const ready = (async () => {
     await filesSizes.ready;
@@ -111,7 +127,9 @@ export function createStorageManager(options = {}) {
         caches = await detect({ env, userHome, run });
         const roots = [userHome, workspace, temporary];
         if (!roots.some((root) => inside(root, stateRoot))) roots.push(stateRoot);
-        const { sizes, partial } = await measure(roots);
+        const { sizes, partial, unreadable } = await measure(roots);
+        // Every folder left out, or null when the scan cannot say which.
+        const hidden = !partial ? [] : unreadable ? [...unreadable] : null;
         const bytes = (target) => sizes[target] ?? 0;
         const targets = {};
         for (const def of CACHES) targets[def.id] = cacheTarget(def.id, caches);
@@ -121,7 +139,8 @@ export function createStorageManager(options = {}) {
           .filter((target) => sizes[target] === undefined);
         if (missing.length) {
           const extra = await measure(missing);
-          if (extra.partial) throw new Error("Configured caches could not be fully measured. Try again later.");
+          if (extra.partial && !extra.unreadable) throw new Error("Configured caches could not be fully measured. Try again later.");
+          for (const target of extra.unreadable || []) if (hidden && !hidden.includes(target)) hidden.push(target);
           Object.assign(sizes, extra.sizes);
         }
         const guards = {};
@@ -132,8 +151,10 @@ export function createStorageManager(options = {}) {
         for (const def of present) {
           guards[def.id] = await cacheSafety(def.id, caches, safetyContext);
         }
+        const incomplete = (...targets) => (hidden || []).some((folder) => targets.some((target) => inside(target, folder) || inside(folder, target)))
+          ? { incomplete: true } : {};
         const row = (id, label, target, description, kind = "data", extra = {}) => ({ id, label, path: target,
-          bytes: bytes(target), description, kind, ...extra });
+          bytes: bytes(target), description, kind, ...incomplete(target), ...extra });
         const cacheRow = (def) => row(def.id, def.label, targets[def.id], def.description, "cache", {
           cleanable: Boolean(guards[def.id].safe && caches[def.id]?.executable),
           unavailable: guards[def.id].detail || caches[def.id]?.unavailable || (!caches[def.id]?.executable ? "The cache tool is not available." : null),
@@ -150,25 +171,31 @@ export function createStorageManager(options = {}) {
         const cacheRoots = [path.join(userHome, ".cache"), path.join(userHome, ".npm")];
         const otherCaches = cacheRoots.reduce((sum, target) => sum + bytes(target), 0)
           - categories.filter((item) => CACHE_IDS.includes(item.id) && cacheRoots.some((root) => inside(root, item.path))).reduce((sum, item) => sum + item.bytes, 0);
+        // A gap inside a managed cache left with that cache's own size.
+        const incompleteOther = (hidden || []).some((folder) => cacheRoots.some((root) => inside(root, folder) || inside(folder, root))
+          && !categories.some((item) => CACHE_IDS.includes(item.id) && inside(item.path, folder))) ? { incomplete: true } : {};
         categories.push({ id: "other-caches", label: "Other caches", bytes: Math.max(0, otherCaches),
-          path: cacheRoots.join(" · "), kind: "data", description: "Browser, npx, and other tool caches. Managed caches above are cleared individually." });
+          path: cacheRoots.join(" · "), kind: "data", ...incompleteOther, description: "Browser, npx, and other tool caches. Managed caches above are cleared individually." });
         const assignedHome = categories.filter((item) => item.id !== "other-caches" && inside(userHome, item.path)).reduce((sum, item) => sum + item.bytes, 0) + Math.max(0, otherCaches);
+        const unassigned = (hidden || []).some((folder) => inside(userHome, folder)
+          && ![...cacheRoots, ...categories.map((item) => item.path)].some((target) => inside(target, folder)));
         categories.push({ id: "other-home", label: "Other home data", bytes: Math.max(0, bytes(userHome) - assignedHome),
-          path: userHome, kind: "data", description: "Other files in the persistent home." });
+          path: userHome, kind: "data", ...(unassigned ? { incomplete: true } : {}), description: "Other files in the persistent home." });
         categories.push(row("workspace", "Projects", workspace, "Source code, dependencies, and local application data."));
         categories.push(row("temporary", "Temporary files", temporary, "Files created by tools and tests. Projects own their cleanup."));
-        if (!partial) {
+        if (hidden) {
           const oldBytes = facts.categories.filter((item) => item.kind === "cache").reduce((sum, item) => sum + item.bytes, 0);
           const newBytes = categories.filter((item) => item.kind === "cache").reduce((sum, item) => sum + item.bytes, 0);
           if (newBytes > oldBytes) lastActivityAt = now();
         }
         facts.categories = categories;
         facts.cleanableBytes = categories.filter((item) => item.cleanable).reduce((sum, item) => sum + item.bytes, 0);
-        facts.volumeBytes = bytes(userHome); facts.partial = partial;
-        facts.error = partial ? "Some folders could not be read. Sizes are partial estimates." : null;
+        facts.volumeBytes = bytes(userHome); facts.partial = !hidden || hidden.length > 0;
+        facts.unreadable = groupUnreadable(hidden);
+        facts.error = !hidden ? "Some folders could not be read. Sizes are partial estimates." : null;
         facts.at = now();
         facts.workspaceProjects = await (options.countProjects ?? countProjects)(workspace);
-        await filesSizes.replace(sizes, { at: facts.at, partial });
+        await filesSizes.replace(sizes, { at: facts.at, partial: facts.partial });
         const { operation, policy, policyError, refreshing, ...inventory } = facts;
         await writeStorageJson(snapshotFile, { schema: 1, home: userHome, workspace, facts: inventory }, io);
       } catch (error) { facts.error = error.message || "Storage could not be measured. Try again."; console.warn(`[storage] ${facts.error}`); }
@@ -380,8 +407,11 @@ export function createStorageManager(options = {}) {
     await reconcileOperation();
     if (stopped || facts.operation?.state === "running") return;
     await readPreferences();
-    if (!facts.policy.automatic || facts.policyError || facts.partial || !facts.at) return;
+    // Known gaps rule out only the caches they touch. Unknown gaps rule out all.
+    // After a failed scan the retained sizes are stale, so wait for a good one.
+    if (!facts.policy.automatic || facts.policyError || facts.error || (facts.partial && !facts.unreadable) || !facts.at) return;
     const overBudget = (item) => {
+      if (item.incomplete) return false;
       const budgetKey = CACHES.find((cache) => cache.id === item.id)?.budgetKey;
       const last = [facts.operation, ...(facts.operation?.recent || [])].find((op) => op?.cacheResults?.[item.id] === item.bytes);
       if (last?.finishedAt && now() - last.finishedAt < 24 * 60 * 60 * 1000) return false;

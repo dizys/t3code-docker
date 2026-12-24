@@ -572,6 +572,7 @@
   "Copy instead, and keep the originals": "改为复制并保留原件",
   "Copy items": "复制项目",
   "Copy link": "复制链接",
+  "Copy listed paths": "复制列出的路径",
   "Copy name": "复制名称",
   "Copy path": "复制路径",
   "Copy paths": "复制路径",
@@ -1624,6 +1625,7 @@
   "Not a {git} repository": "不是 {git} 仓库",
   "Not added": "未添加",
   "Not added yet": "尚未添加",
+  "Not affected": "不受影响",
   "Not answering": "无响应",
   "Not assigned": "未分配",
   "Not attempted before first start stopped.": "首次启动停止前尚未尝试。",
@@ -2499,6 +2501,7 @@
   "Settings → Source Control": "设置 → 版本控制",
   "Setup": "配置中心",
   "Setup console": "配置中心控制台",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "配置中心没有权限查看其中的内容，因此包含这些文件夹的大小为最小值。",
   "Setup failure details": "配置失败详情",
   "Setup failures": "配置失败",
   "Setup is taking longer than expected": "配置中心加载时间比预期长",
@@ -2688,6 +2691,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "将此服务器上的 {agent} 退出 {label} 订阅登录。其他提供方和环境中的密钥保持不变。",
   "Size not measured": "尚未测量大小",
   "Sizes appear as folders are measured.": "每个文件夹测量完成后就会显示大小。",
+  "Sizes marked ≥": "标有 ≥ 的大小",
+  "Sizes marked ≥ don’t include them.": "标有 ≥ 的大小不包含它们。",
   "Sizes view": "大小视图",
   "Skill Markdown copied": "已复制技能 Markdown",
   "Skill actions": "技能操作",
@@ -2711,6 +2716,7 @@
   "Skills that mention {name}, from {page}.": "来自 {page}、提及 {name} 的技能。",
   "Skills use it, so it can’t change later.": "技能会使用它，因此之后无法更改。",
   "Skip to {skill}": "跳至 {skill}",
+  "Skips {names}": "跳过 {names}",
   "Snapshot expired": "快照已过期",
   "Snapshot held for 10 minutes": "快照保留 10 分钟",
   "Snapshot of {version}, held for 10 minutes": "{version} 的快照保留 10 分钟",
@@ -3088,6 +3094,7 @@
   "Three tests are already running. Wait for one to finish.": "已有三项测试正在运行。请等待其中一项完成。",
   "Time limit": "时间限制",
   "Timed out": "已超时",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "如需测量，请在宿主机上让 {user} 用户可以读取这些文件夹，然后刷新“存储”。",
   "Toggle details panel": "切换详情面板",
   "Toggle selection": "切换选中状态",
   "Token": "token",
@@ -4018,6 +4025,9 @@
   "{count} folders": {
     "other": "{count} 个文件夹"
   },
+  "{count} folders can’t be measured": {
+    "other": "无法测量 {count} 个文件夹"
+  },
   "{count} gateways": {
     "other": "{count} 个网关"
   },
@@ -4082,6 +4092,9 @@
   },
   "{count} more items": {
     "other": "另有 {count} 项"
+  },
+  "{count} more locations aren’t listed.": {
+    "other": "还有 {count} 个位置未列出。"
   },
   "{count} more need attention": "另有 {count} 项需要关注",
   "{count} more updates": {

@@ -2032,13 +2032,14 @@ const T3Model = (() => {
     const operation = storage.operation || null;
     const categories = Array.isArray(storage.categories) ? storage.categories : [];
     const size = (item) => Number.isFinite(item.bytes) && item.bytes >= 0 ? item.bytes : null;
+    const sizeText = (item) => (item.incomplete && size(item) !== null ? '≥ ' : '') + formatBytes(size(item));
     const cacheRows = categories.filter(isCacheRow).map((item) => ({
-      ...item, bytes: size(item), size: formatBytes(size(item)),
+      ...item, bytes: size(item), size: sizeText(item),
       canClean: Boolean(item.cleanable && size(item) > 0),
       state: item.protection || item.unavailable ? 'protected' : size(item) === null ? 'unknown' : size(item) === 0 ? 'empty' : 'ready',
       stateLabel: item.protection || (item.unavailable ? t('Unavailable') : size(item) === 0 ? t('Empty') : size(item) === null ? t('Not measured') : t('Ready to review')),
     }));
-    const dataRows = categories.filter((item) => !isCacheRow(item)).map((item) => ({ ...item, bytes: size(item), size: formatBytes(size(item)) }))
+    const dataRows = categories.filter((item) => !isCacheRow(item)).map((item) => ({ ...item, bytes: size(item), size: sizeText(item) }))
       .sort((a, b) => (b.bytes || 0) - (a.bytes || 0));
     const ids = cacheRows.filter((item) => item.canClean).map((item) => item.id);
     const cleanableBytes = cacheRows.filter((item) => item.canClean).reduce((sum, item) => sum + item.bytes, 0);
@@ -2053,7 +2054,10 @@ const T3Model = (() => {
       title: rawDisk.usedPercent >= 90 ? t('Disk space is nearly full') : rawDisk.usedPercent >= 80 ? t('Disk space is running low') : t('Filesystem space'),
     } : null;
     return {
-      ...storage, operation, disk, cacheRows, dataRows, ids, cleanableBytes, cacheBytes, cachePolicies,
+      ...storage, operation, disk, cacheRows, dataRows, ids,
+      gapSizes: categories.filter((item) => item.incomplete).map((item) => item.label),
+      gapCaches: cacheRows.filter((item) => item.incomplete).map((item) => item.label),
+      cleanableBytes, cacheBytes, cachePolicies,
       busy: Boolean(operation && operation.state === 'running'),
       loading: !storage.at, refreshing: Boolean(storage.refreshing),
       checked: storage.at ? t('Checked {when}', { when: relTime(storage.at, now) }) : t('Not measured yet'),

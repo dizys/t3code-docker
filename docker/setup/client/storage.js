@@ -20,6 +20,7 @@ const T3StorageUI = (() => {
     const busy = () => requesting || pending || view().busy;
     const observe = (storage) => {
       cleanup.observe(storage);
+      gaps.observe();
       const latest = storage && storage.operation;
       const op = latest && (latest.id === pending ? latest : (latest.recent || []).find((item) => item.id === pending));
       if (!pending || !op || op.id !== pending || op.state === 'running') return;
@@ -48,6 +49,7 @@ const T3StorageUI = (() => {
     };
 
     const cleanup = T3StorageReview.create({ api, run, view, isBusy: busy });
+    const gaps = T3StorageUnreadable.create({ view });
     const settings = T3StoragePreferences.create({ api, view, reload, saved: () => toast(t('Maintenance preferences saved')) });
     const preferences = () => { lastToast?.close(); settings.open(); };
     const clean = (id) => { lastToast?.close(); if (id === 'operation') cleanup.inspect(view().operation); else cleanup.open(id === 'all' ? view().cacheRows.map((row) => row.id) : [id]); };
@@ -165,7 +167,7 @@ const T3StorageUI = (() => {
           <div id="storage-data" class="tc-storage-data"${expanded ? '' : raw(' hidden')}>
             ${current.dataRows.map((row) => html`<div class="tc-storage-data-row" data-key="storage-data-${row.id}"><div><span class="tc-row-name">${row.label}</span><span class="tc-storage-path tc-mono" title="${row.path}">${row.path}</span></div><span class="tc-storage-size">${row.size}</span>${['workspace','history','backups'].includes(row.id)?html`<a class="tc-btn tc-btn--ghost tc-btn--sm" href="${row.id==='workspace'?'#files':'#files/path/'+row.path.split('/').map(encodeURIComponent).join('/')}" aria-label="${t('Open {name} in Files', { name: row.label })}">${icon('folder-open')}${t('Open in Files')}</a>`:''}</div>`)}
             <p class="tc-hint tc-storage-data-note">${t('Folder sizes are estimates. Projects, agent profiles and backups are managed separately from tool caches.')}</p>
-          </div></div>`)}
+          </div>${gaps.row(current)}</div>`)}
         </div></div>
         ${op && op.state !== 'running' ? html`<div class="tc-storage-last"><span aria-hidden="true">${icon(op.state === 'succeeded' ? 'circle-check' : 'triangle-alert', 'tc-icon--sm')}</span><span>${lastResult(op)}</span>${cacheOperation ? html`<button class="tc-btn tc-btn--ghost tc-btn--xs" type="button" data-cmd="storage.clean" data-id="operation" data-key="storage-operation">${t('View result')}</button>` : ''}</div>` : ''}
       </div>`;
@@ -175,7 +177,7 @@ const T3StorageUI = (() => {
       const current = view();
       return html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="storage.clean" data-id="all" data-key="storage-clean-all"${disabled(busy() || current.loading || current.refreshing || !current.cacheRows.length)}>${t('Review cleanup')}${icon('arrow-right', 'tc-icon--sm')}</button>`;
     };
-    return { content, actions, observe, clean, refresh, preferences, reviewVersions,
+    return { content, actions, observe, clean, refresh, preferences, reviewVersions, unreadable: () => { lastToast?.close(); gaps.open(); },
       toggle: () => { expanded = !expanded; render(); },
       isBusy: () => busy() || view().refreshing,
     };

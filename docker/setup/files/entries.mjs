@@ -69,7 +69,7 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
     try{
       const before=await fs.lstat(pin.pinned,{bigint:true});
       if(before.dev!==root.dev)fail('invalid','This folder includes another filesystem. Copy that mounted folder separately.');
-      if(before.isSymbolicLink()){const target=await fs.readlink(pin.pinned);if(!same(before,await fs.lstat(pin.pinned,{bigint:true})))fail('changed','A link changed during copying.');await fs.symlink(target,to);}
+      if(before.isSymbolicLink()){const target=await fs.readlink(pin.pinned,{encoding:'buffer'});if(!same(before,await fs.lstat(pin.pinned,{bigint:true})))fail('changed','A link changed during copying.');await fs.symlink(target,to);}
       else if(before.isDirectory()){
         if(depth&&mounts){const mount=await mounts.forPath(pin.path);if(!mount.available||mount.isMountPoint)fail('invalid','This folder includes a mount that cannot be copied as an ordinary folder.');}
         const handle=await fs.open(pin.pinned,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);

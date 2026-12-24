@@ -62,7 +62,9 @@ test('moving with replacement retains the destination in Trash, and Undo refuses
 
 test('copy jobs keep folder structure and symlinks, then publish complete copies only',{timeout:15000},async t=>{
   const {workspace,changes,jobs}=await filesFixture(t),source=path.join(workspace,'source'),dest=path.join(workspace,'dest');await fs.mkdir(source);await fs.mkdir(dest);await fs.writeFile(path.join(source,'file.txt'),'copy me');await fs.symlink('../outside',path.join(source,'link'));await fs.writeFile(path.join(workspace,'outside'),'untouched');
+  const target=Buffer.from([0x66,0xff]);await fs.symlink(target,path.join(source,'raw-link'));
   const result=await changes.move({paths:[source],dest,copy:true}),job=await jobs.settled(result.job);assert.equal(job.state,'done',job.error);assert.equal(await fs.readFile(path.join(dest,'source/file.txt'),'utf8'),'copy me');assert((await fs.lstat(path.join(dest,'source/link'))).isSymbolicLink());assert.equal(await fs.readFile(path.join(workspace,'outside'),'utf8'),'untouched');assert.equal((await fs.readdir(dest)).some(name=>name.startsWith('.t3-copy-')),false);
+  assert.deepEqual(await fs.readlink(path.join(dest,'source/raw-link'),{encoding:'buffer'}),target);
 });
 
 test('Undo restores the replaced destination as well as the moved source',async t=>{

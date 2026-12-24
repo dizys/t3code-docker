@@ -395,7 +395,7 @@ done
 check "mise present" "have mise"
 
 printf '\nNon-browser toolchain packages (core union)\n'
-for bin in clang cmake ffmpeg; do
+for bin in clang cmake ffmpeg autoconf bison re2c; do
   check "$bin present" "have $bin"
 done
 check "postgresql client present" "have psql"

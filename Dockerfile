@@ -234,7 +234,12 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends \
         clang lld cmake pkg-config gdb \
         ffmpeg imagemagick \
-        postgresql-client redis-tools; \
+        postgresql-client redis-tools \
+        # Additional development dependencies allowing the PHP toolchain.
+        autoconf bison re2c \
+        libxml2-dev libssl-dev libonig-dev libicu-dev \
+        libcurl4-openssl-dev libsqlite3-dev libreadline-dev \
+        libpng-dev libzip-dev libgd-dev libpq-dev; \
     rm -rf /var/lib/apt/lists/*
 
 ARG TARGETARCH

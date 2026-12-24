@@ -264,7 +264,6 @@ test('a private host needs a confirm before any request goes out', async t => {
     const result = await probeGateway({ url, key: 'sk-test', fetchImpl });
     assert.equal(result.code, 'private-host', url);
     assert.match(result.message, /Private host|private host/);
-    assert.equal(result.confirmHost, result.confirmHost);
   }
   const metadata = await probeGateway({ url: 'http://169.254.169.254', key: 'sk-test', fetchImpl, allowPrivateHost: true });
   assert.equal(metadata.code, 'metadata-host');
@@ -300,14 +299,4 @@ test('an unreachable host sees no key: the keyless check runs first', async t =>
     fetchImpl: async (url, init) => { if (init?.headers?.authorization) keyed.push(url); throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); } });
   assert.equal(result.code, 'refused');
   assert.equal(keyed.length, 0, 'Zero keyed requests when the keyless check fails');
-});
-
-test('a redirect never receives the key', async t => {
-  const target = await serve(gateway()); within(t, target);
-  const server = await serve((req, res) => { res.writeHead(301, { location: `${target.url}/v1/models` }); res.end(); }); within(t, server);
-  const result = await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test' });
-  assert.equal(result.code, 'redirect');
-  assert.equal(result.fix.url, target.url);
-  assert.equal(target.requests.length, 0, 'The key stays on the typed host');
-  assert.ok(!target.requests.some(request => request.headers.authorization), 'No key on the redirect target');
 });

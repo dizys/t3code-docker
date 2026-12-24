@@ -293,10 +293,13 @@ export function buildsOrInstallsRunning(snapshot, cacheIds = null) {
     if (bin === "bun" && !(args.length === 2 && /^(--version|-v|--help|-h)$/.test(args[1]))) return relevant("bun");
     // npm rewrites argv into a single process title after startup.
     if (/^npm (?:install|i|ci|add|update|upgrade|cache|pack|fetch|rebuild)(?: |$)/.test(args[0])) return relevant("npm");
-    // npx stays the parent of the tool it runs, such as an MCP server. It only
-    // needs the download cache until that tool has started.
-    if (/^(?:npm exec|npx)(?: |$)/.test(args[0]) || args.some((arg) => /(?:^|\/)npx(?:-cli\.js)?$/.test(arg))) {
-      return !(pid && snapshot.processes.some(({ parent }) => parent === pid)) && relevant("npm");
+    // npx stays the parent of the tool it runs, such as an MCP server, and only
+    // needs the download cache until then. It starts tools through a shell;
+    // other children, such as git, belong to the download.
+    if (/^(?:npm (?:exec|x)|npx)(?: |$)/.test(args[0]) || args.some((arg) => /(?:^|\/)npx(?:-cli\.js)?$/.test(arg))) {
+      const started = pid && snapshot.processes.some((child) => child.parent === pid
+        && /^(?:ba|da)?sh$/.test(path.basename(child.args[0])) && child.args[1] === "-c");
+      return !started && relevant("npm");
     }
     const packageTool = args.findIndex((arg) => /(?:^|\/)(?:npm(?:-cli\.js)?|pnpm(?:\.cjs)?|yarn(?:\.js)?|bun)$/.test(arg));
     if (packageTool !== -1 && args.slice(packageTool + 1).some((arg) => /^(install|i|ci|add|update|upgrade|exec|dlx|cache|pack|fetch|rebuild)$/.test(arg))) return relevant(path.basename(args[packageTool]) === "bun" ? "bun" : "npm");

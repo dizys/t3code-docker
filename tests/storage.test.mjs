@@ -5,6 +5,7 @@ import os from "node:os";
 import { promises as fs } from "node:fs";
 import { createStorageManager } from "../docker/harness/storage/manager.mjs";
 import { checkCachePath, measureStorage, buildsOrInstallsRunning, detectCaches } from "../docker/harness/storage/system.mjs";
+import { pruneStaleFiles } from "../docker/harness/storage/stale.mjs";
 import { DEFAULT_POLICY, GB, readPolicy, writeStorageJson } from "../docker/harness/storage/policy.mjs";
 import { runStorageCli } from "../docker/harness/storage/cli.mjs";
 import { cacheSafety, CACHE_IDS } from "../docker/harness/storage/caches.mjs";
@@ -339,8 +340,10 @@ for (const reused of [false, true]) test(`maintenance heals a ${reused ? "recycl
   clock += 11 * 60_000;
   await f.manager.maintain();
   assert.equal(f.calls.length, 2);
-  assert.equal(f.manager.snapshot().operation.recent[0].id, stale.id);
-  assert.deepEqual(f.manager.snapshot().operation.recent[0].remainingIds, ["npm"]);
+  // Each cache is its own operation, so the interrupted one follows the first.
+  const healed = f.manager.snapshot().operation.recent[1];
+  assert.equal(healed.id, stale.id); assert.equal(healed.state, "interrupted");
+  assert.deepEqual(healed.remainingIds, ["npm"]);
 });
 
 test("maintenance imports a CLI completion before deciding whether caches exceed their budget", async (t) => {
@@ -669,7 +672,24 @@ test("a cache already back under budget is not measured again every minute", asy
   direct = true;
   clock += 600_000;
   for (let minute = 0; minute < 10; minute++) { await f.manager.maintain(); clock += 60_000; }
-  assert.equal(measured, 1); assert.equal(f.calls.length, 0);
+  assert.equal(measured, 2, "once for each cache"); assert.equal(f.calls.length, 0);
+});
+
+test("automatic cleanup continues after one cache fails and stops once it is turned off", async (t) => {
+  for (const outcome of ["fails", "turned off"]) {
+    let clock = 1000;
+    const calls = [];
+    const f = await fixture(t, { now: () => clock, measure: async (roots) => ({ sizes: Object.fromEntries(roots.map((p) => [p, GB])), partial: false }), run: async (args) => {
+      calls.push(args[0]);
+      if (outcome === "turned off") await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: false });
+      return { code: outcome === "fails" && args[0] === "/bin/go" ? 1 : 0, error: null, stdout: "" };
+    } });
+    await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
+    await f.manager.refresh();
+    clock += 600_000;
+    await f.manager.maintain();
+    assert.deepEqual(calls, outcome === "fails" ? ["/bin/go", "/bin/node"] : ["/bin/go"], outcome);
+  }
 });
 
 test("npx blocks npm cleanup while it downloads, not while its tool runs", () => {
@@ -678,6 +698,21 @@ test("npx blocks npm cleanup while it downloads, not while its tool runs", () =>
   assert.equal(running(npx), true);
   assert.equal(running(npx, { pid: 11, parent: 10, args: ["sh", "-c", "playwright-mcp"] }), false);
   assert.equal(running(npx, { pid: 11, parent: 10, args: ["npm install"] }), true);
+  assert.equal(running(npx, { pid: 11, parent: 10, args: ["git", "clone", "https://example.invalid/tool.git"] }), true);
+  assert.equal(running({ ...npx, args: ["npm x tool"] }), true);
+});
+
+test("the daily sweep keeps a workspace that is linked to the temporary folder", async (t) => {
+  const f = await fixture(t), temporary = f.base.temporary, probe = path.join(temporary, "t3-storage-abcdef");
+  await fs.mkdir(probe, { recursive: true, mode: 0o700 });
+  await fs.writeFile(path.join(probe, "package.json"), '{"private":true,"name":"t3-storage-cache"}\n');
+  const link = path.join(f.home, "linked-workspace");
+  await fs.symlink(temporary, link);
+  const sweep = (workspace) => pruneStaleFiles({ userHome: f.home, temporary, workspace, stateRoot: path.join(f.home, ".t3"),
+    snapshot: { complete: true, processes: [] }, cutoff: Date.now() + 60_000 });
+  assert.equal(await sweep(link), 0);
+  await fs.access(path.join(probe, "package.json"));
+  assert.equal(await sweep(f.workspace), 1);
 });
 
 test("daily stale cleanup requires opt-in, a complete process check and exact disposable files", async (t) => {

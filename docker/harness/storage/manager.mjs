@@ -453,6 +453,9 @@ export function createStorageManager(options = {}) {
       nextSweep = now() + 60 * MINUTE_MS;
       try {
         const snapshot = await processes({ includeOpenFiles: true });
+        // The process check takes a moment, and cleanup may be off by now.
+        await readPreferences();
+        if (facts.policyError || !facts.policy.automatic) return;
         if (!stopped && snapshot.complete) {
           const removed = await pruneStaleFiles({ userHome, temporary, workspace, stateRoot, snapshot, cutoff: now() - days * 86_400_000 });
           nextSweep = now() + 86_400_000;
@@ -466,7 +469,14 @@ export function createStorageManager(options = {}) {
       if (buildsOrInstallsRunning(snapshot, [id])) markActive([id]);
       return now() - lastActivity.get(id) >= IDLE_MS;
     });
-    if (idle.length) return clean(idle, { automatic: true });
+    // One operation per cache: a failure cannot hold back the others, and each
+    // one uses the preferences and size of the moment it starts.
+    let result;
+    for (const id of idle) {
+      if (stopped) break;
+      result = await clean([id], { automatic: true });
+    }
+    return result;
   }
 
   async function previewVersions({ includePrevious = false } = {}) {

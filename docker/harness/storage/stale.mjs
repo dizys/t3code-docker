@@ -17,6 +17,11 @@ export async function pruneStaleFiles({ userHome, temporary, workspace, stateRoo
   const references = snapshot.processes.flatMap(({ cwd, executable, args, openFiles }) =>
     [cwd, executable, ...args, ...openFiles].filter(Boolean));
   const cache = path.join(userHome, ".cache/t3code/compile-cache");
+  // Swept folders are real paths, so compare them with the real protected ones.
+  [workspace, stateRoot] = await Promise.all([workspace, stateRoot].map((root) => fs.realpath(root).catch((error) => {
+    if (error.code === "ENOENT") return root;
+    throw error;
+  })));
   let removed = 0;
   async function sweep(directory, manifest, inspect = false) {
     if ([workspace, stateRoot, userHome].some((root) => inside(directory, root))

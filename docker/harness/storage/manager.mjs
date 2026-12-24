@@ -16,7 +16,7 @@ export { CACHE_IDS, cacheLabel } from "./caches.mjs";
 
 const IDLE_MS = 10 * 60 * 1000;
 const MINUTE_MS = 60_000;
-const DEFAULT_SCAN_MINUTES = 10;
+const DEFAULT_SCAN_MINUTES = 60;
 // Node converts delays above its signed 32-bit timer limit to one millisecond.
 const MAX_SCAN_MINUTES = Math.floor(2_147_483_647 / MINUTE_MS);
 const MAX_UNREADABLE_GROUPS = 20, MAX_UNREADABLE_NAMES = 12;

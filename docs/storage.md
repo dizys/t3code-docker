@@ -58,9 +58,14 @@ folders must be cleaned from a terminal.
 ## Storage measurements
 
 The storage inventory includes the workspace and recurses into nested folders.
-By default it runs at startup and every ten minutes. For a large workspace on
-slow storage, set `T3_STORAGE_SCAN_INTERVAL_MINUTES=60` in Compose's `.env` or
-in the container environment, then recreate the container. Set it to `0` to skip
+By default it runs at startup and once an hour. Between scans, folder sizes
+can be up to an hour old and automatic cleanup may take that long to notice
+a cache crossing its limit. The disk meter and maintenance checks still run
+every minute.
+
+For the previous ten-minute schedule, set `T3_STORAGE_SCAN_INTERVAL_MINUTES=10`
+in Compose's `.env` or in the container environment, then recreate the container.
+Existing explicit intervals still apply. Set it to `0` to skip
 the startup scan, scheduled scans and automatic folder sizing in Files.
 
 **Storage → Refresh**, **Files → Measure again**, and `t3-storage scan` still measure on

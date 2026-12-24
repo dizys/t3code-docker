@@ -103,7 +103,7 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
   await copy(source,dest);return {entries,bytes};
 }
 
-export async function treeRevision(value,{signal,maxEntries=200_000,timeoutMs=20_000,onEntry,skip,renamedFrom}={}) {
+export async function treeRevision(value,{signal,maxEntries=200_000,timeoutMs=20_000,onEntry,skip,renamed}={}) {
   const root=await fs.lstat(value,{bigint:true}),hash=createHash('sha256'),at=Date.now(),inodes=new Set();let entries=0,bytes=0;
   const visit=async(file,relative='',depth=0)=>{
     if(relative&&skip?.(relative))return;
@@ -111,8 +111,9 @@ export async function treeRevision(value,{signal,maxEntries=200_000,timeoutMs=20
     const pin=await pinParent(file);
     try{
       const stat=await fs.lstat(pin.pinned,{bigint:true});if(stat.dev!==root.dev)fail('invalid','The selection includes a mounted filesystem.');
-      // A same-disk rename changes only the root's ctime in the revision.
-      const original=!relative&&renamedFrom?{...stat,ctimeNs:renamedFrom.ctimeNs}:stat;
+      // A same-disk rename changes only the ctime of the renamed inode, which
+      // other entries can share through hard links. Any later change still shows.
+      const move=renamed?.get(`${stat.dev}:${stat.ino}`),original=move?.to===stat.ctimeNs?{...stat,ctimeNs:move.from}:stat;
       hash.update(relative+'\0'+statRevision(original)+'\0');const inode=String(stat.dev)+':'+String(stat.ino);if(!inodes.has(inode)){inodes.add(inode);bytes+=Number(stat.blocks)*512;}await onEntry?.({path:value+relative,relative,stat});
       if(stat.isDirectory()&&!stat.isSymbolicLink()){
         const handle=await fs.open(pin.pinned,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);

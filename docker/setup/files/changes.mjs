@@ -5,25 +5,34 @@ import { fail, inside, normalizePath, validateName } from './paths.mjs';
 import { maybeStat, pathsOf, uniqueName, same, copyEntry, treeRevision, checkAbort, renameExclusive } from './entries.mjs';
 import { readText, EDIT_BYTES, statRevision } from './text.mjs';
 
-async function removeMovedSource({pin,stat},before) {
-  const conflict='A source changed after copying.';
-  if(!same(stat,await maybeStat(pin.pinned)))fail('changed',conflict);
-  // Detach before checking the tree so a new entry at the source name is never removed.
-  const dir=await fs.mkdtemp(path.join(path.dirname(pin.pinned),'.t3-move-')),held=path.join(dir,'item');
+// Remove the originals of a finished cross-disk move. Every source is detached
+// before any is checked, so a new entry at a source name is never removed, and
+// all are checked before any is deleted: sources can share hard links, and
+// deleting one changes the ctime of the others.
+async function removeMovedSources(sources) {
+  const conflict='A source changed after copying.',held=[];
   try{
-    try{await fs.rename(pin.pinned,held);}
-    catch(error){if(error.code==='ENOENT')fail('changed',conflict);throw error;}
-    try{
-      const current=await treeRevision(held,{renamedFrom:stat});
-      if(current.identity!==before.identity||current.revision!==before.revision||await maybeStat(pin.pinned))fail('changed',conflict);
-      await fs.rm(held,{recursive:true});
-    }catch(error){
-      try{await renameExclusive(held,pin.pinned);}
-      catch{fail('changed','Check the source and the saved item at '+path.join(pin.parent,path.basename(dir),'item')+'.');}
-      throw error;
+    for(const {pin,stat} of sources)if(!same(stat,await maybeStat(pin.pinned)))fail('changed',conflict);
+    for(const {pin,stat,before} of sources){
+      const dir=await fs.mkdtemp(path.join(path.dirname(pin.pinned),'.t3-move-')),entry={pin,stat,before,dir,item:path.join(dir,'item'),detached:false};held.push(entry);
+      try{await fs.rename(pin.pinned,entry.item);}
+      catch(error){if(error.code==='ENOENT')fail('changed',conflict);throw error;}
+      entry.detached=true;
     }
-    if(await maybeStat(pin.pinned))fail('changed',conflict);
-  }finally{await fs.rmdir(dir).catch(()=>{});}
+    const renamed=new Map();
+    for(const {item,stat} of held){const after=await fs.lstat(item,{bigint:true});renamed.set(`${after.dev}:${after.ino}`,{from:stat.ctimeNs,to:after.ctimeNs});}
+    for(const {pin,item,before} of held){
+      const current=await treeRevision(item,{renamed});
+      if(current.identity!==before.identity||current.revision!==before.revision||await maybeStat(pin.pinned))fail('changed',conflict);
+    }
+    for(const entry of held){await fs.rm(entry.item,{recursive:true});entry.detached=false;}
+    for(const {pin} of held)if(await maybeStat(pin.pinned))fail('changed',conflict);
+  }catch(error){
+    const saved=[];
+    for(const {pin,dir,item,detached} of held)if(detached)try{await renameExclusive(item,pin.pinned);}catch{saved.push(path.join(pin.parent,path.basename(dir),'item'));}
+    if(saved.length)fail('changed','Check the source and the saved item at '+saved.join(', ')+'.');
+    throw error;
+  }finally{for(const {dir} of held)await fs.rmdir(dir).catch(()=>{});}
 }
 
 export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
@@ -119,7 +128,7 @@ export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
             await renameExclusive(item.stage,to.pin.pinned);output.push(to.path);publishedPaths.push(to.path);progress({publishedPaths:[...publishedPaths]});published=true;
           }
           published=true;
-          if(!copy)for(let index=0;index<staged.length;index++)await removeMovedSource(rows[index*2],staged[index].before);
+          if(!copy)await removeMovedSources(staged.map((item,index)=>({...rows[index*2],before:item.before})));
           return {ok:true,paths:output,copied:copy?output.length:0,moved:copy?0:output.length};
         });
       }catch(error){if(published)error.message+=' Published copies were kept; check the destination before retrying.';throw error;}

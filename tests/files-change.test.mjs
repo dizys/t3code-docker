@@ -124,3 +124,48 @@ for(const change of ['edit','replacement','nested edit','no change']){
     }
   });
 }
+
+for(const kind of ['folders','files','a file and a folder']){
+  test('cross-disk move of '+kind+' that share a hard link removes every source',async t=>{
+    const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+    const forPath=guard.mounts.forPath;
+    guard.mounts.forPath=async(value,options)=>{
+      const facts=await forPath(value,options);
+      return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+    };
+    const a=path.join(workspace,'a'),b=path.join(workspace,'b');
+    const first=kind==='folders'?path.join(a,'file'):a,second=kind==='files'?b:path.join(b,'file');
+    if(kind==='folders')await fs.mkdir(a);
+    if(kind!=='files')await fs.mkdir(b);
+    await fs.writeFile(first,'shared');
+    await fs.link(first,second);
+
+    const result=await changes.move({paths:[a,b],dest:home}),job=await jobs.settled(result.job);
+    assert.equal(job.state,'done',job.error);
+    assert.deepEqual(await fs.readdir(workspace),[]);
+    for(const file of [first,second])assert.equal(await fs.readFile(path.join(home,path.relative(workspace,file)),'utf8'),'shared');
+  });
+}
+
+test('a change to one moved source keeps every source',async t=>{
+  const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+  const forPath=guard.mounts.forPath;
+  guard.mounts.forPath=async(value,options)=>{
+    const facts=await forPath(value,options);
+    return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+  };
+  const a=path.join(workspace,'a'),b=path.join(workspace,'b');
+  for(const dir of [a,b]){await fs.mkdir(dir);await fs.writeFile(path.join(dir,'file'),'original');}
+  const add=jobs.add;
+  jobs.add=(kind,label,work,facts)=>add(kind,label,context=>work({...context,progress:update=>{
+    context.progress(update);
+    if(update.publishedPaths?.length===2)writeFileSync(path.join(b,'file'),'edited after publication');
+  }}),facts);
+
+  const result=await changes.move({paths:[a,b],dest:home}),job=await jobs.settled(result.job);
+  assert.equal(job.state,'failed');
+  assert.equal(job.code,'changed');
+  assert.deepEqual((await fs.readdir(workspace)).sort(),['a','b']);
+  assert.equal(await fs.readFile(path.join(a,'file'),'utf8'),'original');
+  assert.equal(await fs.readFile(path.join(b,'file'),'utf8'),'edited after publication');
+});

@@ -64,6 +64,13 @@ test("a scan names the folders it could not open and ignores files that disappea
     { sizes: { [target]: 4096 }, partial: true }, unclear);
 });
 
+test("a scan that was killed is never taken for a complete one", async (t) => {
+  const target = await root(t), script = `process.stdout.write("4096\\t${target}\\n"); process.stderr.write("du: cannot access '${target}/gone': No such file or directory\\n", () => process.kill(process.pid, "SIGKILL"))`;
+  await assert.rejects(measureStorage([target], { run: (_bin, _args, options) => exec(process.execPath, ["-e", script], options) }), /did not finish/);
+  const odd = async () => { throw Object.assign(new Error("du"), { code: 2, stdout: `4096\t${target}\n`, stderr: `du: cannot access '${target}/gone': No such file or directory\n` }); };
+  assert.deepEqual(await measureStorage([target], { run: odd }), { sizes: { [target]: 4096 }, partial: true });
+});
+
 test("a real unreadable folder is reported by du itself", { skip: process.getuid?.() === 0 && "root can read every folder" }, async (t) => {
   const target = await root(t), closed = path.join(target, "backups/update"), inner = path.join(closed, "cache");
   await fs.mkdir(inner, { recursive: true });

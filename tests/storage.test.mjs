@@ -283,7 +283,7 @@ test("opt-in budget maintenance waits for ten quiet minutes and stops for build 
 test("folders that cannot be read are named and hold back only the caches they touch", async (t) => {
   let clock = 1000, unreadable = null;
   const f = await fixture(t, { now: () => clock,
-    measure: async (roots) => ({ sizes: Object.fromEntries(roots.map((p) => [p, GB])),
+    measure: async (roots) => unreadable === "fail" ? Promise.reject(new Error("scan failed")) : ({ sizes: Object.fromEntries(roots.map((p) => [p, GB])),
       ...(roots.some((p) => p.endsWith("/home")) && unreadable ? { partial: true, ...(unreadable.length ? { unreadable } : {}) } : { partial: false }) }) });
   await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
   const row = (id) => f.manager.snapshot().categories.find((item) => item.id === id);
@@ -301,6 +301,15 @@ test("folders that cannot be read are named and hold back only the caches they t
   assert.deepEqual(["go", "npm", "backups", "workspace", "other-home"].map((id) => Boolean(row(id).incomplete)), [true, false, true, false, false]);
   const lines = []; assert.equal(await runStorageCli(["status"], { create: () => f.manager, out: (line) => lines.push(line) }), 0);
   assert.match(lines.join("\n"), /Upgrade backups\s+at least 1\.0 GB/); assert.match(lines.join("\n"), /2 folders could not be read, .*\n  .*update-v1/);
+
+  // A later scan that fails keeps the old sizes, which are no basis for cleanup.
+  unreadable = "fail"; assert.deepEqual(await idleRun(), []); assert.match(f.manager.snapshot().error, /scan failed/);
+  assert.equal(f.manager.snapshot().unreadable.count, 2);
+
+  unreadable = [path.join(f.go, "aa")]; // Inside a managed cache, so already outside Other caches.
+  await f.manager.refresh(); assert.equal(row("go").incomplete, true); assert.equal(row("other-caches").incomplete, undefined);
+  unreadable = [path.join(f.home, ".cache")];
+  await f.manager.refresh(); assert.equal(row("go").incomplete, true); assert.equal(row("other-caches").incomplete, true);
 
   unreadable = [path.join(f.home, "private")];
   await f.manager.refresh(); assert.equal(row("other-home").incomplete, true); assert.equal(row("backups").incomplete, undefined);

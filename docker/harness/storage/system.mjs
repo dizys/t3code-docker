@@ -112,9 +112,10 @@ export async function measureStorage(roots, { timeout = 120_000, run = exec } = 
       }
       partial = true; unreadable = null; // Descendant sizes are unavailable, so never authorize cleanup.
     } else {
-      if (error.killed || !error.stdout) throw new Error("Storage measurement did not finish. Try again later.");
+      // A signal ends the traversal early, whatever du had printed by then.
+      if (error.killed || error.signal || !error.stdout) throw new Error("Storage measurement did not finish. Try again later.");
       stdout = error.stdout;
-      unreadable = error.stderr ? unreadablePaths(error.stderr, existing) : null;
+      unreadable = error.code === 1 && error.stderr ? unreadablePaths(error.stderr, existing) : null;
       partial = !unreadable;
     }
   }

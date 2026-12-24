@@ -156,8 +156,11 @@ export function createStorageManager(options = {}) {
         const cacheRoots = [path.join(userHome, ".cache"), path.join(userHome, ".npm")];
         const otherCaches = cacheRoots.reduce((sum, target) => sum + bytes(target), 0)
           - categories.filter((item) => CACHE_IDS.includes(item.id) && cacheRoots.some((root) => inside(root, item.path))).reduce((sum, item) => sum + item.bytes, 0);
+        // A gap inside a managed cache left with that cache's own size.
+        const incompleteOther = (hidden || []).some((folder) => cacheRoots.some((root) => inside(root, folder) || inside(folder, root))
+          && !categories.some((item) => CACHE_IDS.includes(item.id) && inside(item.path, folder))) ? { incomplete: true } : {};
         categories.push({ id: "other-caches", label: "Other caches", bytes: Math.max(0, otherCaches),
-          path: cacheRoots.join(" · "), kind: "data", ...incomplete(...cacheRoots), description: "Browser, npx, and other tool caches. Managed caches above are cleared individually." });
+          path: cacheRoots.join(" · "), kind: "data", ...incompleteOther, description: "Browser, npx, and other tool caches. Managed caches above are cleared individually." });
         const assignedHome = categories.filter((item) => item.id !== "other-caches" && inside(userHome, item.path)).reduce((sum, item) => sum + item.bytes, 0) + Math.max(0, otherCaches);
         const unassigned = (hidden || []).some((folder) => inside(userHome, folder)
           && ![...cacheRoots, ...categories.map((item) => item.path)].some((target) => inside(target, folder)));
@@ -390,7 +393,8 @@ export function createStorageManager(options = {}) {
     if (stopped || facts.operation?.state === "running") return;
     await readPreferences();
     // Known gaps rule out only the caches they touch. Unknown gaps rule out all.
-    if (!facts.policy.automatic || facts.policyError || (facts.partial && !facts.unreadable) || !facts.at) return;
+    // After a failed scan the retained sizes are stale, so wait for a good one.
+    if (!facts.policy.automatic || facts.policyError || facts.error || (facts.partial && !facts.unreadable) || !facts.at) return;
     const overBudget = (item) => {
       if (item.incomplete) return false;
       const budgetKey = CACHES.find((cache) => cache.id === item.id)?.budgetKey;

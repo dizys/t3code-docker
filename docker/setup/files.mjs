@@ -47,7 +47,20 @@ export function createFilesService({ home=os.homedir(), workspace='/workspace', 
   const trashService=createTrash({policy,guard,sizes,git,now,recordEvent});
   const changes=createChanges({policy,guard,trash:trashService,jobs,sizes,now});
   const reviews=createReviews({now}),archives=createArchives({policy,guard,sizes,git,rebuildable,reviews,jobs,trash:trashService,recordEvent}),cleanup=createCleanup({policy,guard,sizes,git,rebuildable,activity,threads,reviews,jobs,trash:trashService,recordEvent});
-  const uploads=createUploads({policy,guard,trash:trashService,now,onFinish:()=>trashService.retention()});
+  let retentionTimer,retentionPending=false,stopped=false;
+  const scheduleRetention=()=>{
+    if(stopped)return;
+    retentionPending=true;
+    if(retentionTimer)return;
+    retentionTimer=setTimeout(async()=>{
+      retentionPending=false;
+      await trashService.retention().catch(()=>{});
+      retentionTimer=null;
+      if(retentionPending)scheduleRetention();
+    },1000);
+    retentionTimer.unref();
+  };
+  const uploads=createUploads({policy,guard,trash:trashService,now,onFinish:scheduleRetention});
   const maintain=()=>Promise.allSettled([trashService.retention(),uploads.prune()]);
   let maintenanceTimer;if(maintenance){void maintain();maintenanceTimer=setInterval(()=>void maintain(),60*60_000);maintenanceTimer.unref();}
 
@@ -184,5 +197,5 @@ export function createFilesService({ home=os.homedir(), workspace='/workspace', 
       throw new FilesError('no-access','You can’t open '+policy.display(value)+'. '+(owner?'It belongs to '+owner+'. ':'')+'This console runs as t3, like agents’ terminals.',{path:value,owner});
     }throw error;
   }};
-  return {handle:guardedHandle,places,details,tree,trash,listing,policy,sizes,git,rebuildable,activity,threads,capabilities,changes,trashService,uploads,jobs,guard,reviews,archives,cleanup,stop:()=>{clearInterval(maintenanceTimer);for(const job of jobs.list())if(['queued','running'].includes(job.state)){try{jobs.cancel(job.id);}catch{/* Finishing jobs keep their journal for restart verification. */}}}};
+  return {handle:guardedHandle,places,details,tree,trash,listing,policy,sizes,git,rebuildable,activity,threads,capabilities,changes,trashService,uploads,jobs,guard,reviews,archives,cleanup,stop:()=>{stopped=true;clearTimeout(retentionTimer);clearInterval(maintenanceTimer);for(const job of jobs.list())if(['queued','running'].includes(job.state)){try{jobs.cancel(job.id);}catch{/* Finishing jobs keep their journal for restart verification. */}}}};
 }

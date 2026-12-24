@@ -18,8 +18,23 @@ const MINUTE_MS = 60_000;
 const DEFAULT_SCAN_MINUTES = 10;
 // Node converts delays above its signed 32-bit timer limit to one millisecond.
 const MAX_SCAN_MINUTES = Math.floor(2_147_483_647 / MINUTE_MS);
-const MAX_UNREADABLE = 20;
+const MAX_UNREADABLE_GROUPS = 20, MAX_UNREADABLE_NAMES = 12;
 const TERMINAL = new Set(["succeeded", "failed", "interrupted"]);
+/** Unreadable folders by the folder that holds them, largest group first. Status
+ * polls carry this, so it is bounded; the counts stay exact. */
+export function groupUnreadable(paths) {
+  if (!paths?.length) return null;
+  const groups = new Map();
+  for (const target of paths) {
+    const parent = path.dirname(target);
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(path.basename(target));
+  }
+  const ordered = [...groups].map(([folder, names]) => ({ folder, count: names.length, names: names.sort().slice(0, MAX_UNREADABLE_NAMES) }))
+    .sort((a, b) => b.count - a.count || (a.folder < b.folder ? -1 : 1));
+  return { count: paths.length, folders: ordered.length, groups: ordered.slice(0, MAX_UNREADABLE_GROUPS) };
+}
+
 const errorResult = (code, error) => ({ ok: false, code, error });
 
 function scanIntervalMs(value) {
@@ -176,7 +191,7 @@ export function createStorageManager(options = {}) {
         facts.categories = categories;
         facts.cleanableBytes = categories.filter((item) => item.cleanable).reduce((sum, item) => sum + item.bytes, 0);
         facts.volumeBytes = bytes(userHome); facts.partial = !hidden || hidden.length > 0;
-        facts.unreadable = hidden?.length ? { count: hidden.length, paths: hidden.slice(0, MAX_UNREADABLE) } : null;
+        facts.unreadable = groupUnreadable(hidden);
         facts.error = !hidden ? "Some folders could not be read. Sizes are partial estimates." : null;
         facts.at = now();
         facts.workspaceProjects = await (options.countProjects ?? countProjects)(workspace);

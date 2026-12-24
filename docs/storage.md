@@ -69,9 +69,10 @@ cleanup uses the last available inventory and measures selected caches directly.
 Inventories and operation results survive service restarts.
 
 Setup measures as the container's `t3` user. Folders that user cannot open, such
-as backups made by `root` on the host, are named under **Container data**, and
-sizes that include them are marked **≥** because they are minimums. They pause
-automatic cleanup only for a cache they overlap. To measure such a folder, make
+as backups made by `root` on the host, are counted under **Container data**, and
+sizes that include them are marked **≥** because they are minimums. **Details**
+groups the folders by location and lists the sizes and caches they affect. They
+pause automatic cleanup only for a cache they overlap. To measure such a folder, make
 it readable to the `t3` user from the host. **Storage needs attention** appears
 when a scan fails or cannot tell what it missed; automatic cleanup waits until a
 later scan succeeds.

@@ -58,10 +58,14 @@ export async function runStorageCli(args, { create = createStorageManager, out =
           out(`Measured: ${new Date(status.at).toISOString()}`);
         } else out("No inventory yet. Run t3-storage scan to measure folders.");
         if (status.unreadable) {
-          const { count, paths } = status.unreadable;
+          const { count, folders, groups } = status.unreadable;
           out(`${count} ${count === 1 ? "folder" : "folders"} could not be read, so sizes that include ${count === 1 ? "it" : "them"} are too low:`);
-          for (const target of paths) out(`  ${target}`);
-          if (count > paths.length) out(`  and ${count - paths.length} more`);
+          for (const group of groups) {
+            out(`  ${group.folder}${group.folder.endsWith("/") ? "" : "/"}`);
+            for (const name of group.names) out(`    ${name}`);
+            if (group.count > group.names.length) out(`    and ${group.count - group.names.length} more`);
+          }
+          if (folders > groups.length) out(`  and ${folders - groups.length} more locations`);
         }
         if (status.error) out(status.error);
       }

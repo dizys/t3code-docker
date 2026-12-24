@@ -258,11 +258,24 @@ html.tc-locked { overflow: hidden; }
 .tc-storage-notice strong { font-weight: 500; }
 .tc-storage-notice p { margin: 0.25rem 0 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 .tc-storage-notice .tc-btn { margin-top: 0.625rem; }
-.tc-storage-unreadable { margin-top: 0.75rem; }
-.tc-storage-unreadable ul { margin: 0.5rem 0 0; padding: 0; list-style: none; color: var(--fg-muted); }
-.tc-storage-unreadable li { overflow-wrap: anywhere; }
-.tc-storage-unreadable li + li { margin-top: 0.25rem; }
-.tc-storage-unreadable .tc-mono { font-size: 0.75rem; }
+.tc-storage-gaps-row { border-top: 1px solid var(--hairline); }
+.tc-storage-gaps-effects { display: grid; gap: 0.5rem; margin: 0 0 1.25rem; font-size: 0.8125rem; line-height: 1.25rem; }
+.tc-storage-gaps-effects > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: 0.125rem 1rem; }
+.tc-storage-gaps-effects dt { color: var(--fg-muted); }
+.tc-storage-gaps-effects dd { margin: 0; }
+.tc-storage-gaps-list { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.tc-storage-gaps-single { display: grid; grid-template-columns: 1rem minmax(0, 1fr); align-items: center; gap: 0.5rem; min-height: 2.5rem; margin: 0; padding: 0.5rem 0.875rem; font-size: 0.75rem; line-height: 1.125rem; }
+.tc-storage-gaps-single > .tc-icon { color: var(--fg-muted); }
+.tc-storage-gaps-list > * + * { border-top: 1px solid var(--hairline); }
+.tc-storage-gaps-group { appearance: none; display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; width: 100%; min-height: 2.5rem; padding: 0.5rem 0.875rem; border: 0; background: none; color: var(--fg); font: inherit; font-size: 0.75rem; line-height: 1.125rem; text-align: left; cursor: pointer; }
+.tc-storage-gaps-list .tc-mono { overflow-wrap: anywhere; }
+.tc-storage-gaps-group > .tc-icon { color: var(--fg-muted); transition: rotate var(--dur-fast); }
+.tc-storage-gaps-group[aria-expanded="true"] > .tc-icon { rotate: 90deg; }
+.tc-storage-gaps-group:hover { background: var(--hover); }
+.tc-storage-gaps-group:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.tc-storage-gaps-list ul { margin: 0; padding: 0.125rem 0.875rem 0.75rem 2.375rem; list-style: none; display: grid; gap: 0.25rem; color: var(--fg-muted); font-size: 0.75rem; line-height: 1.125rem; }
+.tc-storage-gaps-list ul[hidden] { display: none; }
+.tc-storage-gaps .tc-storage-plan-note { color: var(--fg-muted); font-size: 0.75rem; line-height: 1.125rem; margin: 0.75rem 0 0; }
 .tc-storage-notice--danger { border-color: color-mix(in srgb, var(--danger-text) 24%, var(--border)); }
 .tc-storage-notice--danger > .tc-icon { color: var(--danger-text); }
 .tc-storage-last { font-size: 0.75rem; line-height: 1.125rem; color: var(--fg-muted); flex-wrap: wrap; }
@@ -270,6 +283,7 @@ html.tc-locked { overflow: hidden; }
 .tc-storage-last > .tc-btn { margin-left: auto; }
 .tc-storage-disclosure { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; text-align: left; }
 .tc-layer.tc-layer--center > .tc-storage-cleanup,
+.tc-layer.tc-layer--center > .tc-storage-gaps,
 .tc-layer.tc-layer--center > .tc-storage-settings { display: flex; flex-direction: column; width: 37.5rem; max-width: calc(100vw - 32px); max-height: min(820px, calc(100dvh - 64px)); overflow: hidden; }
 .tc-storage-preferences-form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; margin: 0; }
 .tc-storage-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: none; padding: 1.375rem 1.5rem 1.125rem; border-bottom: 1px solid var(--hairline); }
@@ -357,8 +371,10 @@ html.tc-locked { overflow: hidden; }
   .tc-storage-cache-summary { padding: 0.75rem; }
   .tc-storage-disk-head > .tc-small { font-size: 0.75rem; }
   .tc-layer.tc-layer--center > .tc-storage-cleanup,
+  .tc-layer.tc-layer--center > .tc-storage-gaps,
   .tc-layer.tc-layer--center > .tc-storage-settings { width: 100%; max-width: none; max-height: 90dvh; }
   .tc-layer.tc-layer--center > .tc-storage-cleanup::before,
+  .tc-layer.tc-layer--center > .tc-storage-gaps::before,
   .tc-layer.tc-layer--center > .tc-storage-settings::before { display: none; }
   .tc-storage-dialog-head { padding: 1.25rem; }
   .tc-storage-dialog-head > .tc-btn { min-width: var(--touch); min-height: var(--touch); margin: -0.625rem -0.625rem 0 0; }
@@ -367,6 +383,8 @@ html.tc-locked { overflow: hidden; }
   .tc-storage-dialog-foot .tc-btn { min-height: 2.5rem; }
   .tc-storage-save-hint { display: none; }
   .tc-storage-dialog-foot .tc-btn--primary { flex: 1; }
+  .tc-storage-gaps-effects > div { grid-template-columns: minmax(0, 1fr); }
+  .tc-storage-gaps-group { min-height: var(--touch); }
   .tc-storage-plan-choice { gap: 0.5rem; }
   .tc-storage-plan-choice > .tc-tile { display: none; }
   .tc-storage-plan-row { padding: 0.75rem; }

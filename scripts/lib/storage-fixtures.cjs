@@ -4,18 +4,26 @@ const { CACHES } = require('../../docker/harness/storage/caches.mjs');
 const { DEFAULT_POLICY, validatePolicy, policyRevision } = require('../../docker/harness/storage/policy.mjs');
 const { randomBytes } = require('node:crypto');
 const GB = 1e9;
+// `unreadable` is one ordinary location; `unreadable-many` fills every bound.
+const GAPS = {
+  unreadable: { count: 5, folders: 1, groups: [{ folder: '/home/t3/.t3/backups', count: 5, names: ['19','20','21','22','23'].map(day => 'update-v0.30.0-2026-12-'+day+'T10-50-10Z') }] },
+  'unreadable-many': { count: 3412, folders: 31, groups: [
+    { folder: '/workspace/a-project-with-a-long-name/local-application-state/postgres-data', count: 3381, names: Array.from({length:12},(_,i)=>'base-'+(16384+i)) },
+    ...Array.from({length:19},(_,i)=>({ folder: '/home/t3/projects/service-'+String(i+1).padStart(2,'0')+'/volumes', count: 1, names: ['data'] }))] },
+};
 const createStorageFixtures = () => {
   const options = { scenario: 'ready', failPreview: false, failPolicy: false, failAt: null, jobDelay: 200, lifetime: 300000 };
   let policy = structuredClone(DEFAULT_POLICY), operation = null, serial = 0;
   const plans = new Map(), requests = [];
+  const gaps = () => GAPS[options.scenario] || null;
   const sizes = { go: 3.1*GB, gomod: 1.3*GB, npm: .82*GB, uv: 1.7*GB, bun: 1.9*GB, mise: 7*GB, deno: 0 };
   const paths = { go: '.cache/go-build', gomod: 'go/pkg/mod', npm: '.npm/_cacache', uv: '.cache/uv', bun: '.bun/install/cache', mise: '.cache/mise', deno: '.cache/deno' };
   const rows = () => CACHES.map(row => ({ id: row.id, label: row.label, description: row.description, effect: row.effect, cleanupHint: row.cleanupHint, icon: row.icon,
-    bytes: options.scenario === 'empty' ? 0 : sizes[row.id], path: '/home/t3/' + paths[row.id], kind: 'cache',
+    bytes: options.scenario === 'empty' ? 0 : sizes[row.id], path: '/home/t3/' + paths[row.id], kind: 'cache', ...(options.scenario === 'unreadable-many' && ['go','npm'].includes(row.id) ? { incomplete: true } : {}),
     cleanable: !['bun','deno'].includes(row.id), protection: row.id === 'bun' ? 'Shared dependencies kept' : row.id === 'deno' ? 'Tool unavailable' : null,
     unavailable: row.id === 'bun' ? 'Bun’s shared store is used by installed project dependencies.' : row.id === 'deno' ? 'Install Deno to clean this cache.' : null }));
   const status = () => ({ at: options.scenario === 'loading' ? null : Date.now()-120000, refreshing: options.scenario === 'scanning',
-    unreadable: options.scenario === 'unreadable' ? { count: 5, paths: ['19','20','21','22','23'].map(day => '/home/t3/.t3/backups/update-v0.30.0-2026-12-'+day+'T10-50-10Z') } : null,
+    unreadable: gaps(),
     error: options.scenario === 'partial' ? 'Some folders could not be read. Sizes are partial estimates.' : null,
     policy: structuredClone(policy), policyRevision: policyRevision(policy),
     cachePolicies: CACHES.map(({id,label,icon,budgetKey,defaultGB})=>({id,label,icon,budgetKey,defaultBytes:defaultGB*GB})),
@@ -23,7 +31,7 @@ const createStorageFixtures = () => {
     operation: options.scenario === 'running' ? { id:'other-job',ids:['npm'],state:'running',phase:'npm',completedIds:[],remainingIds:['npm'] } : structuredClone(operation),
     categories: options.scenario === 'loading' ? [] : [...rows(),
       {id:'tools',label:'Agents & toolchains',path:'/home/t3/.local/share/mise/installs',bytes:7.1*GB},
-      {id:'backups',label:'Upgrade backups',path:'/home/t3/.t3/backups',bytes:options.scenario === 'unreadable' ? 24576 : 13.6*GB,incomplete:options.scenario === 'unreadable'},
+      {id:'backups',label:'Upgrade backups',path:'/home/t3/.t3/backups',bytes:gaps() ? 24576 : 13.6*GB,incomplete:Boolean(gaps())},
       {id:'history',label:'Threads & agent data',path:'/home/t3/.t3/userdata',bytes:2.4*GB},
       {id:'workspace',label:'Projects',path:'/workspace/a-project-with-a-long-name/local-application-state',bytes:22*GB}] });
   const answer = (body,status=200) => ({body,status});

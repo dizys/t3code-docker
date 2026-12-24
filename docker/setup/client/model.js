@@ -2054,7 +2054,10 @@ const T3Model = (() => {
       title: rawDisk.usedPercent >= 90 ? t('Disk space is nearly full') : rawDisk.usedPercent >= 80 ? t('Disk space is running low') : t('Filesystem space'),
     } : null;
     return {
-      ...storage, operation, disk, cacheRows, dataRows, ids, cleanableBytes, cacheBytes, cachePolicies,
+      ...storage, operation, disk, cacheRows, dataRows, ids,
+      gapSizes: categories.filter((item) => item.incomplete).map((item) => item.label),
+      gapCaches: cacheRows.filter((item) => item.incomplete).map((item) => item.label),
+      cleanableBytes, cacheBytes, cachePolicies,
       busy: Boolean(operation && operation.state === 'running'),
       loading: !storage.at, refreshing: Boolean(storage.refreshing),
       checked: storage.at ? t('Checked {when}', { when: relTime(storage.at, now) }) : t('Not measured yet'),

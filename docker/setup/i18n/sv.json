@@ -583,6 +583,7 @@
   "Copy instead, and keep the originals": "Kopiera i stället och behåll originalen",
   "Copy items": "Kopiera objekt",
   "Copy link": "Kopiera länk",
+  "Copy listed paths": "Kopiera sökvägarna i listan",
   "Copy name": "Kopiera namn",
   "Copy path": "Kopiera sökväg",
   "Copy paths": "Kopiera sökvägar",
@@ -1656,6 +1657,7 @@
   "Not a {git} repository": "Inte ett {git}-repository",
   "Not added": "Inte tillagd",
   "Not added yet": "Inte tillagd än",
+  "Not affected": "Påverkas inte",
   "Not answering": "Svarar inte",
   "Not assigned": "Inte tilldelad",
   "Not attempted before first start stopped.": "Inte försökt innan första starten stoppades.",
@@ -2550,7 +2552,7 @@
   "Settings → Source Control": "Inställningar → Versionshantering",
   "Setup": "Konfiguration",
   "Setup console": "Konfigurationskonsol",
-  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "Konfiguration har inte behörighet att läsa innehållet. Storlekar markerade med ≥ är minimivärden, och den automatiska rensningen hoppar bara över de cacheminnen som påverkas.",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "Konfiguration har inte behörighet att läsa innehållet, så storlekar som inkluderar dem är minimivärden.",
   "Setup failure details": "Detaljer om konfigurationsfel",
   "Setup failures": "Konfigurationsfel",
   "Setup is taking longer than expected": "Konfiguration tar längre tid än väntat",
@@ -2749,6 +2751,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "Loggar ut {agent} från din {label}-prenumeration på den här servern. Andra leverantörer och nycklar i miljön finns kvar.",
   "Size not measured": "Storleken är inte mätt",
   "Sizes appear as folders are measured.": "Storlekar visas allteftersom mappar mäts.",
+  "Sizes marked ≥": "Storlekar med ≥",
+  "Sizes marked ≥ don’t include them.": "Storlekar markerade med ≥ inkluderar dem inte.",
   "Sizes view": "Storleksvy",
   "Skill Markdown copied": "Färdighetens Markdown kopierad",
   "Skill actions": "Färdighetsåtgärder",
@@ -2772,6 +2776,7 @@
   "Skills that mention {name}, from {page}.": "Färdigheter som nämner {name}, från {page}.",
   "Skills use it, so it can’t change later.": "Färdigheter använder det, så det kan inte ändras senare.",
   "Skip to {skill}": "Hoppa till {skill}",
+  "Skips {names}": "Hoppar över {names}",
   "Snapshot expired": "Ögonblicksbilden har gått ut",
   "Snapshot held for 10 minutes": "Ögonblicksbild sparas i 10 minuter",
   "Snapshot of {version}, held for 10 minutes": "Ögonblicksbild av {version}, sparas i 10 minuter",
@@ -3151,6 +3156,7 @@
   "Three tests are already running. Wait for one to finish.": "Tre tester körs redan. Vänta tills ett är klart.",
   "Time limit": "Tidsgräns",
   "Timed out": "Tidsgränsen överskreds",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "För att mäta dem gör du dem läsbara för användaren {user} från värden och uppdaterar sedan Lagring.",
   "Toggle details panel": "Växla detaljpanelen",
   "Toggle selection": "Växla markering",
   "Token": "Token",
@@ -4211,6 +4217,10 @@
   "{count} more items": {
     "one": "{count} objekt till",
     "other": "{count} objekt till"
+  },
+  "{count} more locations aren’t listed.": {
+    "one": "{count} plats till visas inte i listan.",
+    "other": "{count} platser till visas inte i listan."
   },
   "{count} more need attention": "{count} till behöver uppmärksamhet",
   "{count} more updates": {

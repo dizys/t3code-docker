@@ -572,6 +572,7 @@
   "Copy instead, and keep the originals": "원본을 유지하고 복사하기",
   "Copy items": "항목 복사",
   "Copy link": "링크 복사",
+  "Copy listed paths": "표시된 경로 복사",
   "Copy name": "이름 복사",
   "Copy path": "경로 복사",
   "Copy paths": "경로 복사",
@@ -1624,6 +1625,7 @@
   "Not a {git} repository": "{git} 저장소가 아닙니다",
   "Not added": "추가되지 않음",
   "Not added yet": "아직 추가되지 않음",
+  "Not affected": "영향 없음",
   "Not answering": "응답 없음",
   "Not assigned": "할당되지 않음",
   "Not attempted before first start stopped.": "첫 시작이 중지되기 전에 시도되지 않았습니다.",
@@ -2499,7 +2501,7 @@
   "Settings → Source Control": "설정 → 소스 제어",
   "Setup": "설정 도우미",
   "Setup console": "설정 도우미 콘솔",
-  "Setup doesn’t have permission to look inside. Sizes marked ≥ are minimums, and automatic cleanup skips only the caches this affects.": "설정 도우미에 이 폴더의 내용을 볼 권한이 없습니다. ≥로 표시된 크기는 최솟값이며, 자동 정리는 영향을 받는 캐시만 건너뜁니다.",
+  "Setup doesn’t have permission to look inside, so sizes that include them are minimums.": "설정 도우미에 내용을 볼 권한이 없어, 이 폴더를 포함하는 크기는 최솟값입니다.",
   "Setup failure details": "설정 도우미 오류 세부 정보",
   "Setup failures": "설정 도우미 오류",
   "Setup is taking longer than expected": "설정 도우미를 여는 데 예상보다 오래 걸립니다",
@@ -2689,6 +2691,8 @@
   "Signs {agent} out of your {label} subscription on this server. Other providers and keys in the environment stay in place.": "이 서버의 {agent}을(를) {label} 구독에서 로그아웃합니다. 다른 제공자와 환경의 키는 유지됩니다.",
   "Size not measured": "크기 미측정",
   "Sizes appear as folders are measured.": "폴더 측정이 끝나는 대로 크기가 표시됩니다.",
+  "Sizes marked ≥": "≥로 표시된 크기",
+  "Sizes marked ≥ don’t include them.": "≥로 표시된 크기에는 포함되지 않습니다.",
   "Sizes view": "크기 보기",
   "Skill Markdown copied": "스킬 Markdown 복사됨",
   "Skill actions": "스킬 작업",
@@ -2712,6 +2716,7 @@
   "Skills that mention {name}, from {page}.": "{page}에서 {name}을(를) 언급한 스킬입니다.",
   "Skills use it, so it can’t change later.": "스킬에서 사용하므로 나중에 변경할 수 없습니다.",
   "Skip to {skill}": "{skill}로 건너뛰기",
+  "Skips {names}": "건너뜀: {names}",
   "Snapshot expired": "스냅샷 만료됨",
   "Snapshot held for 10 minutes": "스냅샷 10분간 보관",
   "Snapshot of {version}, held for 10 minutes": "{version} 스냅샷 10분간 보관",
@@ -3089,6 +3094,7 @@
   "Three tests are already running. Wait for one to finish.": "이미 테스트 3개가 실행 중입니다. 하나가 끝날 때까지 기다리세요.",
   "Time limit": "시간 제한",
   "Timed out": "시간 초과",
+  "To measure them, make them readable to the {user} user from the host, then refresh Storage.": "크기를 측정하려면 호스트에서 {user} 사용자가 읽을 수 있게 한 다음 저장소를 새로 고치세요.",
   "Toggle details panel": "세부 정보 패널 표시 전환",
   "Toggle selection": "선택 상태 전환",
   "Token": "토큰",
@@ -4086,6 +4092,9 @@
   },
   "{count} more items": {
     "other": "외 {count}개 항목"
+  },
+  "{count} more locations aren’t listed.": {
+    "other": "목록에 없는 위치가 {count}곳 더 있습니다."
   },
   "{count} more need attention": "추가로 {count}개 확인 필요",
   "{count} more updates": {

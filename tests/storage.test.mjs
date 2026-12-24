@@ -297,10 +297,11 @@ test("folders that cannot be read are named and hold back only the caches they t
   unreadable = [backup, path.join(f.go, "aa")];
   assert.deepEqual(await idleRun(), ["/bin/node"], "only the cache with a gap waits");
   assert.equal(f.manager.snapshot().error, null);
-  assert.deepEqual(f.manager.snapshot().unreadable, { count: 2, paths: unreadable });
+  assert.deepEqual(f.manager.snapshot().unreadable, { count: 2, folders: 2, groups: [
+    { folder: f.go, count: 1, names: ["aa"] }, { folder: path.join(f.home, ".t3/backups"), count: 1, names: ["update-v1"] }] });
   assert.deepEqual(["go", "npm", "backups", "workspace", "other-home"].map((id) => Boolean(row(id).incomplete)), [true, false, true, false, false]);
   const lines = []; assert.equal(await runStorageCli(["status"], { create: () => f.manager, out: (line) => lines.push(line) }), 0);
-  assert.match(lines.join("\n"), /Upgrade backups\s+at least 1\.0 GB/); assert.match(lines.join("\n"), /2 folders could not be read, .*\n  .*update-v1/);
+  assert.match(lines.join("\n"), /Upgrade backups\s+at least 1\.0 GB/); assert.match(lines.join("\n"), /2 folders could not be read, .*\n(?:.*\n)*  .*backups\/\n    update-v1/);
 
   // A later scan that fails keeps the old sizes, which are no basis for cleanup.
   unreadable = "fail"; assert.deepEqual(await idleRun(), []); assert.match(f.manager.snapshot().error, /scan failed/);
@@ -313,8 +314,13 @@ test("folders that cannot be read are named and hold back only the caches they t
 
   unreadable = [path.join(f.home, "private")];
   await f.manager.refresh(); assert.equal(row("other-home").incomplete, true); assert.equal(row("backups").incomplete, undefined);
-  unreadable = Array.from({ length: 30 }, (_, i) => path.join(f.home, `private-${i}`));
-  await f.manager.refresh(); assert.equal(f.manager.snapshot().unreadable.count, 30); assert.equal(f.manager.snapshot().unreadable.paths.length, 20);
+  // Thousands in one place never crowd out the others, and the payload stays small.
+  unreadable = [...Array.from({ length: 3000 }, (_, i) => path.join(f.home, `private/folder-${i}`)),
+    ...Array.from({ length: 30 }, (_, i) => path.join(f.home, `place-${String(i).padStart(2, "0")}/closed`))];
+  await f.manager.refresh(); const many = f.manager.snapshot().unreadable;
+  assert.deepEqual([many.count, many.folders, many.groups.length], [3030, 31, 20]);
+  assert.deepEqual([many.groups[0].count, many.groups[0].names.length, many.groups[1].names], [3000, 12, ["closed"]]);
+  assert.ok(JSON.stringify(many).length < 8192);
 });
 
 for (const reused of [false, true]) test(`maintenance heals a ${reused ? "recycled" : "dead"} PID without a status poll`, async (t) => {

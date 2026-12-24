@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServicesFixtures } from '../scripts/lib/services-fixtures.mjs';
 
-async function fixture(t, domain) {
-  const services = await createServicesFixtures();
+async function fixture(t, domain, options) {
+  const services = await createServicesFixtures(options);
   t.after(() => services.close());
   const request = async (route, input = {}) => {
     const result = await services.respond('POST', new URL('/__setup/services' + route, 'http://fixture.invalid'), input);
@@ -58,4 +58,23 @@ test('an execution change still restarts the custom service', async t => {
   const current = await f.row();
   assert.deepEqual(current.config.argv, ['--version']);
   assert.notEqual(current.observation.run.runId, original.observation.run.runId);
+});
+
+test('saving the same Vault reference restarts the service only when the token revision changes', async t => {
+  let revision = 'first';
+  const f = await fixture(t, 'user', {
+    secrets: async config => ({ receipts: Object.entries(config.secrets).map(([name, id]) => ({ name, id, revision })) }),
+  });
+  const configuration = { ...f.configuration, secrets: { API_TOKEN: 'api-token' } };
+  assert.equal((await f.apply('edit', configuration)).state, 'succeeded');
+  const original = await f.row();
+
+  revision = 'rotated';
+  assert.equal((await f.apply('edit', configuration)).state, 'succeeded');
+  const current = await f.row();
+  assert.equal(current.secretReceipts[0].revision, revision);
+  assert.notEqual(current.observation.run.runId, original.observation.run.runId);
+
+  assert.equal((await f.apply('edit', configuration)).state, 'succeeded');
+  assert.equal((await f.row()).observation.run.runId, current.observation.run.runId);
 });

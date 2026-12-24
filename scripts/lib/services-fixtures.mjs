@@ -9,7 +9,7 @@ import { createController } from '../../docker/services/controller.mjs';
 import { createServicesAPI } from '../../docker/services/client.mjs';
 import { publicKeys } from '../../docker/services/system.mjs';
 import { TAILSCALE_COMPOSE, EXIT_NODE_COMPOSE } from '../../docker/services/tailscale-networking.mjs';
-export async function createServicesFixtures() {
+export async function createServicesFixtures({ secrets } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-services-ui-'));
   const controllers = {}, stores = {}, running = new Map();
   let tailnet = { state: 'NeedsLogin', ips: [], authUrl: null };
@@ -21,7 +21,7 @@ export async function createServicesFixtures() {
       stop: async id => { running.set(domain + id, false); },
     };
     const catalogue = { services: Object.fromEntries(['openssh', 'tailscale', 'cloudflared'].map(id => [id, { id, name: id, version: 'fixture-version', payloads: (id === 'openssh' ? ['openssh-server', 'libwrap0', 'libwtmpdb0', 'libtalloc2'] : [id]).map(name => ({ bytes: 2048, name, sha256: 'fixture-digest', url: 'https://example.invalid/' + name })) }])) };
-    controllers[domain] = createController({ store, supervisor, boot: 'fixture', reservedPorts: [3773, 3774],
+    controllers[domain] = createController({ store, supervisor, secrets, boot: 'fixture', reservedPorts: [3773, 3774],
       networking: domain === 'system' ? {
         requirements: async () => ({ ready: true, checks: ['Deployment opt-in', 'TUN device', 'NET_ADMIN capability', 'Writable deployment DNS', 'Kernel firewall'].map((label, id) => ({ id: String(id), label, ok: true })), compose: TAILSCALE_COMPOSE, message: 'This deployment supports full networking.', exitNode: { ready: true, ipv6: false, checks: [{ id: 'forwarding', label: 'IPv4 forwarding', ok: true }], compose: EXIT_NODE_COMPOSE, message: 'This deployment can forward exit-node traffic. IPv6 traffic is not forwarded.' } }),
         validate: async () => {}, prepare: async () => {}, stopped: async () => {}, disconnected: async () => {}, orphaned: async () => {},

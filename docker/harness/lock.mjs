@@ -121,8 +121,9 @@ export async function acquireLock(ctx, { id, operation }) {
       acquired: true,
       holder,
       // Never rejects: callers release in `finally`, where an error would hide
-      // the finished operation. If the directory lock is unavailable, releasing
-      // our own lock still beats leaving it held by a live process.
+      // the finished operation. Without the directory lock, removing our file
+      // is safe only while nobody can judge it stale by age, because a taker
+      // could otherwise delete its successor. An older one expires by itself.
       release: async () => {
         const remove = async () => {
           const current = await readLock(ctx);
@@ -130,7 +131,7 @@ export async function acquireLock(ctx, { id, operation }) {
           try { await ctx.fs.unlink(ctx.lockPath); } catch { /* already gone */ }
         };
         try { await ctx.fs.withDirectoryLock(path.dirname(ctx.lockPath), remove); }
-        catch { await remove(); }
+        catch { if (ctx.now() - holder.startedAt < ctx.lockStaleMs / 2) await remove(); }
       },
     };
   }

@@ -7,6 +7,8 @@
 // credential preservation are exercised deterministically, with no container
 // and no network.
 import assert from "node:assert/strict";
+import { promises as fsp } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -1784,15 +1786,31 @@ test("Cursor gets a link on the t3 PATH exactly while it is installed", async ()
   assert.equal(fs.links.has(link), false, "gone with the install");
 });
 
-test("releasing the lock succeeds when the directory lock is unavailable", async () => {
-  const fs = new MemoryFs();
-  const ctx = { fs, lockPath: "/state/harness.lock", pid: 1, now: () => 1_700_000_000_000, lockStaleMs: 60_000, isAlive: () => true, startTimeOf: () => "100" };
-  const held = await lock.acquireLock(ctx, { id: "claude", operation: "install" });
-  assert.equal(held.acquired, true);
-  fs.withDirectoryLock = async () => { throw new Error("spawn /usr/bin/flock EAGAIN"); };
-  await held.release();
-  assert.equal(await lock.liveHolder(ctx), null);
-  assert.equal((await lock.acquireLock(ctx, { id: "codex", operation: "install" })).acquired, true);
+test("a release without the directory lock removes only a lock nobody can take over", async () => {
+  for (const [age, released] of [[1_000, true], [59_000, false]]) {
+    const fs = new MemoryFs();
+    let now = 1_700_000_000_000;
+    const ctx = { fs, lockPath: "/state/harness.lock", pid: 1, now: () => now, lockStaleMs: 60_000, isAlive: () => true, startTimeOf: () => "100" };
+    const held = await lock.acquireLock(ctx, { id: "claude", operation: "install" });
+    assert.equal(held.acquired, true);
+    fs.withDirectoryLock = async () => { throw new Error("spawn /usr/bin/flock EAGAIN"); };
+    now += age;
+    await held.release();
+    assert.equal(await lock.liveHolder(ctx) === null, released);
+  }
+});
+
+test("the directory lock excludes other holders and gives up on a stuck one", async (t) => {
+  const { createFs } = await import("../docker/harness/io.mjs");
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "t3-directory-lock-"));
+  t.after(() => fsp.rm(dir, { recursive: true, force: true }));
+  const fs = createFs();
+  let entered = false;
+  await fs.withDirectoryLock(dir, async () => {
+    await assert.rejects(fs.withDirectoryLock(dir, async () => { entered = true; }), /Cannot lock/);
+  });
+  assert.equal(entered, false);
+  assert.equal(await fs.withDirectoryLock(dir, async () => "free"), "free");
 });
 
 test("breaking a stale lock never deletes one another process just took", async () => {

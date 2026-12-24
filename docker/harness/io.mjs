@@ -109,10 +109,11 @@ export function createFs() {
     stat: (path) => fsp.stat(path),
     async withDirectoryLock(dir, action) {
       // flock shares our open file description via fd 3. The lock survives
-      // the helper's exit and the kernel releases it even if Node dies.
+      // the helper's exit and the kernel releases it even if Node dies. It is
+      // only ever held for a moment, so give up rather than wait forever.
       const handle = await fsp.open(dir, "r");
       try {
-        const child = spawn("/usr/bin/flock", ["-x", "3"], {
+        const child = spawn("/usr/bin/flock", ["-x", "-w", "3", "3"], {
           stdio: ["ignore", "ignore", "inherit", handle.fd],
         });
         const [code] = await once(child, "exit");

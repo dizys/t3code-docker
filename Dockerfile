@@ -235,7 +235,9 @@ RUN set -eux; \
         clang lld cmake pkg-config gdb \
         ffmpeg imagemagick \
         postgresql-client redis-tools \
-        # Additional development dependencies allowing the PHP toolchain.
+        # mise builds PHP from source, and people in the container cannot add
+        # system packages. These are what its PHP plugin compiles against;
+        # libgd-dev gives GD its JPEG, WebP and FreeType support.
         autoconf bison re2c \
         libxml2-dev libssl-dev libonig-dev libicu-dev \
         libcurl4-openssl-dev libsqlite3-dev libreadline-dev \

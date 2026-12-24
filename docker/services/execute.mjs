@@ -16,6 +16,8 @@ const p = paths(domain), store = openStore(p.root, { domain }), resource = store
 let child;
 try {
   if (!resource?.config || !resource.enabled || resource.stoppedBoot === containerBoot()) process.exit(125);
+  const attempt = { runId, pid: process.pid, boot: containerBoot(), revision: resource.revision };
+  store.setMeta("run:" + id, attempt);
   let command, masks = [];
   if (domain === "user") {
     const tools = createUserTools({ home: p.home, stateHome: p.root, dataDir: process.env.MISE_DATA_DIR });
@@ -30,7 +32,7 @@ try {
     command = await systemCommand(resource, p);
     masks = command.masks || [];
   }
-  const run = { runId, pid: process.pid, boot: containerBoot(), startedAt: Date.now(), revision: resource.revision, receipt: resource.receipt };
+  const run = { ...attempt, startedAt: Date.now(), receipt: resource.receipt };
   const out = logWriter(p.root, id, runId, "stdout", masks), err = logWriter(p.root, id, runId, "stderr", masks);
   child = spawn(command.executable, command.argv, { cwd: resource.config.cwd || "/", env: command.env, stdio: ["ignore", "pipe", "pipe"] });
   child.once("spawn", () => store.setMeta("run:" + id, { ...run, payloadPid: child.pid }));

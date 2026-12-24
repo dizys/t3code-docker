@@ -275,7 +275,7 @@ test("opt-in budget maintenance waits for ten quiet minutes and stops for build 
   await f.manager.refresh(); await f.manager.maintain(); assert.equal(f.calls.length, 0);
   await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
   clock += 599999; await f.manager.maintain(); assert.equal(f.calls.length, 0);
-  busy = true; clock++; await f.manager.maintain(); assert.equal(f.calls.length, 0);
+  busy = true; clock++; await f.manager.maintain(); assert.deepEqual(f.calls.map(({ args }) => args[0]), ["/bin/node"]);
   busy = false; clock += 600000; await f.manager.maintain(); assert.equal(f.calls.length, 2);
   assert.equal(f.manager.snapshot().operation.automatic, true);
 });
@@ -382,7 +382,7 @@ test("reconciliation re-reads under the cleanup lock and preserves a newer live 
 });
 
 test("package commands executed through node and Go compiler processes block cleanup", () => {
-  for (const args of [["node", "/tools/npm-cli.js", "ci"], ["pnpm", "install"], ["yarn", "add", "foo"], ["bun", "install"], ["/go/pkg/tool/linux/compile", "-o", "obj"],
+  for (const args of [["npm install"], ["npm exec tool"], ["node", "/tools/npx-cli.js", "tool"], ["node", "/tools/npm-cli.js", "ci"], ["pnpm", "install"], ["yarn", "add", "foo"], ["bun", "install"], ["/go/pkg/tool/linux/compile", "-o", "obj"],
     ["uv", "pip", "install", "requests"], ["uv", "sync"], ["pip", "install", "x"], ["pip3", "download", "x"], ["cargo", "build"], ["cargo", "fetch"], ["rustc", "--crate-name", "x"],
     ["deno", "run", "main.ts"], ["mise", "install"], ["mise", "up"], ["bunx", "prettier"], ["go", "build", "./..."]]) assert.equal(buildsOrInstallsRunning({ complete: true, processes: [{ args }] }), true, args.join(" "));
   for (const args of [["node", "server.mjs"], ["mise", "ls"], ["mise", "cache", "path"], ["cargo", "--version"], ["uv", "--version"], ["git", "status"]]) assert.equal(buildsOrInstallsRunning({ complete: true, processes: [{ args }] }), false, args.join(" "));
@@ -625,4 +625,84 @@ test("one preview sizes every selected cache with a single measurement", async (
   assert.deepEqual(seen[0].sort(), [f.go, path.join(f.npm, "_cacache"), uv].sort());
   assert.ok(preview.caches.every((row) => row.eligible));
   assert.equal(preview.estimatedBytes, 3 * 8192);
+});
+
+test("automatic cleanup rechecks fresh sizes independently under the lock", async (t) => {
+  let clock = 1000, direct = false;
+  const f = await fixture(t, { now: () => clock, measure: async (roots) => ({
+    sizes: Object.fromEntries(roots.map((p) => [p, direct && p.endsWith("go-build") ? 42 : GB])), partial: false,
+  }) });
+  await f.manager.setPolicy({ ...DEFAULT_POLICY, automatic: true, goBudgetBytes: GB / 4, npmBudgetBytes: GB / 4 });
+  await f.manager.refresh();
+  direct = true;
+  clock += 600_000;
+  await f.manager.maintain();
+  assert.deepEqual(f.calls.map(({ args }) => args[0]), ["/bin/node"]);
+  assert.deepEqual(f.manager.snapshot().operation.ids, ["npm"]);
+});
+
+test("daily stale cleanup requires opt-in, a complete process check and exact disposable files", async (t) => {
+  const day = 86_400_000;
+  let clock = Date.now() + 10 * day, complete = false, checks = 0;
+  const f = await fixture(t, { now: () => clock });
+  const tmp = f.base.temporary;
+  const compile = path.join(f.home, ".cache/t3code/compile-cache");
+  const version = (v) => path.join(compile, v + "-x64-310b2ce3-" + process.getuid());
+  const old = version("v20.1.2");
+  const probe = (suffix) => path.join(tmp, "t3-storage-bun-" + suffix);
+  const write = async (dir, name, body) => {
+    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(dir, name), body);
+  };
+  const marker = '{"private":true}\n';
+  const magic = Buffer.from("b2dbdf8a", "hex");
+  for (const suffix of ["abcdef", "active", "custom", "recent", "extras"]) await write(probe(suffix), "package.json", marker);
+  await write(probe("custom"), "package.json", "my project");
+  await write(probe("extras"), "credentials", "keep");
+  await fs.utimes(path.join(probe("recent"), "package.json"), new Date(clock), new Date(clock));
+  await write(old, "1234abcd", magic);
+  await write(old, "1234abce", "keep");
+  await write(old, "1234abcf", magic);
+  await fs.link(path.join(old, "1234abcf"), path.join(tmp, "shared"));
+  await write(version(process.version), "1234abcd", magic);
+  await write(f.workspace, "1234abcd", magic);
+  await fs.symlink(f.workspace, version("v18.1.2"));
+  await fs.symlink(path.join(f.workspace, "1234abcd"), path.join(old, "deadbeef"));
+  const intervals = t.mock.method(globalThis, "setInterval", () => ({ unref() {} }));
+  const manager = createStorageManager({ ...f.base, intervalMs: undefined,
+    env: { ...f.env, T3_STORAGE_STALE_DAYS: "7", T3_STORAGE_SCAN_INTERVAL_MINUTES: "0" },
+    processes: async ({ includeOpenFiles } = {}) => {
+      assert.equal(includeOpenFiles, true);
+      checks++;
+      return { complete, processes: [{ args: ["node"], openFiles: [path.join(probe("active"), "package.json")] }] };
+    } });
+  t.after(() => manager.stop());
+  const [tick, delay] = intervals.mock.calls[0].arguments;
+  assert.equal(delay, 60_000);
+  await manager.refresh();
+  clock += 600_000;
+  await tick();
+  assert.equal(checks, 0);
+  await manager.setPolicy({ ...DEFAULT_POLICY, automatic: true });
+  await tick();
+  assert.equal(checks, 1);
+  await fs.access(probe("abcdef"));
+  complete = true;
+  clock += 3_600_000;
+  await tick();
+  await assert.rejects(fs.access(probe("abcdef")), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(old, "1234abcd")), { code: "ENOENT" });
+  for (const suffix of ["active", "custom", "recent", "extras"]) await fs.access(path.join(probe(suffix), "package.json"));
+  for (const file of ["1234abce", "1234abcf", "deadbeef"]) await fs.access(path.join(old, file));
+  await fs.access(path.join(version(process.version), "1234abcd"));
+  await fs.access(path.join(f.workspace, "1234abcd"));
+  await write(probe("second"), "package.json", marker);
+  clock += day - 1;
+  await tick();
+  assert.equal(checks, 2);
+  await fs.access(probe("second"));
+  clock++;
+  await tick();
+  assert.equal(checks, 3);
+  await assert.rejects(fs.access(probe("second")), { code: "ENOENT" });
 });

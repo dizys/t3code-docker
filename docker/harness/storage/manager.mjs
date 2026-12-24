@@ -10,6 +10,7 @@ import * as lock from "../lock.mjs";
 import { DEFAULT_POLICY, policyPath, policyRevision, readPolicy, storageStateDir, validatePolicy, writeStorageJson } from "./policy.mjs";
 import { buildsOrInstallsRunning, checkCachePath, countProjects, detectCaches, filesystemUsage, inside, measureStorage, mountSource, processSnapshot } from "./system.mjs";
 import { CACHES, CACHE_IDS, cacheLabel, cacheTarget, cacheSafety, cacheCommand, cacheFingerprint, validCacheIds } from "./caches.mjs";
+import { pruneStaleFiles } from "./stale.mjs";
 import { createFilesSizesIndex } from "./files-sizes.mjs";
 export { CACHE_IDS, cacheLabel } from "./caches.mjs";
 
@@ -74,7 +75,11 @@ export function createStorageManager(options = {}) {
   const previews = new Map();
   const safetyContext = { userHome, env, stateRoot, workspace, io, checkPath };
   const cachePolicies = CACHES.map(({ id, label, icon, budgetKey, defaultGB }) => ({ id, label, icon, budgetKey, defaultBytes: defaultGB * 1_000_000_000 }));
-  let lastActivityAt = now();
+  const lastActivity = new Map();
+  const markActive = (ids) => { for (const id of ids) lastActivity.set(id, now()); };
+  markActive(CACHE_IDS);
+  const days = Number(env.T3_STORAGE_STALE_DAYS);
+  let nextSweep = now() + IDLE_MS;
   let facts = { at: null, refreshing: false, disk: null, categories: [], cleanableBytes: 0,
     volumeKind: null, workspaceKind: null, volumeBytes: null, workspaceProjects: null,
     volumeName: null, stateVolumeName: null, workspaceVolumeName: null,
@@ -184,9 +189,9 @@ export function createStorageManager(options = {}) {
         categories.push(row("workspace", "Projects", workspace, "Source code, dependencies, and local application data."));
         categories.push(row("temporary", "Temporary files", temporary, "Files created by tools and tests. Projects own their cleanup."));
         if (hidden) {
-          const oldBytes = facts.categories.filter((item) => item.kind === "cache").reduce((sum, item) => sum + item.bytes, 0);
-          const newBytes = categories.filter((item) => item.kind === "cache").reduce((sum, item) => sum + item.bytes, 0);
-          if (newBytes > oldBytes) lastActivityAt = now();
+          for (const row of categories) {
+            if (row.kind === "cache" && row.bytes > (facts.categories.find((old) => old.id === row.id)?.bytes ?? 0)) markActive([row.id]);
+          }
         }
         facts.categories = categories;
         facts.cleanableBytes = categories.filter((item) => item.cleanable).reduce((sum, item) => sum + item.bytes, 0);
@@ -215,7 +220,7 @@ export function createStorageManager(options = {}) {
         return errorResult("stale-policy", "Storage preferences changed elsewhere. Reload the latest preferences before saving.");
       }
       await writeStorageJson(policyFile, policy, io);
-      facts.policy = policy; facts.policyError = null; lastActivityAt = now();
+      facts.policy = policy; facts.policyError = null; markActive(CACHE_IDS);
       return { ok: true, policy, policyRevision: policyRevision(policy) };
     } catch { return errorResult("write-failed", "Storage preferences could not be saved. Try again."); }
     finally { await held.release(); }
@@ -289,33 +294,50 @@ export function createStorageManager(options = {}) {
       const activity = await processes();
       if (!activity.complete) return errorResult("unavailable", "Tool activity could not be checked. Cleanup is paused.");
       if (buildsOrInstallsRunning(activity, ids)) {
-        lastActivityAt = now();
+        markActive(ids);
         return errorResult("busy", "A build or package installation is running. Try again when it finishes.");
       }
-      const selected = [];
+      let selected = [];
       for (const id of ids) {
         const cache = caches[id];
         const target = cacheTarget(id, caches), guard = await cacheSafety(id, caches, safetyContext);
+        if (automatic && !guard.safe) continue;
         if (!guard.safe) return errorResult(token === undefined ? "unavailable" : "stale-preview", guard.detail || "This cache cannot be cleaned safely. Review it again.");
         const fingerprint = cacheFingerprint(id, caches, guard);
         if (preview && preview.approved.get(id) !== fingerprint) return errorResult("stale-preview", "A cache location changed after this review. Check the new locations before cleaning them.");
         selected.push({ id, bytes: 0, target, fingerprint, ...cache });
       }
-      if (token !== undefined) previews.delete(token);
-      {
+      if (!selected.length) return;
+      const start = async () => {
+        if (token !== undefined) previews.delete(token);
         operation = { id: randomUUID(), ids, state: "running", phase: "checking", automatic, pid: ctx.pid,
           startTime: ctx.startTimeOf(ctx.pid), startedAt: now(), finishedAt: null,
           estimatedBytes: facts.categories.filter((item) => ids.includes(item.id)).reduce((sum, item) => sum + item.bytes, 0),
           reclaimedBytes: null, removedCacheBytes: 0, byteMeaning: "cache-data", completedIds: [], remainingIds: [...ids], error: null };
         await report({});
         try { onStarted?.(structuredClone(operation)); } catch { /* listener */ }
-      }
+      };
+      if (!automatic) await start();
       // One traversal sizes every selected cache at once, instead of one `du`
       // per cache before each cleanup.
       {
         const measured = await measure(selected.map((entry) => entry.target));
         if (measured.partial) throw new Error("This cache could not be fully checked. Clean it from a terminal.");
         for (const entry of selected) entry.bytes = measured.sizes[entry.target] ?? 0;
+      }
+      if (automatic) {
+        await readPreferences();
+        if (stopped || facts.policyError || !facts.policy.automatic || facts.error) return;
+        selected = selected.filter(({ id, target, bytes }) => {
+          const { budgetKey } = CACHES.find((cache) => cache.id === id);
+          const row = facts.categories.find((item) => item.id === id);
+          return facts.policy.automaticCaches.includes(id) && row?.cleanable && !row.incomplete
+            && row.path === target && bytes > facts.policy[budgetKey] && bytes <= row.bytes
+            && now() - lastActivity.get(id) >= IDLE_MS;
+        });
+        if (!selected.length) return;
+        ids = selected.map(({ id }) => id);
+        await start();
       }
       const estimatedBytes = selected.reduce((sum, item) => sum + item.bytes, 0);
       await report({ estimatedBytes });
@@ -355,7 +377,7 @@ export function createStorageManager(options = {}) {
       if (operation) await report({ state: "failed", finishedAt: now(), error: error.message }).catch(() => {});
       return errorResult("failed", error.message || "Cleanup failed. Refresh and try again.");
     } finally {
-      lastActivityAt = now();
+      markActive(ids);
       if (scratch) await io.rm(scratch, { recursive: true, force: true }).catch(() => {});
       await held?.release();
       // Affected caches were already measured. Update the filesystem meter
@@ -418,10 +440,24 @@ export function createStorageManager(options = {}) {
       return facts.policy.automaticCaches.includes(item.id) && budgetKey && Number.isFinite(facts.policy[budgetKey]) && item.bytes > facts.policy[budgetKey];
     };
     const ids = facts.categories.filter((item) => item.cleanable && overBudget(item)).map((item) => item.id);
-    if (!ids.length) return;
-    if (buildsOrInstallsRunning(await processes(), ids)) { lastActivityAt = now(); return; }
-    if (now() - lastActivityAt < IDLE_MS) return;
-    return clean(ids, { automatic: true });
+    if (Number.isInteger(days) && days >= 7 && days <= 365 && now() >= nextSweep) {
+      nextSweep = now() + 60 * MINUTE_MS;
+      try {
+        const snapshot = await processes({ includeOpenFiles: true });
+        if (!stopped && snapshot.complete) {
+          const removed = await pruneStaleFiles({ userHome, temporary, workspace, stateRoot, snapshot, cutoff: now() - days * 86_400_000 });
+          nextSweep = now() + 86_400_000;
+          if (removed) console.info(`[storage] Removed ${removed} stale files.`);
+        }
+      } catch { console.warn("[storage] Stale file cleanup incomplete. Retrying in one hour."); }
+    }
+    if (!ids.length || stopped) return;
+    const snapshot = await processes();
+    const idle = ids.filter((id) => {
+      if (buildsOrInstallsRunning(snapshot, [id])) markActive([id]);
+      return now() - lastActivity.get(id) >= IDLE_MS;
+    });
+    if (idle.length) return clean(idle, { automatic: true });
   }
 
   async function previewVersions({ includePrevious = false } = {}) {
@@ -476,7 +512,7 @@ export function createStorageManager(options = {}) {
   // The CLI disables all timers explicitly. The environment setting controls
   // recursive inventory scans while leaving the disk meter and maintenance active.
   if (options.intervalMs !== 0) {
-    timers.push(setInterval(() => { void refreshDisk(); void maintain().catch(() => {}); }, MINUTE_MS));
+    timers.push(setInterval(() => { void refreshDisk(); return maintain().catch(() => { console.warn("[storage] Maintenance check failed."); }); }, MINUTE_MS));
   }
   timers.forEach((timer) => timer.unref?.());
   return { ready, refresh, snapshot, status, clean, previewClean, setPolicy, maintain, previewVersions, trimVersions,

@@ -44,7 +44,7 @@ async function startUpdateServer(t) {
   let logs = "";
   const child = spawn(process.execPath, [fileURLToPath(new URL("../docker/setup/server.mjs", import.meta.url))], {
     env: { ...process.env, HOME: home, T3CODE_HOME: path.join(home, ".t3"), CLAUDE_CONFIG_DIR: path.join(home, ".claude"), T3_WORKSPACE: root,
-      T3_SETUP_PORT: String(port), T3CODE_PORT: "1", T3_SETUP_KEY: "fixture", T3_SETUP_KEY_SOURCE: "env",
+      T3_STORAGE_SCAN_INTERVAL_MINUTES: "0", T3_SETUP_PORT: String(port), T3CODE_PORT: "1", T3_SETUP_KEY: "fixture", T3_SETUP_KEY_SOURCE: "env",
       T3_HARNESS_MODULE: harness, T3_INFRA_LAUNCHER: "/bin/false" },
     stdio: ["ignore", "pipe", "pipe"],
   });

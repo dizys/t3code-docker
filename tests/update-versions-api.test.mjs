@@ -11,7 +11,7 @@ import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-test("version routes refresh reopened pickers and detach reads after a manual check", { timeout: 15000 }, async (t) => {
+async function startUpdateServer(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "t3-update-versions-"));
   const home = path.join(root, "home");
   await fs.mkdir(home);
@@ -69,9 +69,33 @@ test("version routes refresh reopened pickers and detach reads after a manual ch
     headers: { "x-t3-setup-key": "fixture", "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  return { root, home, base, request, get logs() { return logs; } };
+}
+
+test("saving auto-update preferences replaces the file without changing an existing reader's copy", async (t) => {
+  const { home, request } = await startUpdateServer(t);
+  const file = path.join(home, ".t3/setup/auto-update.json");
+  const save = async (enabled) => {
+    const response = await request("/auto-update/policy", { providers: { enabled } });
+    assert.equal(response.status, 200);
+    return (await response.json()).policy;
+  };
+  const before = await save(true);
+  const reader = await fs.open(file);
+  t.after(() => reader.close());
+  const after = await save(false);
+  assert.equal(before.providers.enabled, true);
+  assert.equal(after.providers.enabled, false);
+  assert.deepEqual(JSON.parse(await reader.readFile("utf8")), before);
+  assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), after);
+});
+
+test("version routes refresh reopened pickers and detach reads after a manual check", { timeout: 15000 }, async (t) => {
+  const server = await startUpdateServer(t);
+  const { root, base, request } = server;
   const read = async (id, target = "harnesses") => {
     const response = await request(`/${target}/versions?id=${id}`);
-    assert.equal(response.status, 200, logs);
+    assert.equal(response.status, 200, server.logs);
     return response.json();
   };
   assert.equal((await fetch(base + "/harnesses/versions?id=claude")).status, 401);

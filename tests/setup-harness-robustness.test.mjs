@@ -31,6 +31,14 @@ function memoryFs({ failRename = false } = {}) {
       if (!files.has(file)) throw Object.assign(new Error(`ENOENT: ${file}`), { code: "ENOENT" });
       return files.get(file);
     },
+    async open(file, flag) {
+      await fs.writeFile(file, "", { flag });
+      return {
+        async writeFile(data) { files.set(file, data); },
+        async chmod() {},
+        async close() {},
+      };
+    },
     async writeFile(file, data, options = {}) {
       const flag = typeof options === "object" ? options.flag : undefined;
       if (flag === "wx" && files.has(file)) throw Object.assign(new Error("EEXIST"), { code: "EEXIST" });

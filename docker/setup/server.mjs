@@ -2867,8 +2867,7 @@ const server = createServer(async (req, res) => {
       try { input = JSON.parse((await readBody(req)) || "{}"); }
       catch { return sendJson(res, 400, { ok: false, error: "Use a valid auto-update policy." }); }
       try {
-        const { writeFile, mkdir, readFile } = await import("node:fs/promises");
-        autoPolicy = await AutoUpdate.writePolicy({ readFile, writeFile, mkdir }, STATE_DIR, input);
+        autoPolicy = await AutoUpdate.writePolicy(await contextFs(), STATE_DIR, input);
         recordEvent("auto.policy", (autoPolicy.providers.enabled || autoPolicy.toolchains.enabled || autoPolicy.skills.enabled || autoPolicy.t3.enabled) ? "Auto-update preferences saved" : "Auto-update turned off");
         return sendJson(res, 200, { ok: true, policy: autoPolicy });
       } catch (error) {

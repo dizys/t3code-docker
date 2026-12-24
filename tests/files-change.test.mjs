@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { promises as fs, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { filesFixture } from './lib/files-fixture.mjs';
 import { readText } from '../docker/setup/files/text.mjs';
@@ -88,4 +88,111 @@ test('exclusive rename normalizes GNU refused-replacement exits and verifies suc
  const {workspace}=await filesFixture(t),a=path.join(workspace,'source'),b=path.join(workspace,'taken');await fs.writeFile(a,'keep source');await fs.writeFile(b,'keep destination');
  const refusal=Object.assign(new Error('mv: not replacing destination'),{code:1});await assert.rejects(renameExclusive(a,b,{run:async()=>{throw refusal;}}),{code:'exists'});assert.equal(await fs.readFile(a,'utf8'),'keep source');assert.equal(await fs.readFile(b,'utf8'),'keep destination');
  const moved=path.join(workspace,'moved');await renameExclusive(a,moved,{run:async()=>{await fs.rename(a,moved);throw Object.assign(new Error('late CLI exit'),{code:1});}});assert.equal(await fs.readFile(moved,'utf8'),'keep source');assert.equal(await fs.stat(a).then(()=>true,()=>false),false);
+});
+
+for(const change of ['edit','replacement','nested edit','no change']){
+  test('cross-disk move with '+change+' after publication',async t=>{
+    const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+    const source=path.join(workspace,'source'),nested=change==='nested edit'||change==='no change';
+    if(nested)await fs.mkdir(source);
+    const file=nested?path.join(source,'file'):source;
+    await fs.writeFile(file,'original');
+    const replacement=path.join(workspace,'replacement');
+    if(change==='replacement')await fs.writeFile(replacement,'new file');
+
+    const forPath=guard.mounts.forPath;
+    guard.mounts.forPath=async(value,options)=>{
+      const facts=await forPath(value,options);
+      return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+    };
+    const add=jobs.add;
+    jobs.add=(kind,label,work,facts)=>add(kind,label,context=>work({...context,progress:update=>{
+      context.progress(update);
+      if(!update.publishedPaths||change==='no change')return;
+      if(change==='replacement')renameSync(replacement,file);
+      else writeFileSync(file,'edited after publication');
+    }}),facts);
+
+    const result=await changes.move({paths:[source],dest:home}),job=await jobs.settled(result.job);
+    assert.equal(await fs.readFile(path.join(home,path.relative(workspace,file)),'utf8'),'original');
+    if(change==='no change'){
+      assert.equal(job.state,'done',job.error);
+      assert.deepEqual(await fs.readdir(workspace),[]);
+    }else{
+      assert.equal(await fs.readFile(file,'utf8'),change==='replacement'?'new file':'edited after publication');
+      assert.equal(job.state,'failed');
+      assert.equal(job.code,'changed');
+      assert.match(job.error,/Published copies were kept/);
+    }
+  });
+}
+
+for(const kind of ['folders','files','a file and a folder']){
+  test('cross-disk move of '+kind+' that share a hard link removes every source',async t=>{
+    const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+    const forPath=guard.mounts.forPath;
+    guard.mounts.forPath=async(value,options)=>{
+      const facts=await forPath(value,options);
+      return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+    };
+    const a=path.join(workspace,'a'),b=path.join(workspace,'b');
+    const first=kind==='folders'?path.join(a,'file'):a,second=kind==='files'?b:path.join(b,'file');
+    if(kind==='folders')await fs.mkdir(a);
+    if(kind!=='files')await fs.mkdir(b);
+    await fs.writeFile(first,'shared');
+    await fs.link(first,second);
+
+    const result=await changes.move({paths:[a,b],dest:home}),job=await jobs.settled(result.job);
+    assert.equal(job.state,'done',job.error);
+    assert.deepEqual(await fs.readdir(workspace),[]);
+    for(const file of [first,second])assert.equal(await fs.readFile(path.join(home,path.relative(workspace,file)),'utf8'),'shared');
+  });
+}
+
+test('a change to one moved source keeps every source',async t=>{
+  const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+  const forPath=guard.mounts.forPath;
+  guard.mounts.forPath=async(value,options)=>{
+    const facts=await forPath(value,options);
+    return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+  };
+  const a=path.join(workspace,'a'),b=path.join(workspace,'b');
+  for(const dir of [a,b]){await fs.mkdir(dir);await fs.writeFile(path.join(dir,'file'),'original');}
+  const add=jobs.add;
+  jobs.add=(kind,label,work,facts)=>add(kind,label,context=>work({...context,progress:update=>{
+    context.progress(update);
+    if(update.publishedPaths?.length===2)writeFileSync(path.join(b,'file'),'edited after publication');
+  }}),facts);
+
+  const result=await changes.move({paths:[a,b],dest:home}),job=await jobs.settled(result.job);
+  assert.equal(job.state,'failed');
+  assert.equal(job.code,'changed');
+  assert.deepEqual((await fs.readdir(workspace)).sort(),['a','b']);
+  assert.equal(await fs.readFile(path.join(a,'file'),'utf8'),'original');
+  assert.equal(await fs.readFile(path.join(b,'file'),'utf8'),'edited after publication');
+});
+
+test('a moved source that cannot be put back is reported where it is now',async t=>{
+  const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+  const forPath=guard.mounts.forPath;
+  guard.mounts.forPath=async(value,options)=>{
+    const facts=await forPath(value,options);
+    return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+  };
+  const parent=path.join(workspace,'parent'),renamedParent=path.join(workspace,'renamed'),source=path.join(parent,'source');
+  await fs.mkdir(parent);await fs.writeFile(source,'original');
+  const rename=fs.rename;
+  t.mock.method(fs,'rename',async(from,to)=>{
+    await rename(from,to);
+    if(!to.includes('.t3-move-'))return;
+    await rename(parent,renamedParent);
+    await fs.writeFile(path.join(renamedParent,'source'),'new entry');
+  });
+
+  const result=await changes.move({paths:[source],dest:home}),job=await jobs.settled(result.job);
+  assert.equal(job.state,'failed');
+  const saved=/saved item at (.+?item)\./.exec(job.error)?.[1];
+  assert.ok(saved?.startsWith(renamedParent+path.sep),job.error);
+  assert.equal(await fs.readFile(saved,'utf8'),'original');
+  assert.equal(await fs.readFile(path.join(renamedParent,'source'),'utf8'),'new entry');
 });

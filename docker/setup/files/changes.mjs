@@ -5,6 +5,38 @@ import { fail, inside, normalizePath, validateName } from './paths.mjs';
 import { maybeStat, pathsOf, uniqueName, same, copyEntry, treeRevision, checkAbort, renameExclusive } from './entries.mjs';
 import { readText, EDIT_BYTES, statRevision } from './text.mjs';
 
+// Remove the originals of a finished cross-disk move. Every source is detached
+// before any is checked, so a new entry at a source name is never removed, and
+// all are checked before any is deleted: sources can share hard links, and
+// deleting one changes the ctime of the others.
+async function removeMovedSources(sources) {
+  const conflict='A source changed after copying.',held=[],renamed=new Map(),inode=stat=>`${stat.dev}:${stat.ino}`;
+  try{
+    for(const {pin,stat,before} of sources){
+      const dir=await fs.mkdtemp(path.join(path.dirname(pin.pinned),'.t3-move-')),entry={pin,stat,before,dir,item:path.join(dir,'item'),detached:false};held.push(entry);
+      // The rename replaces the ctime, so compare it immediately before. Another
+      // link to this inode may already carry the ctime of our own rename.
+      const now=await maybeStat(pin.pinned),moved=now&&renamed.get(inode(now));
+      if(!same(stat,moved&&moved.to===now.ctimeNs?{...now,ctimeNs:moved.from}:now))fail('changed',conflict);
+      try{await fs.rename(pin.pinned,entry.item);}
+      catch(error){if(error.code==='ENOENT')fail('changed',conflict);throw error;}
+      entry.detached=true;
+      const after=await fs.lstat(entry.item,{bigint:true});renamed.set(inode(after),{from:stat.ctimeNs,to:after.ctimeNs});
+    }
+    for(const {pin,item,before} of held){
+      const current=await treeRevision(item,{renamed});
+      if(current.identity!==before.identity||current.revision!==before.revision||await maybeStat(pin.pinned))fail('changed',conflict);
+    }
+    for(const entry of held){await fs.rm(entry.item,{recursive:true});entry.detached=false;}
+    for(const {pin} of held)if(await maybeStat(pin.pinned))fail('changed',conflict);
+  }catch(error){
+    const saved=[];
+    for(const {pin,dir,item,detached} of held)if(detached)try{await renameExclusive(item,pin.pinned);}catch{saved.push(path.join(await fs.realpath(path.dirname(pin.pinned)).catch(()=>pin.parent),path.basename(dir),'item'));}
+    if(saved.length)fail('changed','Check the source and the saved item at '+saved.join(', ')+'.');
+    throw error;
+  }finally{for(const {dir} of held)await fs.rmdir(dir).catch(()=>{});}
+}
+
 export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
   const undos=new Map(),requests=new Map();
   const rememberUndo=items=>{const token='undo_'+randomUUID();if(undos.size>=128)undos.delete(undos.keys().next().value);undos.set(token,{at:now(),items});return token;};
@@ -98,7 +130,7 @@ export function createChanges({policy,guard,trash,jobs,sizes,now=Date.now}) {
             await renameExclusive(item.stage,to.pin.pinned);output.push(to.path);publishedPaths.push(to.path);progress({publishedPaths:[...publishedPaths]});published=true;
           }
           published=true;
-          if(!copy)for(let index=0;index<staged.length;index++)await fs.rm(rows[index*2].pin.pinned,{recursive:true,force:false});
+          if(!copy)await removeMovedSources(staged.map((item,index)=>({...rows[index*2],before:item.before})));
           return {ok:true,paths:output,copied:copy?output.length:0,moved:copy?0:output.length};
         });
       }catch(error){if(published)error.message+=' Published copies were kept; check the destination before retrying.';throw error;}

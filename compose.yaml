@@ -43,9 +43,12 @@ services:
       # (Settings > Providers), where they stay isolated per instance and can
       # be marked sensitive - not in a variable every process here inherits.
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      # Password for the setup UI on port 3774, which mints pairing links on
-      # demand. Leave empty and the first start generates one, keeps it on the
-      # volume, and prints it to the log on every start.
+      # Password for the setup UI on port 3774, which mints pairing links.
+      # Leave this empty to generate a key on first start and save it on the volume.
+      # By default, the first start logs only the generated key's fingerprint.
+      # Run this command to read the key.
+      # docker compose exec t3code cat /home/t3/.t3/setup-key
+      # If you set T3CODE_HOME, read setup-key there instead.
       T3_SETUP_KEY: ${T3_SETUP_KEY:-}
       T3_SETUP_ENABLED: ${T3_SETUP_ENABLED:-1}
       # Serve the setup UI under a path prefix, so one public hostname can

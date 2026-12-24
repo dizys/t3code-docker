@@ -4,6 +4,7 @@
 // here. Production uses the real child process and real files; the unit tests
 // inject in-memory equivalents, so exact-version resolution, locking, and
 // failure recovery are exercised without touching mise or the host filesystem.
+import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { promises as fsp, readFileSync } from "node:fs";
 
@@ -106,6 +107,21 @@ export function createFs() {
     readlink: (path) => fsp.readlink(path),
     unlink: (path) => fsp.unlink(path),
     stat: (path) => fsp.stat(path),
+    async withDirectoryLock(dir, action) {
+      // flock shares our open file description via fd 3. The lock survives
+      // the helper's exit and the kernel releases it even if Node dies.
+      const handle = await fsp.open(dir, "r");
+      try {
+        const child = spawn("/usr/bin/flock", ["-x", "3"], {
+          stdio: ["ignore", "ignore", "inherit", handle.fd],
+        });
+        const [code] = await once(child, "exit");
+        if (code !== 0) throw new Error(`Cannot lock ${dir}`);
+        return await action();
+      } finally {
+        await handle.close();
+      }
+    },
     async exists(path) {
       try {
         await fsp.stat(path);

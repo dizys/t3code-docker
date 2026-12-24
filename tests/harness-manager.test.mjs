@@ -80,6 +80,14 @@ class MemoryFs {
     return [...names];
   }
 
+  directoryLock = { tail: Promise.resolve() };
+
+  withDirectoryLock(dir, action) {
+    const result = this.directoryLock.tail.then(action);
+    this.directoryLock.tail = result.catch(() => {});
+    return result;
+  }
+
   async mkdir(dirPath) {
     this.dirs.add(dirPath);
   }
@@ -1785,25 +1793,33 @@ test("breaking a stale lock never deletes one another process just took", async 
     pid,
     now: () => 1_700_000_000_000,
     lockStaleMs: 60_000,
-    isAlive: (candidate) => candidate === 1 || candidate === 2,
-    startTimeOf: (candidate) => (candidate === 1 || candidate === 2 ? "100" : null),
+    isAlive: (candidate) => [1, 2, 3].includes(candidate),
+    startTimeOf: (candidate) => [1, 2, 3].includes(candidate) ? "100" : null,
   });
   // A stale lock left by a process that is gone.
   fs.seedFile(lockPath, JSON.stringify({ pid: 99, token: "stale", id: "claude", operation: "install", startedAt: 1_700_000_000_000 }));
 
-  // B decides the lock is stale, but before it moves it, A breaks it too and
-  // takes the lock. B's move then catches A's live lock.
-  let interleaved = false;
+  // A wins after B reads the stale lock. Let C try as soon as B moves
+  // A's lock aside, or while B rechecks it if it stays in place.
+  let a, c;
+  const contend = () => lock.acquireLock(ctxFor(3, fs), { id: "cursor", operation: "install" });
   const fsB = Object.create(fs);
-  fsB.rename = async (from, to) => {
-    if (!interleaved && from === lockPath) {
-      interleaved = true;
-      const a = await lock.acquireLock(ctxFor(1, fs), { id: "codex", operation: "install" });
-      assert.equal(a.acquired, true, "A takes the lock");
+  fsB.readFile = async (file) => {
+    const contents = await fs.readFile(file);
+    if (file === lockPath) {
+      if (!a) a = await lock.acquireLock(ctxFor(1, fs), { id: "codex", operation: "install" });
+      else c ??= await contend();
     }
-    return fs.rename(from, to);
+    return contents;
+  };
+  fsB.rename = async (from, to) => {
+    await fs.rename(from, to);
+    if (from === lockPath) c ??= await contend();
   };
   const b = await lock.acquireLock(ctxFor(2, fsB), { id: "grok", operation: "install" });
+  assert.equal(a.acquired, true, "A takes the lock");
+  assert.equal(c.acquired, false, "C cannot enter while A owns the lock");
+  assert.equal(c.holder.pid, 1);
   assert.equal(b.acquired, false, "B does not get it");
   assert.equal(b.holder.pid, 1, "A still holds it");
   const holder = JSON.parse(await fs.readFile(lockPath));

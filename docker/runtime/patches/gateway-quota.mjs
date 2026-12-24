@@ -15,7 +15,9 @@ const replaceOnce = (text, before, after, file) => {
 
 export function patchGatewayQuota(source) {
   if (Object.hasOwn(source, quotaFile)) throw new Error("The gateway-quota module already exists. Review the upstream source before publishing this runtime.");
-  const next = { ...source, [quotaFile]: quotaSource };
+  // Nightly 6701 replaced the contracts index with one entry point per module.
+  const contracts = '"@t3tools/contracts/providerUsageLimits"';
+  const next = { ...source, [quotaFile]: source[files[0]]?.includes(contracts) ? quotaSource.replaceAll('"@t3tools/contracts"', contracts) : quotaSource };
   const change = (file, before, after) => { next[file] = replaceOnce(next[file], before, after, file); };
   const legacyDriver = 'driver: ProviderDriverKind.make(account.provider === "codex" ? "codex" : "claudeAgent"),';
   const providerTable = /HUB_PROVIDERS|interface HubProvider\b|provider: HubProvider\b/.test(source[files[0]] ?? "");
@@ -24,8 +26,21 @@ export function patchGatewayQuota(source) {
   const modernHeader = `    const call: HubCall = (url, data) => ${modernCall}`;
   const platformHeader = `    const call: HubCall = (url, data) =>
       ${platformCall}`;
-  const accountHeader = providerTable && source[files[0]].includes(modernHeader);
-  if (providerTable && (source[files[0]].includes(legacyDriver) || (accountHeader && source[files[0]].includes(platformHeader)))) {
+  // Nightly 6701 gave each call its own message for a rate-limited provider.
+  const rateLimitDetail = '"The provider is rate-limiting usage checks for this account. T3 Code retries on the next refresh."';
+  const rateLimitCall = `apiCall(
+        hub,
+        account,
+        provider.header(account),
+        url,
+        ${rateLimitDetail},
+        data,
+      );`;
+  const rateLimitHeader = `    const call: HubCall = (url, data) =>
+      ${rateLimitCall}`;
+  const rateLimited = providerTable && source[files[0]].includes(rateLimitHeader);
+  const accountHeader = rateLimited || (providerTable && source[files[0]].includes(modernHeader));
+  if (providerTable && (source[files[0]].includes(legacyDriver) || [modernHeader, platformHeader, rateLimitHeader].filter((header) => source[files[0]].includes(header)).length > 1)) {
     throw new Error(`The gateway-quota patch no longer matches ${files[0]}. Review the upstream source before publishing this runtime.`);
   }
   change(files[0], 'import { codexPlanLabel }', 'import { makeAdditionalQuotaReader, quotaDriver } from "./cliproxyQuota.ts";\nimport { codexPlanLabel }');
@@ -60,16 +75,16 @@ export function patchGatewayQuota(source) {
   if (providerTable) {
     // Keep the native provider table, transport, TLS diagnostics and reset-credit
     // calls intact. Only accounts without a native reader use our extension.
-    const headerCall = accountHeader ? modernHeader : platformHeader;
+    const headerCall = rateLimited ? rateLimitHeader : accountHeader ? modernHeader : platformHeader;
     for (const anchor of [
       'interface HubProvider {',
       'const HUB_PROVIDERS = new Map<string, HubProvider>([',
-      accountHeader ? modernCall : platformCall,
+      rateLimited ? rateLimitCall : accountHeader ? modernCall : platformCall,
       `  const apiCall = Effect.fn("CliproxyApi.apiCall")(function* (
     hub: CliproxyHub,
     account: AuthFile,
     header: Record<string, string>,
-    url: string,
+    url: string,${rateLimited ? "\n    rateLimitDetail: string," : ""}
     data?: unknown,
   ) {`,
     ]) change(files[0], anchor, anchor);
@@ -88,7 +103,7 @@ ${headerCall}`, `  const readAccount = Effect.fn("CliproxyApi.readAccount")(func
     if (!provider) {
       const readAdditionalQuota = makeAdditionalQuotaReader(
         (path, body) => management(hub, path, body),
-        (entry, url, data, headers) => apiCall(hub, { ...account, ...entry }, headers, url, data),
+        (entry, url, data, headers) => apiCall(hub, { ...account, ...entry }, headers, url, ${rateLimited ? `${rateLimitDetail}, ` : ""}data),
       );
       return {
         id: account.id,
@@ -137,8 +152,14 @@ ${headerCall}`);
   const localized = Object.hasOwn(next, localizedNoticesFile);
   if (noticeMethods.length !== (localized ? 0 : 1)) throw new Error(`The gateway-quota patch no longer matches ${sharedNoticesFile}. Review the upstream source before publishing this runtime.`);
   const nativeFailedAccounts = '  const failedAccounts = unshownFailedHubAccounts(presentations);';
-  if (localized && next[localizedNoticesFile].includes(nativeFailedAccounts)) {
-    change(localizedNoticesFile, nativeFailedAccounts, nativeFailedAccounts);
+  // Nightly 6701 moved the collector back to usageLimits.ts and passes the
+  // translated copy in, so the localized file only delegates to it.
+  const delegatedNotices = '  return collectLimitNoticesWith(presentations, limitNoticeCopy(resolve));';
+  const nativeNotices = localized && [[localizedNoticesFile, nativeFailedAccounts], [localizedNoticesFile, delegatedNotices]].find(([file, anchor]) => next[file].includes(anchor));
+  if (nativeNotices) {
+    const [file, anchor] = nativeNotices;
+    change(file, anchor, anchor);
+    if (anchor === delegatedNotices) change(sharedNoticesFile, nativeFailedAccounts, nativeFailedAccounts);
     change(sharedNoticesFile, '        if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;', `        const unavailable = account.usageLimits.unavailable;
         if (
           unavailable?.reason !== "probeFailed" &&

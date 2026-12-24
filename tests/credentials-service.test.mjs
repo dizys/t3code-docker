@@ -50,7 +50,7 @@ async function fixture(t, options = {}) {
   };
   const service = createCredentialsService({ store, usage, keygen: async () => made, keyOpener: opener, test: async (profile, testOptions) => testOptions.test ? testOptions.test(profile) : strictTest(profile), ...options });
   t.after(() => { service.close(); return Promise.all([directory, home].map(folder => fs.rm(folder, { recursive: true, force: true }))); });
-  return { directory, home, io, key, keys, store, service, create: credential => store.save({ create: true, credential }), offered(value) { offered = value; }, reachable(value) { netFail = value?.ok ? null : value.code; }, failNet(code) { netFail = code; }, get signins() { return signins; }, get scans() { return scans; }, get reachCalls() { return reachCalls; } };
+  return { directory, home, io, key, keys, store, service, create: credential => store.save({ create: true, credential }), offered(value) { offered = value; }, reachable(value) { netFail = value?.ok ? null : value.code; }, get signins() { return signins; }, get scans() { return scans; }, get reachCalls() { return reachCalls; } };
 }
 
 test('scan only reads host details and never signs in, persists state or reads a secret', async t => {
@@ -128,7 +128,9 @@ test('unreachable, timeout and scans without keys never attempt authentication',
   const f = await fixture(t); await f.create(ssh);
   for (const code of ['unreachable', 'timeout']) { f.reachable({ ok: false, code, detail: {} }); assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, code); }
   f.reachable({ ok: true }); f.offered(null);
-  assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'scan-failed'); assert.equal(f.signins, 0);
+  assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'scan-failed');
+  assert.equal(f.signins, 0);
+  assert.equal(f.reachCalls, 0);
 });
 
 test('three in-flight tests are allowed; excess checks are refused and shutdown aborts all', async t => {
@@ -360,16 +362,6 @@ test('discovery falls back to RSA before ECDSA, and never retries a throttled sc
   const silent = createHostKeys({ io: f.io, run: async () => { attempts++; return { code: 1, stdout: '', stderr: '' }; } });
   assert.equal((await silent.scan({ host: '127.0.0.1', port: 1 })).code, 'unreachable');
   assert.equal(attempts, 1, 'a silent failure must not try the next type');
-});
-
-test('discovery classifies network failures without a preflight', async t => {
-  const f = await fixture(t); await f.create(ssh);
-  f.failNet('unreachable');
-  assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'unreachable');
-  f.failNet('timeout');
-  assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'timeout');
-  f.failNet(null); f.offered(null);
-  assert.equal((await f.service.handle('/credentials/test', { id: ssh.id })).result.code, 'scan-failed');
 });
 
 test('reachHost reports what happened without throwing', async () => {

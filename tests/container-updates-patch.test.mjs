@@ -40,7 +40,7 @@ test('the system policy is read through the container updates policy', () => {
   }
 });
 
-test('the built-in policy turns updates off and names the container', () => {
+test('container policy disables updates while preserving administrator settings', () => {
   const out = patch(current);
   assert.ok(out.includes(`organization: ${JSON.stringify(ORGANIZATION)},`));
   assert.ok(out.includes(`supportUrl: ${JSON.stringify(SUPPORT_URL)},`));
@@ -48,10 +48,6 @@ test('the built-in policy turns updates off and names the container', () => {
   assert.ok(out.includes('schemaVersion: 1,'));
   assert.equal(ORGANIZATION, 'T3 Code Docker');
   assert.match(SUPPORT_URL, /^https:\/\/github\.com\/dizys\/t3code-docker\/blob\/main\/docs\/t3code-updates\.md$/);
-});
-
-test('a policy that cannot be decoded keeps the server unmanaged, and an administrator policy keeps its own settings', () => {
-  const out = patch(current);
   assert.ok(out.includes('Option.getOrUndefined(decodeContainerUpdatesPolicy(containerUpdatesPolicy))'));
   assert.match(out, /\.\.\.document,\n\s+limits: \{\n\s+\.\.\.document\.limits,\n\s+updates: \{ \.\.\.document\.limits\?\.updates, mode: "off" as const \},/);
 });

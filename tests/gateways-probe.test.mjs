@@ -40,11 +40,6 @@ test('a gateway that says what it is is recognized, with no key sent to ask', as
   assert.ok(!server.requests.some(request => request.url.startsWith('/v0/')), 'Management routes count a keyless request as a failed sign-in');
 });
 
-test('a gateway that says nothing stays unknown', async t => {
-  const server = await serve(gateway()); within(t, server);
-  assert.equal((await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  })).product, null);
-});
-
 test('real names come first, from a gateway that answers by client', async t => {
   // CLIProxyAPI: the same models, with `claude-` names for anything Anthropic.
   const server = await serve(gateway({ '/v1/models': (req, res) => json(res, 200, { data: req.headers['anthropic-version']
@@ -71,9 +66,10 @@ test('a refused key is not asked about twice', async t => {
   assert.equal(server.requests.filter(request => request.url === '/v1/models').length, 1);
 });
 
-test('both auth headers go out, because gateways read one or the other', async t => {
+test('an unidentified gateway gets both auth headers and empty protocol probes', async t => {
   const server = await serve(gateway()); within(t, server);
-  await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  });
+  const result = await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  });
+  assert.equal(result.product, null);
   const keyless = server.requests[0];
   assert.equal(keyless.headers.authorization, undefined, 'The keyless connectivity check runs first');
   assert.equal(keyless.headers['x-api-key'], undefined);
@@ -82,11 +78,7 @@ test('both auth headers go out, because gateways read one or the other', async t
   assert.equal(list.headers['x-api-key'], 'sk-test');
   assert.equal(list.headers['anthropic-version'], undefined);
   assert.equal(server.requests.find(request => request.url === '/v1/messages').headers['anthropic-version'], '2023-06-01');
-});
 
-test('protocol checks send an empty body, so a test can never spend tokens', async t => {
-  const server = await serve(gateway()); within(t, server);
-  await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  });
   const posts = server.requests.filter(request => request.method === 'POST');
   assert.deepEqual(posts.map(post => post.url).sort(), ['/v1/chat/completions', '/v1/messages', '/v1/responses']);
   for (const post of posts) assert.equal(post.body, '{}');

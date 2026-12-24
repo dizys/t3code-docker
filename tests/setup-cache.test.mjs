@@ -50,7 +50,7 @@ test("withTimeout turns rejection into a value, never a throw", async () => {
   assert.match(raced.error, /boom/);
 });
 
-test("the coalescer shares one execution between concurrent callers", async () => {
+test("the coalescer shares concurrent work and runs again once it settles", async () => {
   const coalescer = createCoalescer();
   let executions = 0;
   const work = async () => {
@@ -66,12 +66,6 @@ test("the coalescer shares one execution between concurrent callers", async () =
   assert.deepEqual([a, b, c], ["done", "done", "done"]);
   assert.equal(executions, 1);
   assert.equal(coalescer.pending, false);
-});
-
-test("the coalescer runs again after the previous refresh settles", async () => {
-  const coalescer = createCoalescer();
-  let executions = 0;
-  await coalescer.run(async () => { executions += 1; });
   await coalescer.run(async () => { executions += 1; });
   assert.equal(executions, 2);
 });

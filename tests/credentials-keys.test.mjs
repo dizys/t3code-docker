@@ -73,34 +73,20 @@ test('a generated key is a working ed25519 pair with the comment asked for, and 
   await assert.rejects(fs.stat(directory), { code: 'ENOENT' });
 });
 
-test('a key that doesn\'t need a passphrase opens as it is, with a public half and the comment asked for', async t => {
+test('an unencrypted key opens unchanged with or without a supplied passphrase', async t => {
   const root = await folder(t), made = await makeKey(root);
   const opened = await openPrivateKey(made.privateKey, { comment: 't3-vault:fixture' });
   assert.equal(opened.privateKey, made.privateKey);
   assert.equal(opened.publicKey, made.publicKey + ' t3-vault:fixture');
   assert.equal((await openPrivateKey(flatten(made.privateKey))).privateKey, made.privateKey, 'a flattened paste opens too');
   assert.equal((await openPrivateKey(made.privateKey)).publicKey, made.publicKey, 'no comment, none added');
+  const withPassphrase = await openPrivateKey(made.privateKey, { passphrase: 'fixture-not-needed' });
+  assert.equal(await publicOf(root, withPassphrase.privateKey), made.publicKey);
 });
 
-test('a key with a passphrase opens with it, and the result no longer needs one', async t => {
+test('an encrypted key requires the right passphrase and opens without it afterward', async t => {
   const root = await folder(t), made = await makeKey(root, { phrase: passphrase });
   await assert.rejects(publicOf(root, made.privateKey), 'the fixture really is encrypted');
-  const opened = await openPrivateKey(made.privateKey, { passphrase, comment: 't3-vault:fixture' });
-  assert.notEqual(opened.privateKey, made.privateKey);
-  assert.equal(await publicOf(root, opened.privateKey), made.publicKey, 'passphrase removed');
-  assert.equal(opened.publicKey, made.publicKey + ' t3-vault:fixture');
-  assert.equal(opened.privateKey.includes(passphrase), false);
-  assert.equal((await openPrivateKey(flatten(made.privateKey), { passphrase })).publicKey, made.publicKey, 'a flattened encrypted key opens too');
-});
-
-test('a passphrase on an unencrypted key does no harm', async t => {
-  const root = await folder(t), made = await makeKey(root);
-  const opened = await openPrivateKey(made.privateKey, { passphrase: 'fixture-not-needed' });
-  assert.equal(await publicOf(root, opened.privateKey), made.publicKey);
-});
-
-test('the wrong passphrase, or none, is asked about on the passphrase field', async t => {
-  const root = await folder(t), made = await makeKey(root, { phrase: passphrase });
   await assert.rejects(openPrivateKey(made.privateKey, { passphrase: 'fixture-wrong-passphrase' }), error => {
     assert.equal(error.code, 'key-passphrase'); assert.equal(error.status, 400); assert.equal(error.extra.field, 'passphrase');
     assert.match(error.message, /passphrase didn’t open/);
@@ -108,6 +94,13 @@ test('the wrong passphrase, or none, is asked about on the passphrase field', as
     return true;
   });
   await assert.rejects(openPrivateKey(made.privateKey), error => error.code === 'key-passphrase' && /needs its passphrase/.test(error.message) && error.extra.field === 'passphrase');
+
+  const opened = await openPrivateKey(made.privateKey, { passphrase, comment: 't3-vault:fixture' });
+  assert.notEqual(opened.privateKey, made.privateKey);
+  assert.equal(await publicOf(root, opened.privateKey), made.publicKey, 'passphrase removed');
+  assert.equal(opened.publicKey, made.publicKey + ' t3-vault:fixture');
+  assert.equal(opened.privateKey.includes(passphrase), false);
+  assert.equal((await openPrivateKey(flatten(made.privateKey), { passphrase })).publicKey, made.publicKey, 'a flattened encrypted key opens too');
 });
 
 test('text that isn\'t a key is refused on the key field, before OpenSSH is asked', async () => {

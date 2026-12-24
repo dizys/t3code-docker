@@ -631,10 +631,8 @@ test("OpenCode v2 keeps the native key API floor for installs and existing selec
   const fs = new MemoryFs();
   const world = createWorld(fs);
   const manager = managerFor(world);
-  for (const version of ["2.0.17"]) {
-    const result = await manager.install("opencode", { version });
-    assert.equal(result.code, "version-below-minimum", version);
-  }
+  const refused = await manager.install("opencode", { version: "2.0.17" });
+  assert.equal(refused.code, "version-below-minimum");
   assert.deepEqual(world.useSpecs, [], "unsupported versions never reach mise use");
   // An older version already selected on the volume must be unrunnable too.
   await world.run(["mise", "use", "--global", "npm:@opencode/cli@2.0.17"]);
@@ -762,14 +760,6 @@ test("a failed switch back to OpenCode v1 leaves the v2 selection and record usa
   assert.deepEqual(world.versionsOf("opencode"), []);
 });
 
-test("OpenCode v2 below T3's own v2 minimum is refused before downloading", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const result = await managerFor(world).install("opencode", { version: "2.0.17" });
-  assert.equal(result.code, "version-below-minimum");
-  assert.deepEqual(world.useSpecs, []);
-});
-
 test("a floating OpenCode install preserves a version still inside mise's release-age wait", async () => {
   const fs = new MemoryFs();
   const world = createWorld(fs);
@@ -849,22 +839,14 @@ test("one unavailable OpenCode release feed does not hide releases from the othe
   assert.match(versions.degraded[0].error, /npm registry unavailable/);
 });
 
-test("install rejects malformed versions", async () => {
+test("invalid versions and floating selectors are refused, and latest resolves exactly", async () => {
   const fs = new MemoryFs();
   const world = createWorld(fs);
   const manager = managerFor(world);
-  const result = await manager.install("claude", { version: "2.1.270; rm -rf /" });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, "invalid-version");
-});
-
-test("floating selectors are refused, and an explicit latest resolves exact", async () => {
-  const fs = new MemoryFs();
-  const world = createWorld(fs);
-  const manager = managerFor(world);
-  for (const version of ["lts", "2", "stable"]) {
+  for (const version of ["lts", "2", "stable", "2.1.270; rm -rf /"]) {
     const result = await manager.install("claude", { version });
-    assert.equal(result.code, "invalid-version", `${version} refused`);
+    assert.equal(result.ok, false, version);
+    assert.equal(result.code, "invalid-version", version);
   }
   assert.equal(world.calls.some((call) => call.includes(" use ")), false);
 

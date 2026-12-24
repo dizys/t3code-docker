@@ -10,13 +10,10 @@ import { TYPES, TYPE_IDS, publicTypes, isType, applies, withDefaults, envNames, 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const fixture = JSON.parse(readFileSync(new URL('../scripts/fixtures/console/credentials.json', import.meta.url), 'utf8'));
 
-test('the console fixture carries the same types the server sends', () => {
-  assert.deepEqual(fixture.types, JSON.parse(JSON.stringify(publicTypes())));
-});
-
-test('the types survive JSON unchanged, so the page sees what the server does', () => {
+test('credential types survive JSON unchanged and match the console fixture', () => {
   const direct = publicTypes(), sent = JSON.parse(JSON.stringify(direct));
   assert.deepEqual(sent, direct);
+  assert.deepEqual(fixture.types, sent);
   assert.deepEqual(direct.map(type => type.order), [...direct.map(type => type.order)].sort((a, b) => a - b));
   assert.deepEqual(direct.map(type => type.id), TYPE_IDS);
 });

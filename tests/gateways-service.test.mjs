@@ -359,19 +359,15 @@ test('reapplying with nothing changed writes nothing, so no thread is interrupte
   assert.deepEqual(h.t3.writes, []);
 });
 
-test('changing one agent only touches that agent', async t => {
+test('turning off Codex stops only its process and lets it reconnect without a new key', async t => {
   const h = await harness(t), { id } = await add(h);
   await settled();
   h.t3.writes.length = 0;
+  h.stopped.length = 0;
   await turn(h, id, 'codex', false);
+  assert.deepEqual(h.stopped, ['codex_gw_my-proxy']);
   assert.deepEqual(h.t3.writes, ['codex_gw_my-proxy']);
   assert.equal(h.t3.state.instances['codex_gw_my-proxy'].enabled, false, 'its threads stay readable');
-});
-
-test('an agent turned off shows as off and can come back without the key being asked for', async t => {
-  const h = await harness(t), { id } = await add(h);
-  await settled();
-  await turn(h, id, 'codex', false);
   const view = (await h.service.status()).gateways[0].agents.find(agent => agent.id === 'codex');
   assert.equal(view.state, 'off');
   await turn(h, id, 'codex', true);
@@ -399,23 +395,16 @@ test('adding an agent later reads the key from the Vault', async t => {
   assert.equal(h.t3.secrets.get('codex_gw_my-proxy/T3_GATEWAY_KEY'), 'sk-one');
 });
 
-test('rotating the key here reaches every connected instance', async t => {
-  const h = await harness(t), { id } = await add(h);
-  await settled();
-  const { revision } = await h.service.status();
-  await h.service.save({ allowPrivateHost: true, id, revision, gateway: {}, key: 'sk-two' });
-  assert.equal(h.vault.rows.get(`${id}-gateway`).key, 'sk-two');
-  assert.equal(h.t3.secrets.get('claudeAgent_gw_my-proxy/ANTHROPIC_AUTH_TOKEN'), 'sk-two');
-  assert.equal(await fs.readFile(path.join(h.root, `state/setup/gateways/agents/${id}.key`), 'utf8'), 'sk-two');
-});
-
-test('a process that outlives its instance is retired when it holds something old', async t => {
+test('key rotation updates credentials and retires processes, but normalizing the URL leaves processes running', async t => {
   const h = await harness(t), { id } = await add(h);
   await settled();
   h.stopped.length = 0;
   const all = ['claudeAgent_gw_my-proxy', 'codex_gw_my-proxy', 'opencode_gw_my-proxy'];
   let view = await h.service.status();
   await h.service.save({ allowPrivateHost: true, id, revision: view.revision, gateway: {}, key: 'sk-two' });
+  assert.equal(h.vault.rows.get(`${id}-gateway`).key, 'sk-two');
+  assert.equal(h.t3.secrets.get('claudeAgent_gw_my-proxy/ANTHROPIC_AUTH_TOKEN'), 'sk-two');
+  assert.equal(await fs.readFile(path.join(h.root, `state/setup/gateways/agents/${id}.key`), 'utf8'), 'sk-two');
   assert.deepEqual(h.stopped.sort(), all, 'a new key');
   h.stopped.length = 0;
   view = await h.service.status();
@@ -474,14 +463,6 @@ test('moving a gateway retires its processes', async t => {
   h.stopped.length = 0;
   const { revision } = await h.service.status();
   await h.service.save({ allowPrivateHost: true, id, revision, gateway: { url: other.url } });
-  assert.deepEqual(h.stopped, ['codex_gw_my-proxy']);
-});
-
-test('turning an agent off retires its process, so existing threads stop using the gateway', async t => {
-  const h = await harness(t), { id } = await add(h);
-  await settled();
-  h.stopped.length = 0;
-  await turn(h, id, 'codex', false);
   assert.deepEqual(h.stopped, ['codex_gw_my-proxy']);
 });
 

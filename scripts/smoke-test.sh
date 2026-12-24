@@ -395,10 +395,15 @@ done
 check "mise present" "have mise"
 
 printf '\nNon-browser toolchain packages (core union)\n'
-for bin in clang cmake ffmpeg; do
+for bin in clang cmake ffmpeg autoconf bison re2c; do
   check "$bin present" "have $bin"
 done
 check "postgresql client present" "have psql"
+# mise compiles PHP against these. A full build takes minutes, so check that
+# its configure step can find each library.
+for lib in libxml-2.0 openssl oniguruma icu-uc libcurl sqlite3 readline libpng libzip gdlib libpq; do
+  check "PHP build library ${lib} present" "docker exec $NAME pkg-config --exists $lib"
+done
 check "gdb present" "have gdb"
 
 printf '\nProject runtimes (installed through mise, not baked)\n'

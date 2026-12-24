@@ -39,6 +39,10 @@ it provides, and whether any of them is already in the image (an added `node`
 takes precedence in terminals and for agents). Choose the newest release or any
 other; a prefix like `3.12` picks the newest release under it.
 
+Most tools download ready to run. PHP is compiled from source instead, which
+takes a few minutes; the libraries it needs are in the image, and Composer is
+installed with it.
+
 <p align="center">
   <img src="media/add-tool.png" alt="Adding kubectl from the Toolchains page: its source, how downloads are verified, and the release to install" width="100%">
 </p>

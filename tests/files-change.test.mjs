@@ -169,3 +169,28 @@ test('a change to one moved source keeps every source',async t=>{
   assert.equal(await fs.readFile(path.join(a,'file'),'utf8'),'original');
   assert.equal(await fs.readFile(path.join(b,'file'),'utf8'),'edited after publication');
 });
+
+test('a moved source that cannot be put back is reported where it is now',async t=>{
+  const {workspace,home,guard,jobs,changes}=await filesFixture(t);
+  const forPath=guard.mounts.forPath;
+  guard.mounts.forPath=async(value,options)=>{
+    const facts=await forPath(value,options);
+    return value===home?{...facts,mount:{...facts.mount,id:'other'}}:facts;
+  };
+  const parent=path.join(workspace,'parent'),renamedParent=path.join(workspace,'renamed'),source=path.join(parent,'source');
+  await fs.mkdir(parent);await fs.writeFile(source,'original');
+  const rename=fs.rename;
+  t.mock.method(fs,'rename',async(from,to)=>{
+    await rename(from,to);
+    if(!to.includes('.t3-move-'))return;
+    await rename(parent,renamedParent);
+    await fs.writeFile(path.join(renamedParent,'source'),'new entry');
+  });
+
+  const result=await changes.move({paths:[source],dest:home}),job=await jobs.settled(result.job);
+  assert.equal(job.state,'failed');
+  const saved=/saved item at (.+?item)\./.exec(job.error)?.[1];
+  assert.ok(saved?.startsWith(renamedParent+path.sep),job.error);
+  assert.equal(await fs.readFile(saved,'utf8'),'original');
+  assert.equal(await fs.readFile(path.join(renamedParent,'source'),'utf8'),'new entry');
+});

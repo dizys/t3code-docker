@@ -10,17 +10,19 @@ import { readText, EDIT_BYTES, statRevision } from './text.mjs';
 // all are checked before any is deleted: sources can share hard links, and
 // deleting one changes the ctime of the others.
 async function removeMovedSources(sources) {
-  const conflict='A source changed after copying.',held=[];
+  const conflict='A source changed after copying.',held=[],renamed=new Map(),inode=stat=>`${stat.dev}:${stat.ino}`;
   try{
-    for(const {pin,stat} of sources)if(!same(stat,await maybeStat(pin.pinned)))fail('changed',conflict);
     for(const {pin,stat,before} of sources){
       const dir=await fs.mkdtemp(path.join(path.dirname(pin.pinned),'.t3-move-')),entry={pin,stat,before,dir,item:path.join(dir,'item'),detached:false};held.push(entry);
+      // The rename replaces the ctime, so compare it immediately before. Another
+      // link to this inode may already carry the ctime of our own rename.
+      const now=await maybeStat(pin.pinned),moved=now&&renamed.get(inode(now));
+      if(!same(stat,moved&&moved.to===now.ctimeNs?{...now,ctimeNs:moved.from}:now))fail('changed',conflict);
       try{await fs.rename(pin.pinned,entry.item);}
       catch(error){if(error.code==='ENOENT')fail('changed',conflict);throw error;}
       entry.detached=true;
+      const after=await fs.lstat(entry.item,{bigint:true});renamed.set(inode(after),{from:stat.ctimeNs,to:after.ctimeNs});
     }
-    const renamed=new Map();
-    for(const {item,stat} of held){const after=await fs.lstat(item,{bigint:true});renamed.set(`${after.dev}:${after.ino}`,{from:stat.ctimeNs,to:after.ctimeNs});}
     for(const {pin,item,before} of held){
       const current=await treeRevision(item,{renamed});
       if(current.identity!==before.identity||current.revision!==before.revision||await maybeStat(pin.pinned))fail('changed',conflict);
@@ -29,7 +31,7 @@ async function removeMovedSources(sources) {
     for(const {pin} of held)if(await maybeStat(pin.pinned))fail('changed',conflict);
   }catch(error){
     const saved=[];
-    for(const {pin,dir,item,detached} of held)if(detached)try{await renameExclusive(item,pin.pinned);}catch{saved.push(path.join(pin.parent,path.basename(dir),'item'));}
+    for(const {pin,dir,item,detached} of held)if(detached)try{await renameExclusive(item,pin.pinned);}catch{saved.push(path.join(await fs.realpath(path.dirname(pin.pinned)).catch(()=>pin.parent),path.basename(dir),'item'));}
     if(saved.length)fail('changed','Check the source and the saved item at '+saved.join(', ')+'.');
     throw error;
   }finally{for(const {dir} of held)await fs.rmdir(dir).catch(()=>{});}

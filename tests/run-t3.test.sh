@@ -216,12 +216,22 @@ EOF
   cat > "$REG_WORK/retry-launcher" <<'RETRY'
 #!/bin/bash
 printf '%s\n' "$*" >> "$REG_TRIES"
-if [ ! -e "$REG_ONCE" ]; then : > "$REG_ONCE"; exit 1; fi
+if [[ "$3" == */repo ]]; then
+  echo "launcher warning" >&2
+  echo "[12:34:56.789] ERROR (#1): ProjectAlreadyExistsError: An active project already exists for '$3'." >&2
+  exit 1
+fi
+if [ ! -e "$REG_ONCE" ]; then
+  : > "$REG_ONCE"
+  echo "transient error for path containing ProjectAlreadyExistsError:" >&2
+  exit 1
+fi
 RETRY
   chmod +x "$REG_WORK/retry-launcher"
   REG_TRIES="$REG_WORK/retries" REG_ONCE="$REG_WORK/once" T3_AUTO_ADD_PROJECTS=1 T3_WORKSPACE="$REG_WORK/ws" T3_INFRA_LAUNCHER="$REG_WORK/retry-launcher" \
     bash -c 'log() { :; }; eval "$1"; register_projects' fixture "$reg_fn"
-  [ "$(wc -l < "$REG_WORK/retries")" = 3 ] \
+  is "an active project is tried only once" 1 "$(grep -c '/repo$' "$REG_WORK/retries")"
+  [ "$(grep -c '/worktree$' "$REG_WORK/retries")" = 2 ] \
     && ok "a transient project registration failure is retried without skipping other repos" \
     || no "project registration retries did not complete"
   rm -rf "$REG_WORK"

@@ -75,6 +75,50 @@ test('measurement deduplicates hard links and never traverses a directory link o
   assert(!paths.includes(path.join(directory,'secret')));assert(!raced.directories.has(directory));
 });
 
+test('walk consumes concurrent lookups in directory order and stops partway through a batch',async t=>{
+  const {workspace}=await fixture(t);
+  for(let i=0;i<32;i++)await fs.writeFile(path.join(workspace,String(i)),'');
+  const order=[];
+  for await(const entry of await fs.opendir(workspace))order.push(entry.name);
+  const controller=new AbortController(),visited=[];
+  const lstat=fs.lstat;
+  let pending=0,peak=0;
+  try {
+    fs.lstat=async file=>{
+      if(!file.startsWith('/proc/self/fd/'))return lstat(file);
+      peak=Math.max(peak,++pending);
+      try {
+        if(path.basename(file)===order[0])await new Promise(resolve=>setImmediate(resolve));
+        return await lstat(file);
+      } finally {pending--;}
+    };
+    const result=await walk(workspace,{signal:controller.signal,visit:({path:file})=>{
+      if(file===workspace)return;
+      visited.push(path.basename(file));
+      if(visited.length===17)controller.abort();
+    }});
+    assert.equal(result.partial,true);
+    assert.equal(result.files,17);
+    assert.deepEqual(visited,order.slice(0,17));
+    assert(peak>1&&peak<=16);
+    assert.equal(pending,0);
+  } finally {fs.lstat=lstat;}
+});
+
+test('a folder deleted after its batch lookup leaves the walk partial without counting as unreadable',async t=>{
+  const {workspace}=await fixture(t);
+  const names=['one','two','three'];
+  for(const name of names){await fs.mkdir(path.join(workspace,name));await fs.writeFile(path.join(workspace,name,'file'),'');}
+  let kept;
+  const result=await walk(workspace,{visit:async({path:file})=>{
+    if(kept||path.basename(file)!=='file')return;
+    kept=path.basename(path.dirname(file));
+    for(const name of names)if(name!==kept)await fs.rm(path.join(workspace,name),{recursive:true});
+  }});
+  assert(kept);assert.equal(result.partial,true);assert.equal(result.unreadable,0);
+  assert.equal(result.directories.get(path.join(workspace,kept)).complete,true);
+});
+
 test('measurement stops at its budget and search is bounded, filename-only, with no link following',async t=>{
   const {workspace,external,service}=await fixture(t);
   await fs.mkdir(path.join(workspace,'nested'));await fs.writeFile(path.join(workspace,'nested','logo.svg'),'<svg/>');

@@ -41,27 +41,42 @@ export async function walk(root, { timeoutMs = 20_000, maxEntries = 500_000, max
       const pinned = `/proc/self/fd/${handle.fd}`;
       directory = await opendirRaw(pinned);
       await visit({ path: absolute, stat, bytes: null, depth });
+      const batch = [];
+      const flush = async () => {
+        if (expired()) { result.partial = true; complete = false; return; }
+        // Settle before descending so deeper walks share the same bound and the descriptor stays pinned.
+        const stats = await Promise.allSettled(batch.map(row => row && fs.lstat(row.lookup)));
+        for (const [index, row] of batch.entries()) {
+          if (expired()) { result.partial = true; complete = false; break; }
+          if (!row) { result.invalidNames++; result.partial = true; complete = false; continue; }
+          const { name, lookup } = row, metadata = stats[index];
+          try {
+            if (metadata.status === 'rejected') throw metadata.reason;
+            const value = await descend(path.join(absolute, name), lookup, metadata.value, depth + 1);
+            total += value.bytes; complete &&= value.complete;
+          } catch (error) {
+            if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ESTALE'].includes(error.code)) throw error;
+            complete = false; result.partial = true; if (error.code !== 'ENOENT') result.unreadable++;
+          }
+          if (result.entries % 128 === 0) progress({ files: result.files, folders: result.folders });
+        }
+        batch.length = 0;
+      };
       for await (const entry of directory) {
         if (expired()) { result.partial = true; complete = false; break; }
         let name;
-        try { name = decoder.decode(entry.name); } catch { result.invalidNames++; result.partial = true; complete = false; continue; }
-        if (internalName(name)) continue;
-        const child = path.join(absolute, name), childLookup = path.join(pinned, name);
-        try {
-          const childStat = await fs.lstat(childLookup);
-          const value = await descend(child, childLookup, childStat, depth + 1);
-          total += value.bytes; complete &&= value.complete;
-        } catch (error) {
-          if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP', 'ESTALE'].includes(error.code)) throw error;
-          complete = false; result.partial = true; if (error.code !== 'ENOENT') result.unreadable++;
-        }
-        if (result.entries % 128 === 0) progress({ files: result.files, folders: result.folders });
+        try { name = decoder.decode(entry.name); } catch { name = null; }
+        if (name !== null && internalName(name)) continue;
+        batch.push(name === null ? null : { name, lookup: path.join(pinned, name) });
+        if (batch.length >= Math.min(16, maxEntries - result.entries)) await flush();
       }
+      if (batch.length) await flush();
       const after = await handle.stat();
       if (after.mtimeMs !== opened.mtimeMs) { complete = false; result.partial = true; }
     } catch (error) {
       if (depth === 0) throw error;
-      complete = false; result.partial = true; result.unreadable++;
+      // Gone since its batch was looked up: the walk is partial, but nothing was unreadable.
+      complete = false; result.partial = true; if (error.code !== 'ENOENT') result.unreadable++;
     } finally {
       await directory?.close().catch(() => {}); await handle?.close();
     }

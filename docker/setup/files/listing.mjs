@@ -20,7 +20,7 @@ export async function permissions(value) {
 }
 
 /** Open descriptor pins the folder while names and lstat facts are read. */
-export async function directoryEntries(value, { limit = 20_000, onEntry } = {}) {
+export async function directoryEntries(value, { limit = 20_000, filterName, onEntry } = {}) {
   let handle, directory;
   const names = []; let overflow = false, invalidNames = 0, changed = false;
   try {
@@ -38,7 +38,8 @@ export async function directoryEntries(value, { limit = 20_000, onEntry } = {}) 
       if (names.length >= limit) { overflow = true; break; }
       names.push(name);
     }
-    const facts=await mapLimit(names,16,async name=>{
+    const candidates = filterName ? names.filter(filterName) : names;
+    const facts=await mapLimit(candidates,16,async name=>{
       try {
         const entry={name,path:path.join(value,name),stat:await fs.lstat(path.join(pinned,name))};
         return !onEntry||await onEntry(entry)?entry:null;

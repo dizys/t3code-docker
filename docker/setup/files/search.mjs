@@ -58,11 +58,14 @@ export function createSearchService({ policy, sizes, git, rebuildable: rebuildab
     const cached=largestCache.get(absolute);if(cached?.revision===revision&&now()-cached.at<60_000)return cached.value;
     if(pending.has(absolute))return pending.get(absolute);
     const request=bounded(async()=>{
-    const files=[];
+    const files=[],limit=20;
     const result=await walk(absolute,{timeoutMs:30_000,visit:({path:file,stat})=>{
       if(!stat.isFile())return;
-      files.push({path:path.relative(absolute,file),absolute:file,bytes:Number(stat.size),part:path.relative(absolute,file).split('/').includes('.git')?'git':'kept'});
-      files.sort((a,b)=>b.bytes-a.bytes);if(files.length>20)files.pop();
+      const bytes=Number(stat.size);
+      if(files.length===limit&&bytes<=files[limit-1].bytes)return;
+      const relative=path.relative(absolute,file);
+      files.push({path:relative,absolute:file,bytes,part:relative.split('/').includes('.git')?'git':'kept'});
+      files.sort((a,b)=>b.bytes-a.bytes);if(files.length>limit)files.pop();
     }});
     const value={ok:true,path:absolute,files,truncated:result.partial};
     if(largestCache.size>=64)largestCache.delete(largestCache.keys().next().value);

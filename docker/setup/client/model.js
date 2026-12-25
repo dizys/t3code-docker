@@ -858,6 +858,12 @@ const T3Model = (() => {
     return name.split('/').filter(Boolean).pop() || name || spec;
   };
 
+  let packageNameCollator;
+  const comparePackages = (a, b) => {
+    packageNameCollator ??= new Intl.Collator('en', { sensitivity: 'base' });
+    return packageNameCollator.compare(a.name, b.name) || a.id.localeCompare(b.id);
+  };
+
   /**
    * Tools added beyond the toolchains: any other mise tool in the global
    * config. A tool still waiting in the queue (or whose request is in flight)
@@ -883,7 +889,7 @@ const T3Model = (() => {
     // By the name a row shows (npm:prettier reads as prettier), so a tool that
     // is still waiting to start already sits where it will stay.
     return list.map((p) => toolRow(p, 'package', s, ui, now))
-      .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
+      .sort(comparePackages);
   };
 
   // ----------------------------------------------------------- added tools --

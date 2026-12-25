@@ -41,7 +41,7 @@ test("the environment configures inventory scans independently of maintenance", 
   const intervals = t.mock.method(globalThis, "setInterval", () => ({ unref() {} }));
   const warn = t.mock.method(console, "warn", () => {});
   for (const [value, scan] of [
-    [undefined, 600_000], ["60", 3_600_000], ["0", 0], ["35791", 2_147_460_000], ["35792", 600_000],
+    [undefined, 3_600_000], ["10", 600_000], ["0", 0], ["35791", 2_147_460_000], ["35792", 3_600_000],
   ]) {
     const before = intervals.mock.callCount();
     const manager = createStorageManager({ ...f.base, intervalMs: undefined,

@@ -90,6 +90,20 @@ test('walk consumes concurrent lookups in directory order and stops partway thro
   } finally {fs.lstat=lstat;}
 });
 
+test('a folder deleted after its batch lookup leaves the walk partial without counting as unreadable',async t=>{
+  const {workspace}=await fixture(t);
+  const names=['one','two','three'];
+  for(const name of names){await fs.mkdir(path.join(workspace,name));await fs.writeFile(path.join(workspace,name,'file'),'');}
+  let kept;
+  const result=await walk(workspace,{visit:async({path:file})=>{
+    if(kept||path.basename(file)!=='file')return;
+    kept=path.basename(path.dirname(file));
+    for(const name of names)if(name!==kept)await fs.rm(path.join(workspace,name),{recursive:true});
+  }});
+  assert(kept);assert.equal(result.partial,true);assert.equal(result.unreadable,0);
+  assert.equal(result.directories.get(path.join(workspace,kept)).complete,true);
+});
+
 test('measurement stops at its budget and search is bounded, filename-only, with no link following',async t=>{
   const {workspace,external,service}=await fixture(t);
   await fs.mkdir(path.join(workspace,'nested'));await fs.writeFile(path.join(workspace,'nested','logo.svg'),'<svg/>');

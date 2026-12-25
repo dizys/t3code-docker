@@ -75,7 +75,8 @@ export async function walk(root, { timeoutMs = 20_000, maxEntries = 500_000, max
       if (after.mtimeMs !== opened.mtimeMs) { complete = false; result.partial = true; }
     } catch (error) {
       if (depth === 0) throw error;
-      complete = false; result.partial = true; result.unreadable++;
+      // Gone since its batch was looked up: the walk is partial, but nothing was unreadable.
+      complete = false; result.partial = true; if (error.code !== 'ENOENT') result.unreadable++;
     } finally {
       await directory?.close().catch(() => {}); await handle?.close();
     }

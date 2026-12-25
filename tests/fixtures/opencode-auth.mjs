@@ -100,6 +100,7 @@ globalThis.fetch=(input,init)=>String(input)==='https://models.dev/api.json'
     T3_RUN_DIR: path.join(home, '.run'), T3_HARNESS_MODULE: harness,
     T3_RUNTIME_MODULE: new URL('../../docker/runtime/manager.mjs', import.meta.url).href,
     T3_PROVIDER_MODULE: new URL('../../docker/provider-integration/index.mjs', import.meta.url).href,
+    T3_STORAGE_SCAN_INTERVAL_MINUTES: '0',
     T3_SETUP_PORT: String(port), T3_SETUP_KEY: 'auth-fixture', T3_SETUP_KEY_SOURCE: 'env',
     T3_INFRA_LAUNCHER: '/bin/false', T3CODE_PORT: '1', T3_PUBLIC_URL: '' };
   for (const key of Object.keys(env)) if (/TOKEN|API_KEY|^OPENCODE/.test(key)) delete env[key];

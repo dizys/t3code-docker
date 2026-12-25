@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { execFile } from "node:child_process";
 import { timingSafeEqual, randomBytes, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { gzip as gzipCallback } from "node:zlib";
+import { gzip as gzipCallback, zstdCompress, constants as zlib } from "node:zlib";
 import { readFileSync, writeFileSync, existsSync, rmSync, statSync, openSync, closeSync, fstatSync, constants } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -24,7 +24,7 @@ import {
   createListCache,
   createTtlCache,
 } from "./cache.mjs";
-import { loadAssets, renderConsole, renderUnlock, contentSecurityPolicy } from "./page.mjs";
+import { loadAssets, renderConsole, renderConsoleBytes, renderUnlock, contentSecurityPolicy } from "./page.mjs";
 import { DEFAULT_LOCALE, LOCALES, i18nGlobals, requestLocale } from "./i18n.mjs";
 import { parseListeners, processLabel, looksLikeDatabase } from "./ports.mjs";
 import { createFilesService, FILES_ROUTES, FILES_POST_ROUTES, filesFailure } from "./files.mjs";
@@ -63,6 +63,7 @@ import { createServicesAPI, SERVICE_ROUTES } from "./services.mjs";
 
 const run = promisify(execFile);
 const gzip = promisify(gzipCallback);
+const zstd = promisify(zstdCompress);
 
 // Tool binaries run here by absolute path, resolved once at startup: a PATH
 // containing t3-writable directories must not decide what `qrencode` means on
@@ -2558,9 +2559,8 @@ const cookie = (req, mount, value, maxAge) => {
  * response's scripts run. Compressed when the browser accepts it: the page
  * inlines its whole design system, and it is often fetched over a tunnel.
  */
-const sendPage = async (req, res, render) => {
+const sendPage = async (req, res, options, render, renderBytes) => {
   const nonce = randomBytes(16).toString("base64");
-  const html = render(nonce);
   const headers = {
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": contentSecurityPolicy(nonce),
@@ -2571,7 +2571,20 @@ const sendPage = async (req, res, render) => {
     "x-frame-options": "SAMEORIGIN",
     vary: "accept-encoding, cookie",
   };
-  if (/\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
+  const accepted = String(req.headers["accept-encoding"] ?? "");
+  if (renderBytes && /(?:^|,)\s*zstd\s*(?:,|$)/i.test(accepted)) {
+    const html = renderBytes({ ...options, nonce });
+    // Bound each encoder to a 256 KiB window and two 64K-entry match tables.
+    const body = await zstd(html, { params: {
+      [zlib.ZSTD_c_compressionLevel]: 7,
+      [zlib.ZSTD_c_windowLog]: 18,
+      [zlib.ZSTD_c_hashLog]: 16,
+      [zlib.ZSTD_c_chainLog]: 16,
+    } });
+    return send(res, 200, body, { ...headers, "content-encoding": "zstd" });
+  }
+  const html = render({ ...options, nonce });
+  if (/\bgzip\b/.test(accepted)) {
     return send(res, 200, await gzip(html), { ...headers, "content-encoding": "gzip" });
   }
   return send(res, 200, html, headers);
@@ -2768,13 +2781,13 @@ const server = createServer(async (req, res) => {
 
     if (route === "/") {
       const locale = requestLocale(req);
-      if (authed) return sendPage(req, res, (nonce) => renderConsole({ assets: ASSETS, nonce, mount, embed, host, layout, locale }));
+      if (authed) return sendPage(req, res, { assets: ASSETS, mount, embed, host, layout, locale }, renderConsole, renderConsoleBytes);
       // The host the browser asked for, for the card's eyebrow; escaped by the template.
       // Forwarded host names require the same explicit trust as the scheme.
       const hostname = String(forwardedHost(req.headers, { trusted: proxyHeadersTrusted(req) }) ?? "").split(",")[0].trim().slice(0, 200);
-      return sendPage(req, res, (nonce) => renderUnlock({
-        assets: ASSETS, nonce, mount, host, hostname, layout, publicUrl: publicUrl().url, error: raw.searchParams.get("error") === "1", embed, locale,
-      }));
+      return sendPage(req, res, {
+        assets: ASSETS, mount, host, hostname, layout, publicUrl: publicUrl().url, error: raw.searchParams.get("error") === "1", embed, locale,
+      }, renderUnlock);
     }
 
     if (!authed) {

@@ -182,8 +182,8 @@ const head = ({ nonce, css, mount, embed, host, layout, locale }) => `<!doctype 
 <script nonce="${nonce}">window.__T3_SETUP_BASE__ = ${JSON.stringify(mount)};window.__T3_I18N__ = ${scriptJson(bootData(locale))};</script>
 </head>`;
 
-const scripts = (list, nonce) =>
-  list.map(({ path, code }) => `<script nonce="${nonce}" data-src="${path}">${code}</script>`).join("\n");
+const scriptParts = (list, nonce) =>
+  list.flatMap(({ path, code }, i) => [`${i ? "\n" : ""}<script nonce="${nonce}" data-src="${path}">`, code, "</script>"]);
 
 const skeleton = (rows) => `<div class="tc-group" aria-hidden="true">${
   Array.from({ length: rows }, (_, i) =>
@@ -224,7 +224,7 @@ const sidebarNav = (ROUTES, t) => ROUTES.grouped().filter((group) => group.pages
  * The console once unlocked: the shell, with every page awaiting its first
  * status. `embed` is the variant T3 Code's settings open in a dialog.
  */
-export function renderConsole({ assets, nonce, mount, embed = false, host, layout, locale = DEFAULT_LOCALE }) {
+function consoleShell({ assets, nonce, mount, embed = false, host, layout, locale = DEFAULT_LOCALE }) {
   const tab = embed && host === 'tab';
   const msg = messages(locale), { t } = msg, ROUTES = routesFor(locale), CLOSE = closeButton(msg);
   const overview = ROUTES.page("overview").title;
@@ -270,8 +270,22 @@ ${tab ? '' : `  <nav class="tc-tabbar" aria-label="${t("Console")}">${tabs}</nav
 </div>
 <div id="layers"></div>
 <div class="tc-toaster" id="toaster" role="region" aria-label="${t("Notifications")}" aria-live="polite"></div>
-${scripts(assets.console, nonce)}
-</body></html>`;
+`;
+}
+
+const endConsole = "\n</body></html>";
+
+export function renderConsole(options) {
+  return consoleShell(options) + scriptParts(options.assets.console, options.nonce).join("") + endConsole;
+}
+
+export function renderConsoleBytes(options) {
+  // Keep the large static scripts separate until they reach the encoder's UTF-8 input buffer.
+  const parts = [consoleShell(options), ...scriptParts(options.assets.console, options.nonce), endConsole];
+  const html = Buffer.alloc(parts.reduce((size, part) => size + Buffer.byteLength(part), 0));
+  let offset = 0;
+  for (const part of parts) offset += html.write(part, offset);
+  return html;
 }
 
 /**
@@ -317,6 +331,6 @@ ${tab ? tabHeaders(locale, true) + '\n' : ''}<main class="tc-standalone">
     </div>
   </div>
 </main>
-${scripts(assets.unlock, nonce)}
+${scriptParts(assets.unlock, nonce).join("")}
 </body></html>`;
 }

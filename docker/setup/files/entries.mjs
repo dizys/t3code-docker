@@ -62,7 +62,7 @@ export async function uniqueName(parent,name,{suffix='',start=2,reserved=new Set
 /** Copy into a private, same-device stage. Never follow a source link, read a
  * device/FIFO, cross a mount, or publish partial content. */
 export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeoutMs=20*60_000,maxEntries=200_000}={}) {
-  const started=Date.now(),root=await fs.lstat(source,{bigint:true});let entries=0,bytes=0;
+  const started=Date.now(),root=await fs.lstat(source,{bigint:true});let entries=0,bytes=0,buffer;
   const copy=async(from,to,depth=0)=>{
     checkAbort(signal);if(++entries>maxEntries||depth>128||Date.now()-started>timeoutMs)fail('too-large','This copy reached its limit. Copy a smaller folder.');
     const pin=await pinParent(from);
@@ -85,7 +85,8 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
         const input=await fs.open(pin.pinned,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);let output;
         try{
           output=await fs.open(to,'wx',0o600);if(!same(before,await input.stat({bigint:true})))fail('changed','A file changed during copying.');
-          const buffer=Buffer.alloc(1024*1024);let offset=0;
+          // The traversal awaits each child, so only one file uses this buffer at a time.
+          buffer??=Buffer.alloc(1024*1024);let offset=0;
           while(true){
             checkAbort(signal);if(Date.now()-started>timeoutMs)fail('too-large','This copy reached its time limit. Copy a smaller folder.');
             const {bytesRead}=await input.read(buffer,0,buffer.length,offset);if(!bytesRead)break;

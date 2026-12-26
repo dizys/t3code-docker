@@ -61,9 +61,16 @@ export async function inspectZip(value,{signal}={}) {
       if(reason){skipped.push({entry:name,reason});at=next;continue;}
       if(flags&1||flags&0x40||![0,8].includes(method))fail('invalid','Encrypted or unsupported ZIP compression must be extracted on your computer. Store and Deflate ZIPs are supported.');
       name=name.replace(/\/$/,'');if(seen.has(name))fail('invalid','This ZIP contains duplicate names. Re-create it with unique paths before extracting.');
-      const local=await exact(handle,localOffset,30);if(local.readUInt32LE(0)!==0x04034b50||local.readUInt16LE(8)!==method||local.readUInt16LE(6)!==flags)fail('invalid','This ZIP has conflicting entry headers.');
-      const localNameLength=local.readUInt16LE(26),localExtraLength=local.readUInt16LE(28),localName=await exact(handle,localOffset+30,localNameLength);
-      if(!rawName.equals(localName))fail('invalid','This ZIP has conflicting filenames.');
+      // The local name must match the directory byte for byte. Read both
+      // fields together, reusing the end-record scan when it covers them.
+      const headerLength=30+nameLength,tailStart=size-tail.length;
+      if(localOffset+headerLength>offset)fail('invalid','This ZIP entry has invalid lengths.');
+      const local=localOffset>=tailStart
+        ?tail.subarray(localOffset-tailStart,localOffset-tailStart+headerLength)
+        :await exact(handle,localOffset,headerLength);
+      if(local.readUInt32LE(0)!==0x04034b50||local.readUInt16LE(8)!==method||local.readUInt16LE(6)!==flags)fail('invalid','This ZIP has conflicting entry headers.');
+      const localNameLength=local.readUInt16LE(26),localExtraLength=local.readUInt16LE(28);
+      if(localNameLength!==nameLength||!rawName.equals(local.subarray(30)))fail('invalid','This ZIP has conflicting filenames.');
       const dataOffset=localOffset+30+localNameLength+localExtraLength;
       if(dataOffset+packed>offset||kind==='folder'&&length!==0)fail('invalid','This ZIP entry has invalid lengths.');
       total+=length;if(!Number.isSafeInteger(total))fail('too-large','This ZIP expands beyond the supported size.');

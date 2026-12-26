@@ -22,6 +22,21 @@ test('ZIP64 counts are bounded and duplicate or conflicting paths cannot overwri
  await fs.writeFile(archive,zipFixture([{name:'a',data:'one'},{name:'a',data:'two'}]));await assert.rejects(inspectZip(archive),{code:'invalid'});
  const zip=zipFixture([{name:'a',data:'small'}]);zip.writeUInt32LE(0xffffffff,zip.length-10);await fs.writeFile(archive,zip);await assert.rejects(inspectZip(archive),error=>['invalid','too-large'].includes(error.code));
 });
+test('ZIP inspection checks local name lengths and bytes inside and outside the end-record scan',async t=>{
+ const f=await filesFixture(t),archive=path.join(f.workspace,'names.zip');
+ for(const size of [0,65536]){
+  const zip=zipFixture([{name:'file',stored:true,data:Buffer.alloc(size)}]);
+  await fs.writeFile(archive,zip);
+  assert.equal((await inspectZip(archive)).total,size);
+  zip.writeUInt16LE(3,26);
+  await fs.writeFile(archive,zip);
+  await assert.rejects(inspectZip(archive),/conflicting filenames/);
+  zip.writeUInt16LE(4,26);
+  zip[30]^=1;
+  await fs.writeFile(archive,zip);
+  await assert.rejects(inspectZip(archive),/conflicting filenames/);
+ }
+});
 test('lying expansion sizes, CRC errors, source changes and cancellation never publish extracted files',async t=>{
  const f=await filesFixture(t),archive=path.join(f.workspace,'bomb.zip');await fs.writeFile(archive,zipFixture([{name:'bomb',data:Buffer.alloc(1024*1024,0),declared:16}]));let info=await inspectZip(archive),stage=path.join(f.workspace,'stage');await assert.rejects(extractEntries(archive,info,stage),{code:'too-large'});assert((await fs.stat(path.join(stage,'bomb'))).size<1024*1024);await fs.rm(stage,{recursive:true});
  await fs.writeFile(archive,zipFixture([{name:'bad',data:'crc',crc:0}]));info=await inspectZip(archive);await assert.rejects(extractEntries(archive,info,stage),{code:'invalid'});await fs.rm(stage,{recursive:true});

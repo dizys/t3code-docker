@@ -15,6 +15,7 @@
 
 static volatile sig_atomic_t stopping = 0;
 static void stop(int signal) { (void)signal; stopping = 1; }
+static void child_changed(int signal) { (void)signal; }
 static long long millis(void) {
   struct timespec t;
   clock_gettime(CLOCK_MONOTONIC, &t);
@@ -48,6 +49,22 @@ int main(int argc, char **argv) {
     _exit(errno == ENOENT ? 127 : 126);
   }
   setpgid(child, child);
+  // Block wakeups between checking waitpid/stopping and going to sleep.
+  // Only the monitor changes its signal mask, after the payload fork.
+  sigset_t events, previous;
+  sigemptyset(&events);
+  sigaddset(&events, SIGCHLD);
+  sigaddset(&events, SIGTERM);
+  sigaddset(&events, SIGINT);
+  sigaddset(&events, SIGHUP);
+  action.sa_handler = child_changed;
+  action.sa_flags = SA_NOCLDSTOP;
+  sigaction(SIGCHLD, &action, NULL);
+  sigprocmask(SIG_BLOCK, &events, &previous);
+  sigdelset(&previous, SIGCHLD);
+  sigdelset(&previous, SIGTERM);
+  sigdelset(&previous, SIGINT);
+  sigdelset(&previous, SIGHUP);
   int result = 111, main_done = 0, sent = 0, killed = 0;
   long long deadline = 0;
   for (;;) {
@@ -82,6 +99,10 @@ int main(int argc, char **argv) {
       }
     }
     if (no_children) break;
+    if (!sent) {
+      sigsuspend(&previous);
+      continue;
+    }
     struct timespec delay = { .tv_nsec = 20000000 };
     nanosleep(&delay, NULL);
   }

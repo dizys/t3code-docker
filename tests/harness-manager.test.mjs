@@ -582,6 +582,31 @@ test("status on a fresh home reports nothing managed and no side effects", async
   assert.equal(world.calls.some((call) => /use|uninstall|unuse/.test(call)), false, "status ran no mutation");
 });
 
+test("local status shares a pending mise read only within the same poll", async () => {
+  const world = createWorld(new MemoryFs());
+  const run = world.run;
+  let reads = 0;
+  world.run = async (argv) => {
+    if (argv[3] === "ls" && ++reads === 1) return { error: "mise timed out" };
+    return run(argv);
+  };
+  const manager = managerFor(world);
+  const poll = {};
+  const [tools, agents, other, auth] = await Promise.all([
+    manager.toolchains.status({ poll }),
+    manager.status({ poll }),
+    manager.status({ poll: {} }),
+    manager.status({ poll, authenticate: true }),
+  ]);
+  assert.equal(reads, 3);
+  assert.match(tools.degraded[0].error, /mise timed out/);
+  assert.deepEqual(agents.degraded, tools.degraded);
+  assert.deepEqual(other.degraded, []);
+  assert.deepEqual(auth.degraded, []);
+  assert.deepEqual((await manager.status({ poll })).degraded, []);
+  assert.equal(reads, 4);
+});
+
 test("install resolves latest to an exact version and records it", async () => {
   const fs = new MemoryFs();
   const world = createWorld(fs);

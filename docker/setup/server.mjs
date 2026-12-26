@@ -695,9 +695,9 @@ const harnessCache = createHarnessCache({
     const { harnesses, degraded } = await harness.status({ authenticate: true });
     return { harnesses: await withT3SignIn(harness, harnesses), degraded };
   },
-  cheap: async () => {
+  cheap: async (poll) => {
     const harness = await loadHarness();
-    const { harnesses, degraded } = await harness.status({ authenticate: false });
+    const { harnesses, degraded } = await harness.status({ authenticate: false, poll });
     return { harnesses: await withT3SignIn(harness, harnesses), degraded };
   },
   budgetMs: HARNESS_BUDGET_MS,
@@ -739,10 +739,10 @@ const knownSourceControl = new Set();
  * skip the auth refresh and answer from local state only. Returns the public
  * card rows plus the freshness of the answer.
  */
-const harnessLifecycleStatus = async (authenticate = true) => {
+const harnessLifecycleStatus = async (authenticate = true, poll) => {
   const snap = authenticate === false
     ? await harnessCache.snapshotCheap()
-    : await harnessCache.snapshot();
+    : await harnessCache.snapshot(poll);
   return {
     harnesses: snap.harnesses,
     degraded: snap.degraded,
@@ -922,13 +922,14 @@ const status = async () => {
   const antigravityRead = attempt("Antigravity", () => antigravity.status(), null);
   // One local `mise ls`: cheap enough to read on every poll. It lists the
   // source control CLIs too, whose sign-ins are read once it has.
-  const toolchainRead = attemptTimed("toolchains", async () => (await loadHarness()).toolchains.status(), HARNESS_BUDGET_MS,
+  const poll = {};
+  const toolchainRead = attemptTimed("toolchains", async () => (await loadHarness()).toolchains.status({ poll }), HARNESS_BUDGET_MS,
     { toolchains: [], sourceControl: [], degraded: [] });
   authLists.pairing.snapshot();
   authLists.session.snapshot();
   const [server, harnessSnap, toolchainSnap, setup, scmSnap, disk, connect, credentialSummary, gatewaySummary] = await Promise.all([
     attempt("server health", health, { ok: false, detail: "health check failed" }),
-    attempt("agent probes", () => harnessLifecycleStatus(true), {
+    attempt("agent probes", () => harnessLifecycleStatus(true, poll), {
       harnesses: [], degraded: [],
       cache: { at: null, stale: true, source: "unavailable", refreshing: false },
     }),

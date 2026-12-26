@@ -64,7 +64,19 @@ export function createArchives({policy,guard,sizes,git,rebuildable,reviews,jobs,
     const deadline=Date.now()+20_000;
     const archive=await policy.entry(normalizePath(input.path)),dest=await fs.realpath(normalizePath(input.dest||path.dirname(archive))),info=await zipInfo(archive),parentStat=await fs.lstat(dest,{bigint:true});
     if(!parentStat.isDirectory())fail('invalid','Choose a destination folder.');const topLevel=[...new Set(info.entries.map(row=>row.name.split('/')[0]))];
-    const collisions=[];for(const name of topLevel.slice(0,500)){if(Date.now()>deadline)fail('too-large','This ZIP takes too long to review here. Extract a smaller archive.');const stat=await maybeStat(path.join(dest,name));if(stat)collisions.push({name,existing:{revision:statRevision(stat),bytes:Number(stat.size),kind:stat.isDirectory()?'folder':stat.isSymbolicLink()?'link':'file',modified:new Date(Number(stat.mtimeMs)).toISOString()}});}
+    const collisions=[],names=topLevel.slice(0,500);
+    for(let i=0;i<names.length;i+=8){
+      const batch=names.slice(i,i+8);
+      const stats=await Promise.allSettled(batch.map(async name=>{
+        if(Date.now()>deadline)fail('too-large','This ZIP takes too long to review here. Extract a smaller archive.');
+        return maybeStat(path.join(dest,name));
+      }));
+      for(const [index,result] of stats.entries()){
+        if(result.status==='rejected')throw result.reason;
+        const stat=result.value,name=batch[index];
+        if(stat)collisions.push({name,existing:{revision:statRevision(stat),bytes:Number(stat.size),kind:stat.isDirectory()?'folder':stat.isSymbolicLink()?'link':'file',modified:new Date(Number(stat.mtimeMs)).toISOString()}});
+      }
+    }
     const suggested=path.basename(archive).replace(/\.zip$/i,'')||'Extracted files',suggestedFolder=await uniqueName(dest,suggested),available=await space(dest);
     return {archive,dest,info,topLevel,collisions,suggestedFolder,available,parentIdentity:identity(parentStat)};
   };

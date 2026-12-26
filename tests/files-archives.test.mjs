@@ -100,3 +100,17 @@ test('non-UTF-8 filesystem names cannot be silently archived as a different exis
 test('large flat ZIPs keep previews bounded and require a new folder for publication',async t=>{
  const f=await archiveServices(t),archive=path.join(f.workspace,'flat.zip');await fs.writeFile(archive,zipFixture(Array.from({length:501},(_,i)=>({name:'file-'+i,data:''}))));const preview=await f.archives.extractPreview({path:archive});assert.equal(preview.canExtractHere,false);assert.equal(preview.topLevelCount,501);assert.equal(preview.topLevel.length,100);await assert.rejects(f.archives.extract({token:preview.token,into:'here'}),{code:'too-large'});assert.deepEqual((await fs.readdir(f.workspace)).sort(),['flat.zip']);
 });
+
+test('extraction reviews keep collisions in ZIP order and reject changed destinations',async t=>{
+ const f=await archiveServices(t),archive=path.join(f.workspace,'items.zip');
+ const names=['z','missing','a','b','c','d','e','f','g','h'];
+ await fs.writeFile(archive,zipFixture(names.map(name=>({name,data:'new'}))));
+ await fs.symlink('missing',path.join(f.workspace,'z'));
+ await fs.mkdir(path.join(f.workspace,'a'));
+ await fs.writeFile(path.join(f.workspace,'h'),'old');
+ const preview=await f.archives.extractPreview({path:archive});
+ assert.deepEqual(preview.collisions.map(row=>[row.name,row.existing.kind]),[['z','link'],['a','folder'],['h','file']]);
+ await assert.rejects(f.archives.extract({token:preview.token,into:'here'}),{code:'conflicts'});
+ await fs.writeFile(path.join(f.workspace,'missing'),'appeared');
+ await assert.rejects(f.archives.extract({token:preview.token,into:'here'}),{code:'stale'});
+});

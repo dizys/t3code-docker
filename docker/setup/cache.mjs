@@ -259,8 +259,8 @@ export function createHarnessCache({
     lastFailure && !degraded.includes(lastFailure) ? [...degraded, lastFailure] : degraded
   );
 
-  const cheapAnswer = async (ms = budgetMs) => {
-    const raced = await withTimeout(Promise.resolve().then(cheap), ms);
+  const cheapAnswer = async (ms = budgetMs, poll) => {
+    const raced = await withTimeout(Promise.resolve().then(() => cheap(poll)), ms);
     if (raced.ok) {
       return {
         harnesses: raced.value?.harnesses ?? [],
@@ -350,11 +350,13 @@ export function createHarnessCache({
 
   const installation = row => JSON.stringify([row.id, row.installed, row.runnable,
     row.executable, row.installedVersion ?? row.version, row.credentialsPresent, row.authMethod]);
-  const snapshot = async () => {
+  const snapshot = async (poll) => {
     const started = now();
+    // A cold refresh or invalidation needs new local facts after the probe.
+    const previous = warm;
     const answer = await cachedSnapshot();
     if (!freshLocal || ["cheap", "unavailable"].includes(answer.source)) return answer;
-    const local = await cheapAnswer(Math.max(250, budgetMs - (now() - started)));
+    const local = await cheapAnswer(Math.max(250, budgetMs - (now() - started)), current(previous) ? poll : undefined);
     if (local.source === "unavailable") {
       const degraded = [...new Map([...answer.degraded, ...local.degraded].map(row => [JSON.stringify(row), row])).values()];
       return { ...answer, stale: true, degraded };

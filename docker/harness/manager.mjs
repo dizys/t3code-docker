@@ -105,9 +105,16 @@ export function createHarnessManager(options = {}) {
   const authPending = new Map();
   const authPaused = new Set();
 
+  const listings = new WeakMap();
+
   /** Read the shared snapshot once: mise, our state, and any live lock. */
-  async function snapshot() {
-    const listing = await mise.listTools(ctx);
+  async function snapshot(poll) {
+    // Only concurrent local reads in one Setup poll share the subprocess.
+    // Each still checks the current lock and state after mise returns.
+    if (poll && !listings.has(poll)) {
+      listings.set(poll, mise.listTools(ctx).finally(() => listings.delete(poll)));
+    }
+    const listing = await (listings.get(poll) ?? mise.listTools(ctx));
     let live = await lock.liveHolder(ctx);
     let saved = await state.readState(ctx);
     // An operation records "in-progress" just after taking the lock and "ok"
@@ -644,8 +651,8 @@ export function createHarnessManager(options = {}) {
    * below) and the source control CLIs without their sign-ins, from one
    * `mise ls`: the console reads this on every poll.
    */
-  async function toolchainStatus() {
-    const snap = await snapshot();
+  async function toolchainStatus({ poll } = {}) {
+    const snap = await snapshot(poll);
     return {
       toolchains: TOOLCHAINS.map((entry) => toolchainFacts(entry, snap)),
       packages: packageIds(snap).map((id) => packageFacts(id, snap)),
@@ -1091,8 +1098,8 @@ export function createHarnessManager(options = {}) {
    * harness), which the setup service refreshes in the background on a
    * 15-minute TTL and after mutations - never on every 15-second poll.
    */
-  async function status({ authenticate = false } = {}) {
-    const snap = await snapshot();
+  async function status({ authenticate = false, poll } = {}) {
+    const snap = await snapshot(authenticate ? undefined : poll);
     const harnesses = await Promise.all(
       CATALOGUE.map((entry) => factsFor(entry, snap, { authenticate })),
     );

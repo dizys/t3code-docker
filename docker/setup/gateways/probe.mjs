@@ -83,6 +83,7 @@ export const discard = response => response.body?.cancel?.().catch(() => {});
  */
 const identify = async ({ url, hostname }, signal, fetchImpl) => {
   if (hostname === 'openrouter.ai') return 'openrouter';
+  if (hostname === 'api.trustedrouter.com') return 'trustedrouter';
   try {
     const response = await fetchImpl(`${url}/`, { redirect: 'manual', headers: { accept: 'application/json', 'user-agent': 't3code-docker-setup' }, signal: signal() });
     const body = response.ok ? await readJson(response) : (await discard(response), null);

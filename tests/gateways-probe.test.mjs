@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
+import { presetOf } from '../docker/setup/gateways/catalog.mjs';
 import { probeGateway } from '../docker/setup/gateways/probe.mjs';
 
 const serve = async handler => {
@@ -38,6 +39,15 @@ test('a gateway that says what it is is recognized, with no key sent to ask', as
   const root = server.requests.find(request => request.url === '/');
   assert.equal(root.headers.authorization, undefined); assert.equal(root.headers['x-api-key'], undefined);
   assert.ok(!server.requests.some(request => request.url.startsWith('/v0/')), 'Management routes count a keyless request as a failed sign-in');
+});
+
+test('TrustedRouter is recognized by its address, not asked', async () => {
+  const urls = [];
+  const fetchImpl = async url => { urls.push(String(url)); return Response.json({ data: [{ id: 'deepseek/deepseek-v4-flash' }] }); };
+  const result = await probeGateway({ url: 'https://api.trustedrouter.com/v1', key: 'sk-test', fetchImpl, lookup: async () => '1.1.1.1' });
+  assert.equal(result.product, 'trustedrouter');
+  assert.equal(result.url, presetOf('trustedrouter').url);
+  assert.ok(urls.length > 0 && urls.every(url => new URL(url).host === 'api.trustedrouter.com'), urls.join(' '));
 });
 
 test('a gateway that says nothing stays unknown', async t => {

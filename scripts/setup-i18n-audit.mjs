@@ -48,7 +48,7 @@ const PROPER = new Set(['T3 Code', 'T3', 'T3 Connect', 'Claude', 'Claude Code', 
   'GitHub', 'GitLab', 'Forgejo', 'Gitea', 'Azure DevOps', 'Codeberg', 'Tailscale', 'Cloudflare', 'Cloudflare Tunnel', 'SSH', 'MCP', 'Docker', 'mise', 'Mise',
   'Go', 'Rust', 'Bun', 'Deno', 'uv', 'Node.js', 'Python', 'Chromium', 'Playwright MCP', 'Chrome DevTools MCP', 'AGENTS.md', 'CLAUDE.md', 'GEMINI.md',
   'English', 'Deutsch', 'Español', 'Français', '日本語', '한국어', 'Polski', 'Português (Brasil)', 'Русский', 'Svenska', '中文（简体）', 'Stable', 'Nightly',
-  'Code', '⌘K', 'Ctrl K', 'OK', 'URL', 'API', 'HTTPS', 'JSON', 'TOML', 'YAML', 'CLI', 'CLIProxyAPI', 'LiteLLM', 'OpenRouter', 'OpenAI', 'Anthropic', 'Google']);
+  'Code', '⌘K', 'Ctrl K', 'OK', 'URL', 'API', 'HTTPS', 'JSON', 'TOML', 'YAML', 'CLI', 'CLIProxyAPI', 'LiteLLM', 'OpenRouter', 'TrustedRouter', 'OpenAI', 'Anthropic', 'Google']);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || process.env.CHROME_PATH || undefined, args: ['--no-sandbox'] });
 const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 }, isMobile: phone, hasTouch: phone });

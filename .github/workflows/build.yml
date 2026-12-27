@@ -92,6 +92,8 @@ jobs:
         run: |
           docker compose config >/dev/null
           docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
+          docker compose -f compose.yaml -f compose.docker.yaml config >/dev/null
+          docker compose -f compose.yaml -f compose.docker.yaml -f compose.docker.sysbox.yaml config >/dev/null
 
   console:
     runs-on: ubuntu-latest
@@ -398,6 +400,7 @@ jobs:
           scripts/test-services-e2e.sh "$TEST_IMAGE" || status=1
           if [[ $VARIANT == core ]]; then
             scripts/test-services-tailscale-e2e.sh "$TEST_IMAGE" || status=1
+            scripts/test-docker-e2e.sh "$TEST_IMAGE" || status=1
           fi
           wait "$smoke" || status=1
           exit "$status"

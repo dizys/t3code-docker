@@ -324,6 +324,16 @@ else
 fi
 printf '  %s\n' "Manage caches in Setup → Environment → Storage, or run t3-storage --help."
 
+head_ "Docker"
+version_of docker docker --version
+if engine="$(timeout 5 docker version --format '{{.Server.Version}}' 2>/dev/null)"; then
+  ok "engine" "$engine"
+elif [ "${T3_DOCKER:-0}" = 1 ]; then
+  bad "engine" "not reachable; check the logs of the docker service"
+else
+  warn "engine" "not enabled (start with compose.docker.yaml)"
+fi
+
 head_ "Browser"
 if command -v chromium >/dev/null 2>&1; then
   ok chromium "$(chromium --version 2>/dev/null | head -1)"

@@ -1,0 +1,51 @@
+# Optional Docker for agents: a Docker-in-Docker daemon beside T3 Code.
+# docker compose -f compose.yaml -f compose.docker.yaml up -d
+#
+# The daemon is privileged and agents control it, so an agent can reach root on
+# this host. It is a convenience, not a sandbox. See docs/docker.md.
+services:
+  t3code:
+    environment:
+      T3_DOCKER: "1"
+      # Published ports are on the daemon's host name, not on localhost.
+      TESTCONTAINERS_HOST_OVERRIDE: docker
+    volumes:
+      - t3-docker-run:/run/t3-docker
+
+  docker:
+    image: ${T3_DOCKER_IMAGE:-docker:29.10.2-dind}
+    privileged: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # T3 Code first, so that it is the one to populate a new home volume.
+    depends_on:
+      - t3code
+    # An explicit dockerd command: the image's default also listens on TCP.
+    # The socket's group is the t3 user's.
+    command:
+      - dockerd
+      - --host=unix:///run/t3-docker/docker.sock
+      - --group=${PGID:-1000}
+    volumes:
+      - t3-docker-run:/run/t3-docker
+      # Bind mount sources are resolved by the daemon, so these must have the
+      # same paths here as in t3code.
+      - t3-home:/home/t3
+      - ${T3_WORKSPACE_HOST:-./workspace}:/workspace
+      # Images, containers and volumes that agents create.
+      - t3-docker:/var/lib/docker
+    healthcheck:
+      test: ["CMD", "docker", "--host=unix:///run/t3-docker/docker.sock", "info"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 30s
+
+volumes:
+  t3-docker:
+  t3-docker-run:

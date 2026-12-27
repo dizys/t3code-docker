@@ -16,6 +16,8 @@ node scripts/harness-ui-audit.js
 scripts/generate-mise-idiomatic.sh --check
 docker compose config >/dev/null
 docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
+docker compose -f compose.yaml -f compose.docker.yaml config >/dev/null
+docker compose -f compose.yaml -f compose.docker.yaml -f compose.docker.sysbox.yaml config >/dev/null
 ```
 
 Node 24 sorts test paths before scheduling them. The `00-` prefix on
@@ -36,6 +38,10 @@ docker build --target browser -t t3code:browser .
 **`scripts/smoke-test.sh` defines what must keep working.** It starts the
 image and checks what users would notice if it broke. Most checks were added
 after a regression. Test the `core` target too when your change affects both.
+
+For changes to [Docker for agents](../docker.md), run
+`./scripts/test-docker-e2e.sh t3code:browser`. It starts its own Compose project
+with a privileged sidecar and publishes no host port.
 
 The archive check stages a real current Nightly in a disposable home. It
 verifies its checksum, Setup bridge, launcher protocol and native auth probes,

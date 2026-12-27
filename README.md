@@ -149,6 +149,8 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
   are managed through Mise and visible in Toolchains.
   Tailscale can optionally provide [full container networking](docs/services.md#full-container-networking-with-tailscale)
   for SSH, HTTP and other TCP/UDP clients, with MagicDNS and a separate deployment override.
+- **Docker for the agents, if you want it.** An optional [Docker-in-Docker
+  sidecar](docs/docker.md) for builds, containers and Compose.
 - **A browser for the agents.** Headless Chromium with Playwright and Chrome
   DevTools MCP servers.
 - **Publish a dev server.** Any port gets a public `https://` URL and a QR
@@ -164,6 +166,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 | --- | :---: | :---: |
 | T3 Code server and web app | ✅ | ✅ |
 | git, gh, ssh, Node, Python, clang, ffmpeg, ImageMagick, psql | ✅ | ✅ |
+| Docker CLI, Buildx, Compose ([daemon is optional](docs/docker.md)) | ✅ | ✅ |
 | Claude Code, Codex, OpenCode | first start | first start |
 | Grok, Cursor, Muse Code, Pi, Antigravity | one click | one click |
 | Go, Rust, Bun, Deno, uv | first start | first start |
@@ -232,6 +235,7 @@ instead. Details: [Reaching the server from a phone](docs/remote-access.md).
 | [Services](docs/services.md) | Optional SSH, Tailscale, Cloudflare Tunnel, custom commands and service packages |
 | [Source control](docs/source-control.md) | gh, glab, fj, tea and az sign-in |
 | [Vault](docs/vault.md) | Saved keys, tokens and passwords that every agent can use by name, added in Setup or from chat |
+| [Docker for agents](docs/docker.md) | Optional sidecar daemon, its ports, limits and security |
 | [Publishing a port](docs/ports.md) | Public URLs for dev servers |
 | [Giving agents a browser](docs/agent-browser.md) | T3's server browser and the browser MCP servers |
 | [Context management](docs/context-management.md) | Global `AGENTS.md` and the shared skill library |
@@ -272,6 +276,8 @@ the only boundary.
 - **Provider credentials live on the home volume.** Protect it as you would
   your own home directory.
 - **`T3_ALLOW_SUDO=1` gives agents root in the container.** It's off by default.
+- **[Docker for agents](docs/docker.md) can give agents root on the host.** Its
+  sidecar is privileged. It's only there if you add its Compose file.
 - T3 Code's own [permission modes](https://github.com/pingdotgg/t3code/blob/main/docs/user/permission-modes.md)
   still apply. Start in supervised mode.
 

@@ -130,6 +130,11 @@ Helper commands in the container: `t3-pair`, `t3-login`, `t3-doctor`, `t3-storag
 `t3-harness`, `t3-expose` and `t3-browser-mcp`. They all switch from root to the
 `t3` user on their own, so plain `docker compose exec` is safe.
 
+## Docker for agents
+
+The Docker daemon is a separate, privileged sidecar enabled with
+`compose.docker.yaml`. See [Docker for agents](docker.md).
+
 ## Building
 
 ```bash

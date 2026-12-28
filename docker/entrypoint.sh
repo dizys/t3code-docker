@@ -214,6 +214,20 @@ if [ "$(id -u)" -eq 0 ]; then
     rm -f /etc/sudoers.d/t3code
   fi
 
+  # compose.docker.yaml mounts a read-only volume with the sidecar's Docker
+  # client, plugins and socket. Link them to where every tool already looks.
+  # Without that file nothing here exists, and `docker` stays not found.
+  if [ "${T3_DOCKER:-0}" = 1 ]; then
+    if mkdir -p /usr/local/libexec/docker \
+      && ln -sfnT /run/t3-docker/bin/docker /usr/local/bin/docker \
+      && ln -sfnT /run/t3-docker/cli-plugins /usr/local/libexec/docker/cli-plugins \
+      && ln -sfnT /run/t3-docker/docker.sock /run/docker.sock; then
+      log "Docker for agents is on: agents can get root on the Docker host (docs/docker.md)"
+    else
+      log "WARNING: could not link the Docker sidecar's client and socket."
+    fi
+  fi
+
   # The image-owned coordinator starts separate system and user supervision.
   # It never opens custom configuration before the worker's full step-down.
   # One-off entrypoint commands keep their existing behavior.

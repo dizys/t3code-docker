@@ -492,14 +492,14 @@ const T3FilesUI = (() => {
       return {title:t('Change these files while {product} uses it?',{product}),confirm:t('Stop and change these files')};
     };
     const mutate=async(name,input={},options={})=>{
-      const paths=Array.isArray(input.paths)?input.paths:input.path?[input.path]:[],id='r_'+crypto.randomUUID();
+      const paths=Array.isArray(input.paths)?input.paths:input.path?[input.path]:[],id='r_'+Kit.randomUUID();
       if(paths.length>500){const response={ok:false,status:400,data:{code:'too-large'},error:t('Choose up to 500 items at a time, or select their containing folder.')};if(!options.quiet)Kit.toast(t('This selection is too large'),{tone:'danger',detail:response.error});return response;}
       if(paths.some(value=>pending.has(value)))return {ok:false,status:409,data:{code:'busy'},error:t('An action is already changing one of these items.')};
       for(const value of paths)pending.set(value,{id,phase:'working'});paint();
       let authorization={...(unlockedRoot?{unlock:unlockedRoot}:{}),...(input.unlock?{unlock:input.unlock}:{}),...(input.confirmed?{confirmed:true}:{})},response;
       try{
         for(let attempt=0;attempt<5;attempt++){
-          response=await api('/files/'+name,{body:{...input,...authorization,requestId:attempt===0?id:'r_'+crypto.randomUUID()}});
+          response=await api('/files/'+name,{body:{...input,...authorization,requestId:attempt===0?id:'r_'+Kit.randomUUID()}});
           if(response.ok){response.filesAuthorization=authorization;if(response.data?.restartWarning)Kit.toast(t('The files changed; {product} needs attention',{product:'T3 Code'}),{tone:'danger',detail:response.data.restartWarning});break;}
           if(response.data?.code==='locked'&&response.data.managed&&await dialogs.managed(response.data.managed)){authorization.unlock=response.data.managed.root;if(where?.path&&F.within(authorization.unlock,where.path))unlockedRoot=authorization.unlock;continue;}
           if(response.data?.consequence&&!authorization.confirmed&&await dialogs.consequence(response.data.consequence,name)){authorization.confirmed=true;continue;}

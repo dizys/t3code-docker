@@ -38,6 +38,8 @@ try {
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce' });
     const page = await context.newPage(), errors = [], tag = `${width}-${theme}-${embedded ? 'embedded' : 'standalone'}-${fontSize}`;
     page.setDefaultTimeout(10000);
+    // Plain HTTP on a LAN exposes getRandomValues but not randomUUID.
+    if (width === 1440) await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }));
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(({ theme, fontSize }) => { localStorage.setItem('t3-console-theme', theme); document.addEventListener('DOMContentLoaded', () => { document.documentElement.style.fontSize = fontSize + 'px'; }); }, { theme, fontSize });
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' || route.request().url().startsWith('data:') ? route.continue() : route.abort());
@@ -103,6 +105,7 @@ try {
     assert.match(await review.innerText(), /API_TOKEN.*project-api/);
     await shot('review'); await review.getByRole('button', { name: 'Add and enable', exact: true }).click();
     await review.getByRole('button', { name: 'Check submission', exact: true }).click();
+    assert.match(submissionKeys[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(submissionKeys[0], submissionKeys[1], 'a lost response reuses the durable submission key');
     const row = page.locator('.tc-service-row').filter({ has: page.locator('.tc-service-name').filter({ hasText: 'Preview ' + tag }) });
     await row.getByText('Locally ready', { exact: true }).waitFor();

@@ -65,6 +65,33 @@ test('TrustedRouter refuses a wrong key even when its routes reject the body fir
   assert.equal((await probe('sk-tr-right', 500)).ok, true, 'A failing key check does not block a gateway that works');
 });
 
+test('MartLLM is recognized by its address, and its routes refuse a wrong key', async () => {
+  // As api.martllm.com answers: models are listed for anyone, and every route
+  // answers 401 to a missing or wrong key before it reads the body.
+  const probe = async key => {
+    const urls = [];
+    const result = await probeGateway({ url: 'https://api.martllm.com/v1', key, lookup: async () => '1.1.1.1', fetchImpl: async (url, init = {}) => {
+      urls.push(String(url));
+      const path = new URL(url).pathname, signedIn = init.headers?.authorization === 'Bearer mart_right';
+      if (path === '/') return new Response(null, { status: 405 });
+      if (path === '/v1/models') return key && !signedIn ? Response.json({ error: { code: 'invalid_api_key' } }, { status: 401 }) : Response.json({ data: [{ id: 'z-ai/glm-5.3-flash' }] });
+      if (signedIn) return Response.json({ error: { message: 'model is required' } }, { status: 400 });
+      return Response.json({ error: { code: key ? 'invalid_api_key' : 'missing_api_key' } }, { status: 401 });
+    } });
+    return { result, urls };
+  };
+  const { result, urls } = await probe('mart_right');
+  assert.equal(result.ok, true);
+  assert.equal(result.product, 'martllm');
+  assert.equal(result.url, presetOf('martllm').url);
+  assert.deepEqual(result.models.ids, ['z-ai/glm-5.3-flash']);
+  assert.ok(urls.length > 0 && urls.every(url => new URL(url).host === 'api.martllm.com'), urls.join(' '));
+  const wrong = (await probe('mart_wrong')).result;
+  assert.equal(wrong.code, 'unauthorized');
+  assert.match(wrong.message, /turned this key down/);
+  assert.match((await probe('')).result.message, /needs a key/);
+});
+
 test('a gateway that says nothing stays unknown', async t => {
   const server = await serve(gateway()); within(t, server);
   assert.equal((await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  })).product, null);

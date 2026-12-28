@@ -91,7 +91,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       step('empty, and the page in the navigation');
       await visit(target, page, 'gateways');
       await target.getByText('Connect your first gateway').waitFor();
-      assert.equal(await target.locator('.tc-gw-empty .tc-gw-preset').count(), 5, 'Each kind of gateway is one press away');
+      assert.equal(await target.locator('.tc-gw-empty .tc-gw-preset').count(), 6, 'Each kind of gateway is one press away');
       await noOverflow('empty'); await shot('empty');
 
       // ---- presets keep what someone typed ---------------------------------------
@@ -105,6 +105,8 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       assert.equal(await field('url').inputValue(), 'http://host.docker.internal:4000', 'An untouched address follows the preset');
       await target.locator('[data-key="gw-preset-trustedrouter"]').click();
       assert.equal(await field('url').inputValue(), 'https://api.trustedrouter.com');
+      await target.locator('[data-key="gw-preset-martllm"]').click();
+      assert.equal(await field('url').inputValue(), 'https://api.martllm.com');
       await field('url').fill('http://my-gateway:9000');
       await target.locator('[data-key="gw-preset-openrouter"]').click();
       assert.equal(await field('url').inputValue(), 'http://my-gateway:9000', 'A typed address survives a preset change');

@@ -46,14 +46,14 @@ function failure(packet, code = 2) {
   reply.fill(0, 6, 12);
   return reply;
 }
-export function exchangeDNS(packet, { address, port = 53, tcp = false, timeout = 1200, sockets = new Set() }) {
+export function exchangeDNS(packet, { address, port = 53, tcp = false, timeout = 1200, resend = [], sockets = new Set() }) {
   return new Promise((resolve, reject) => {
     const query = question(packet), id = packet.readUInt16BE(0);
     const socket = tcp ? new net.Socket() : dgram.createSocket(net.isIP(address) === 6 ? 'udp6' : 'udp4');
     sockets.add(socket);
-    let done = false, received = Buffer.alloc(0);
+    let done = false, received = Buffer.alloc(0), resends = [];
     const finish = (error, response) => {
-      if (done) return; done = true; clearTimeout(timer); sockets.delete(socket);
+      if (done) return; done = true; clearTimeout(timer); resends.forEach(clearTimeout); sockets.delete(socket);
       if (tcp) socket.destroy(); else { try { socket.close(); } catch {} }
       error ? reject(error) : resolve(response);
     };
@@ -82,11 +82,19 @@ export function exchangeDNS(packet, { address, port = 53, tcp = false, timeout =
     } else {
       // Connected UDP sockets reject datagrams from other upstreams.
       socket.on('message', accept);
-      socket.connect(port, address, () => socket.send(packet));
+      socket.connect(port, address, () => {
+        const send = () => { if (!done) socket.send(packet); };
+        send(); resends = resend.filter(at => at < timeout).map(at => setTimeout(send, at));
+      });
     }
   });
 }
-export function createDNSRelay({ address = '127.0.0.54', port = 53, upstreams, suffix = null, tailnet = { address: '100.100.100.100', port: 53 }, timeout = 1200 } = {}) {
+// Tailscale's resolver can miss a query while it reconnects. Nothing else knows
+// tailnet names, and giving up sends programs on to the deployment's resolver,
+// which answers that the name does not exist. Ask again, and wait longer than
+// for an ordinary upstream, but answer before libc's five-second deadline.
+const TAILNET = { address: '100.100.100.100', port: 53, timeout: 3500, resend: [250, 750, 1500, 2500] };
+export function createDNSRelay({ address = '127.0.0.54', port = 53, upstreams, suffix = null, tailnet = TAILNET, timeout = 1200 } = {}) {
   let configuration = { upstreams, suffix }, udp = null, tcp = null, pending = 0, closed = false;
   const sockets = new Set(), clients = new Set();
   const query = async (packet, useTCP = false) => {
@@ -100,7 +108,7 @@ export function createDNSRelay({ address = '127.0.0.54', port = 53, upstreams, s
       const routes = tailnetQuestion(parsed.name, configuration.suffix) ? configuration.suffix ? [tailnet] : [] : configuration.upstreams;
       for (const upstream of routes || []) {
         if (closed) break;
-        try { return await exchangeDNS(packet, { ...upstream, tcp: useTCP, timeout, sockets }); } catch { /* Try the next original resolver. */ }
+        try { return await exchangeDNS(packet, { timeout, ...upstream, tcp: useTCP, sockets }); } catch { /* Try the next original resolver. */ }
       }
       return failure(packet);
     } finally { pending--; }

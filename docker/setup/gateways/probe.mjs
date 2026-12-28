@@ -83,6 +83,7 @@ export const discard = response => response.body?.cancel?.().catch(() => {});
  */
 const identify = async ({ url, hostname }, signal, fetchImpl) => {
   if (hostname === 'openrouter.ai') return 'openrouter';
+  if (hostname === 'api.trustedrouter.com') return 'trustedrouter';
   try {
     const response = await fetchImpl(`${url}/`, { redirect: 'manual', headers: { accept: 'application/json', 'user-agent': 't3code-docker-setup' }, signal: signal() });
     const body = response.ok ? await readJson(response) : (await discard(response), null);
@@ -167,7 +168,13 @@ export async function probeGateway({ url: input, key = '', fetchImpl = globalThi
     } catch { return [protocol.id, 'unknown']; }
   }));
   const states = Object.fromEntries(routes), values = Object.values(states), known = await product;
-  const refused = list.status === 401 || list.status === 403 || values.includes('unauthorized');
+  // TrustedRouter lists models for anyone, and some of its servers reject the
+  // empty body before they look at the key. This is its documented key check.
+  const keyRefused = known === 'trustedrouter' && await request('/v1/key').then(async response => {
+    await discard(response);
+    return routeState(response.status) === 'unauthorized';
+  }, () => false);
+  const refused = list.status === 401 || list.status === 403 || values.includes('unauthorized') || keyRefused;
   const protocols = Object.fromEntries(routes.map(([id, state]) => [id, state === 'unauthorized' ? 'unknown' : state]));
   if (refused) {
     return finish({ ok: false, code: 'unauthorized', status: list.status, protocols, models,

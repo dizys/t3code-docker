@@ -1824,7 +1824,7 @@ const T3Model = (() => {
     add(G.mcp, t('Rescan MCP servers'), 'refresh-cw', { cmd: 'mcp.refresh' });
     for (const server of s.context?.mcp?.shared?.servers || []) add(G.mcp, server.name, 'plug', { cmd: 'mcp.view', id: server.name });
     for (const provider of s.context?.mcp?.providers || []) for (const name of provider.diverged || []) add(G.mcp, t('Review {name} in {provider}', { name, provider: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor' }[provider.provider] || provider.provider }), 'triangle-alert', { cmd: 'mcp.view', id: name, provider: provider.provider }, { attention: true });
-    add(G.gateways, t('Add gateway…'), 'waypoints', { cmd: 'gateways.add' }, { keywords: 'ai gateway proxy router custom endpoint base url cliproxyapi litellm openrouter' });
+    add(G.gateways, t('Add gateway…'), 'waypoints', { cmd: 'gateways.add' }, { keywords: 'ai gateway proxy router custom endpoint base url cliproxyapi litellm openrouter trustedrouter' });
     add(G.storage, t('Free up disk space'), 'hard-drive', { cmd: 'storage.goto' }, { keywords: 'disk space caches cleanup folders usage manage storage', attention: Boolean(diskWarning(s)) });
     add(G.storage, t('Storage maintenance…'), 'settings-2', { cmd: 'storage.preferences' }, { keywords: 'cache limits automatic cleanup retention preferences' });
 

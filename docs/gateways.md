@@ -3,7 +3,8 @@
 A gateway is a service that speaks the agents' APIs and forwards requests
 wherever you've configured it to: [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI),
 [LiteLLM](https://docs.litellm.ai/docs/simple_proxy),
-[OpenRouter](https://openrouter.ai/), or anything compatible.
+[OpenRouter](https://openrouter.ai/),
+[TrustedRouter](https://trustedrouter.com/), or anything compatible.
 
 **Setup → Gateways** connects one to your agents. You enter an address and a key
 once, and each agent you choose gets a new entry in T3 Code's model picker, such

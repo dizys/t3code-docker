@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
+import { presetOf } from '../docker/setup/gateways/catalog.mjs';
 import { probeGateway } from '../docker/setup/gateways/probe.mjs';
 
 const serve = async handler => {
@@ -38,6 +39,30 @@ test('a gateway that says what it is is recognized, with no key sent to ask', as
   const root = server.requests.find(request => request.url === '/');
   assert.equal(root.headers.authorization, undefined); assert.equal(root.headers['x-api-key'], undefined);
   assert.ok(!server.requests.some(request => request.url.startsWith('/v0/')), 'Management routes count a keyless request as a failed sign-in');
+});
+
+test('TrustedRouter is recognized by its address, not asked', async () => {
+  const urls = [];
+  const fetchImpl = async url => { urls.push(String(url)); return Response.json({ data: [{ id: 'deepseek/deepseek-v4-flash' }] }); };
+  const result = await probeGateway({ url: 'https://api.trustedrouter.com/v1', key: 'sk-test', fetchImpl, lookup: async () => '1.1.1.1' });
+  assert.equal(result.product, 'trustedrouter');
+  assert.equal(result.url, presetOf('trustedrouter').url);
+  assert.ok(urls.length > 0 && urls.every(url => new URL(url).host === 'api.trustedrouter.com'), urls.join(' '));
+});
+
+test('TrustedRouter refuses a wrong key even when its routes reject the body first', async () => {
+  const probe = (key, status) => probeGateway({ url: 'https://api.trustedrouter.com', key, lookup: async () => '1.1.1.1', fetchImpl: async url => {
+    const path = new URL(url).pathname;
+    if (path === '/v1/models') return Response.json({ data: [{ id: 'anthropic/claude-opus-5.5' }] });
+    if (path === '/v1/key') return Response.json({}, { status });
+    return Response.json({ error: 'model is required' }, { status: 400 });
+  } });
+  const wrong = await probe('sk-tr-wrong', 401);
+  assert.equal(wrong.code, 'unauthorized');
+  assert.match(wrong.message, /turned this key down/);
+  assert.match((await probe('', 401)).message, /needs a key/);
+  assert.equal((await probe('sk-tr-right', 200)).ok, true);
+  assert.equal((await probe('sk-tr-right', 500)).ok, true, 'A failing key check does not block a gateway that works');
 });
 
 test('a gateway that says nothing stays unknown', async t => {

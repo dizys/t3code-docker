@@ -1,7 +1,0 @@
-# Experimental: run the Docker sidecar under Sysbox instead of --privileged.
-# Install Sysbox (https://github.com/nestybox/sysbox) on the host first.
-# docker compose -f compose.yaml -f compose.docker.yaml -f compose.docker.sysbox.yaml up -d
-services:
-  docker:
-    runtime: sysbox-runc
-    privileged: false

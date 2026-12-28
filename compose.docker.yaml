@@ -1,19 +1,21 @@
 # Optional Docker for agents: a Docker-in-Docker daemon beside T3 Code.
 # docker compose -f compose.yaml -f compose.docker.yaml up -d
 #
-# The daemon is privileged and agents control it, so an agent can reach root on
-# this host. It is a convenience, not a sandbox. See docs/docker.md.
+# WARNING: this gives agents a way to root on this host. The daemon is
+# privileged and agents control it. It is a convenience, not a sandbox.
+# Read docs/docker.md first; it also covers turning this off again.
 services:
   t3code:
     environment:
+      # Links the sidecar's client and socket into their usual places on start.
       T3_DOCKER: "1"
       # Published ports are on the daemon's host name, not on localhost.
       TESTCONTAINERS_HOST_OVERRIDE: docker
     volumes:
-      - t3-docker-run:/run/t3-docker
+      - t3-docker-run:/run/t3-docker:ro
 
   docker:
-    image: ${T3_DOCKER_IMAGE:-docker:29.10.2-dind}
+    image: ${T3_DOCKER_IMAGE:-docker:29-dind}
     privileged: true
     restart: unless-stopped
     logging:
@@ -24,12 +26,27 @@ services:
     # T3 Code first, so that it is the one to populate a new home volume.
     depends_on:
       - t3code
-    # An explicit dockerd command: the image's default also listens on TCP.
-    # The socket's group is the t3 user's.
+    # The T3 Code image has no Docker client. This image's own (static) client,
+    # Buildx and Compose are shared instead, so they always match the daemon.
+    # Renamed into place, because an agent may be running the previous copy.
+    entrypoint: ["/bin/sh", "-euc"]
+    environment:
+      PGID: ${PGID:-1000}
+    # An explicit dockerd command: the image's default also listens on TCP. The
+    # first socket is the usual path, for containers that mount it. The second
+    # is the one T3 Code uses. Their group is the t3 user's.
     command:
-      - dockerd
-      - --host=unix:///run/t3-docker/docker.sock
-      - --group=${PGID:-1000}
+      - |
+        case "$$PGID" in ""|*[!0-9]*) echo "PGID must be a number: $$PGID" >&2; exit 1 ;; esac
+        share() { mkdir -p "$$2"; cp "$$1" "$$2/.new"; mv -f "$$2/.new" "$$2/$${1##*/}"; }
+        share /usr/local/bin/docker /run/t3-docker/bin
+        for plugin in buildx compose; do
+          share "/usr/local/libexec/docker/cli-plugins/docker-$$plugin" /run/t3-docker/cli-plugins
+        done
+        exec dockerd-entrypoint.sh dockerd \
+          --host=unix:///var/run/docker.sock \
+          --host=unix:///run/t3-docker/docker.sock \
+          --group="$$PGID"
     volumes:
       - t3-docker-run:/run/t3-docker
       # Bind mount sources are resolved by the daemon, so these must have the

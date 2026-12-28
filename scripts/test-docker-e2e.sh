@@ -4,7 +4,6 @@
 # public images inside the sidecar.
 #
 #   scripts/test-docker-e2e.sh IMAGE
-#   T3_DOCKER_E2E_SYSBOX=1 scripts/test-docker-e2e.sh IMAGE   # under Sysbox
 set -euo pipefail
 
 IMAGE="${1:?Usage: scripts/test-docker-e2e.sh IMAGE}"
@@ -19,12 +18,12 @@ services:
     container_name: !reset null
     ports: !reset []
 YAML
-FILES=(-f "$ROOT/compose.yaml" -f "$ROOT/compose.docker.yaml")
-if [ "${T3_DOCKER_E2E_SYSBOX:-0}" = 1 ]; then FILES+=(-f "$ROOT/compose.docker.sysbox.yaml"); fi
-FILES+=(-f "$SCRATCH/test.yaml")
+FILES=(-f "$ROOT/compose.yaml" -f "$ROOT/compose.docker.yaml" -f "$SCRATCH/test.yaml")
 
 # Not the owner of the image's account, and nothing from the caller's .env.
 export T3_IMAGE="$IMAGE" T3_WORKSPACE_HOST="$SCRATCH/workspace" PUID=1201 PGID=1202 T3_PREINSTALL=none
+# An inherited profile would start Caddy on the host's ports 80 and 443.
+unset COMPOSE_PROFILES
 compose() { docker compose --env-file /dev/null -p "$PROJECT" "${FILES[@]}" "$@"; }
 agent() { compose exec -T -u t3 t3code bash -ceu "$1"; }
 
@@ -51,10 +50,23 @@ eventually() {
   agent "$1"
 }
 
+if docker run --rm --entrypoint /bin/sh "$IMAGE" -c 'command -v docker'; then
+  echo '  FAIL the image has a docker command without the sidecar' >&2; exit 1
+fi
+passed 'the image has no docker command of its own'
+
 compose up -d --no-build >/dev/null
 
 eventually 'docker info'
 passed 'the t3 user reaches the daemon through the default socket'
+agent 'docker buildx version
+  docker compose version
+  [ "$(docker version --format "{{.Client.Version}}")" = "$(docker version --format "{{.Server.Version}}")" ]' >/dev/null
+passed 'Buildx, Compose and a client that matches the daemon'
+if compose exec -T t3code touch /run/t3-docker/bin/docker 2>/dev/null; then
+  echo '  FAIL the shared client is writable from T3 Code' >&2; exit 1
+fi
+passed 'the shared client is read-only in T3 Code'
 agent '[ "$(id -u):$(id -g)" = 1201:1202 ]
   [ "$(stat -c %g:%a /run/t3-docker/docker.sock)" = 1202:660 ]'
 passed 'the socket belongs to a non-default PGID'
@@ -76,6 +88,10 @@ agent '[ "$(docker run --rm -v /workspace/demo:/data alpine:3 cat /data/input)" 
   docker run --rm --user "$(id -u):$(id -g)" -v /workspace/demo:/data alpine:3 touch /data/output
   [ "$(stat -c %u:%g /workspace/demo/output)" = 1201:1202 ]'
 passed 'workspace and home bind mounts, with matching ownership'
+
+# A missing bind source would become an empty directory, not a socket.
+agent 'docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine:3 test -S /var/run/docker.sock'
+passed 'a container can mount the socket from its usual path'
 
 agent 'docker run -d --name e2e-web --restart unless-stopped -p 8080:80 nginx:alpine >/dev/null'
 eventually 'curl -fsS --max-time 5 http://docker:8080'
@@ -110,5 +126,14 @@ for action in 'restart docker' 'restart t3code' 'kill docker' 'recreate docker';
   eventually 'docker image inspect e2e-build >/dev/null && curl -fsS --max-time 5 http://docker:8080'
   passed "recovers after: $action"
 done
+
+# As docs/docker.md says to turn it off.
+sidecar="$(compose ps -q docker)"
+[ -n "$sidecar" ]
+(FILES=(-f "$ROOT/compose.yaml" -f "$SCRATCH/test.yaml"); compose up -d --no-build --remove-orphans >/dev/null)
+if docker inspect "$sidecar" >/dev/null 2>&1; then echo '  FAIL the privileged sidecar is still there' >&2; exit 1; fi
+eventually 'curl -fsS --max-time 5 http://127.0.0.1:3773'
+[ "$(agent 'if command -v docker || [ -e /var/run/docker.sock ]; then echo present; else echo absent; fi')" = absent ]
+passed 'turning it off removes the sidecar and the docker command'
 
 printf '\nDocker sidecar acceptance passed.\n'

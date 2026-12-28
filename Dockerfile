@@ -244,24 +244,6 @@ RUN set -eux; \
         libpng-dev libzip-dev libgd-dev libpq-dev; \
     rm -rf /var/lib/apt/lists/*
 
-# Docker client only: no daemon runs in this image. compose.docker.yaml adds
-# one as a sidecar and shares its socket at /run/t3-docker, which the default
-# socket path links to, so every shell and service finds it without
-# DOCKER_HOST. From Docker's own apt repository, unpinned like gh.
-RUN set -eux; \
-    mkdir -p -m 755 /etc/apt/keyrings; \
-    curl -fsSL https://download.docker.com/linux/debian/gpg \
-        -o /etc/apt/keyrings/docker.asc; \
-    chmod go+r /etc/apt/keyrings/docker.asc; \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
-        > /etc/apt/sources.list.d/docker.list; \
-    apt-get -o Acquire::Retries=8 update; \
-    apt-get install -y --no-install-recommends \
-        docker-ce-cli docker-buildx-plugin docker-compose-plugin; \
-    rm -rf /var/lib/apt/lists/*; \
-    ln -s /run/t3-docker/docker.sock /run/docker.sock; \
-    docker --version; docker buildx version; docker compose version
-
 ARG TARGETARCH
 
 # T3 Code is image infrastructure. Its platform distribution installs into a

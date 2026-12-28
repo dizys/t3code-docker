@@ -17,7 +17,6 @@ scripts/generate-mise-idiomatic.sh --check
 docker compose config >/dev/null
 docker compose -f compose.yaml -f compose.tailscale.yaml config >/dev/null
 docker compose -f compose.yaml -f compose.docker.yaml config >/dev/null
-docker compose -f compose.yaml -f compose.docker.yaml -f compose.docker.sysbox.yaml config >/dev/null
 ```
 
 Node 24 sorts test paths before scheduling them. The `00-` prefix on

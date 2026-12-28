@@ -166,7 +166,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 | --- | :---: | :---: |
 | T3 Code server and web app | ✅ | ✅ |
 | git, gh, ssh, Node, Python, clang, ffmpeg, ImageMagick, psql | ✅ | ✅ |
-| Docker CLI, Buildx, Compose ([daemon is optional](docs/docker.md)) | ✅ | ✅ |
+| Docker CLI, Buildx, Compose and a daemon ([optional sidecar](docs/docker.md)) | opt-in | opt-in |
 | Claude Code, Codex, OpenCode | first start | first start |
 | Grok, Cursor, Muse Code, Pi, Antigravity | one click | one click |
 | Go, Rust, Bun, Deno, uv | first start | first start |
@@ -277,7 +277,7 @@ the only boundary.
   your own home directory.
 - **`T3_ALLOW_SUDO=1` gives agents root in the container.** It's off by default.
 - **[Docker for agents](docs/docker.md) can give agents root on the host.** Its
-  sidecar is privileged. It's only there if you add its Compose file.
+  sidecar is privileged. It's off unless you add its Compose file.
 - T3 Code's own [permission modes](https://github.com/pingdotgg/t3code/blob/main/docs/user/permission-modes.md)
   still apply. Start in supervised mode.
 

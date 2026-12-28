@@ -50,6 +50,21 @@ test('TrustedRouter is recognized by its address, not asked', async () => {
   assert.ok(urls.length > 0 && urls.every(url => new URL(url).host === 'api.trustedrouter.com'), urls.join(' '));
 });
 
+test('TrustedRouter refuses a wrong key even when its routes reject the body first', async () => {
+  const probe = (key, status) => probeGateway({ url: 'https://api.trustedrouter.com', key, lookup: async () => '1.1.1.1', fetchImpl: async url => {
+    const path = new URL(url).pathname;
+    if (path === '/v1/models') return Response.json({ data: [{ id: 'anthropic/claude-opus-5.5' }] });
+    if (path === '/v1/key') return Response.json({}, { status });
+    return Response.json({ error: 'model is required' }, { status: 400 });
+  } });
+  const wrong = await probe('sk-tr-wrong', 401);
+  assert.equal(wrong.code, 'unauthorized');
+  assert.match(wrong.message, /turned this key down/);
+  assert.match((await probe('', 401)).message, /needs a key/);
+  assert.equal((await probe('sk-tr-right', 200)).ok, true);
+  assert.equal((await probe('sk-tr-right', 500)).ok, true, 'A failing key check does not block a gateway that works');
+});
+
 test('a gateway that says nothing stays unknown', async t => {
   const server = await serve(gateway()); within(t, server);
   assert.equal((await probeGateway({ allowPrivateHost: true, url: server.url, key: 'sk-test'  })).product, null);

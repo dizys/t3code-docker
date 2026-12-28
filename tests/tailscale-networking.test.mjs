@@ -165,6 +165,17 @@ test('failed tailnet queries never spill into public resolvers and malformed req
   assert.ok(!tailnetQuestion('9.0.128.100.in-addr.arpa', 'test.ts.net'));
   assert.ok(!tailnetQuestion('peer.test.ts.net.attacker.example', 'test.ts.net'));
 });
+test('a tailnet query Tailscale misses is asked again instead of failing the name', async t => {
+  const normal = await upstream(t, '192.0.2.10'), socket = dgram.createSocket('udp4'); let asked = 0;
+  socket.on('message', (query, peer) => { if (++asked > 2) socket.send(answer(query), peer.port, peer.address); });
+  await new Promise(resolve => socket.bind(0, '127.0.0.1', resolve)); t.after(() => socket.close());
+  const tailnet = { address: '127.0.0.1', port: socket.address().port, timeout: 2000, resend: [20, 40, 60] };
+  // The relay's own timeout covers ordinary upstreams; the tailnet has its own.
+  const { server: relay } = await listenRelay(t, { upstreams: [normal], suffix: 'test.ts.net', tailnet, timeout: 10 });
+  const reply = await relay.query(packet('peer.test.ts.net'));
+  assert.equal(reply.readUInt16BE(2) & 15, 0); assert.equal(reply.subarray(-4).join('.'), '100.64.0.9');
+  assert.ok(asked >= 3); assert.deepEqual(normal.reads, []);
+});
 test('closing the resolver settles in-flight upstream queries', async t => {
   const silent = dgram.createSocket('udp4'); await new Promise(resolve => silent.bind(0, '127.0.0.1', resolve)); t.after(() => silent.close());
   const { server: relay } = await listenRelay(t, { upstreams: [{ address: '127.0.0.1', port: silent.address().port }], timeout: 5000 });

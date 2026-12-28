@@ -5,7 +5,7 @@ wherever you've configured it to: [CLIProxyAPI](https://github.com/router-for-me
 [LiteLLM](https://docs.litellm.ai/docs/simple_proxy),
 [OpenRouter](https://openrouter.ai/),
 [TrustedRouter](https://trustedrouter.com/),
-[MartLLM](https://martllm.com/?ref=agent:t3code-docker), or anything compatible.
+[MartLLM](https://martllm.com/), or anything compatible.
 
 **Setup → Gateways** connects one to your agents. You enter an address and a key
 once, and each agent you choose gets a new entry in T3 Code's model picker, such

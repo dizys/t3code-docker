@@ -123,38 +123,38 @@ test("unreadable process activity fails closed", async (t) => {
   assert.equal(f.calls.length, 0);
 });
 
-test("a process that is briefly private is read again; one that stays private still fails closed", async (t) => {
+test("an incomplete process check starts over, and still fails closed when it stays incomplete", async () => {
+  const hidden = { complete: false, processes: [{ pid: 41, openFiles: [] }] };
+  const readable = { complete: true, processes: [{ pid: 41, openFiles: ["/workspace/opened-since.db"] }] };
+  const check = async (...results) => {
+    const waits = [], options = [];
+    const snapshot = await processSnapshot({ includeOpenFiles: true, wait: async (ms) => { waits.push(ms); },
+      read: async (input) => { options.push(input); return results[Math.min(options.length, results.length) - 1]; } });
+    return { snapshot, waits, options };
+  };
+  const brief = await check(hidden, hidden, readable);
+  assert.deepEqual(brief.snapshot, readable, "only the last full read counts");
+  assert.deepEqual(brief.options, Array(3).fill({ includeOpenFiles: true }));
+  const lasting = await check(hidden);
+  assert.equal(lasting.snapshot.complete, false);
+  assert.equal(lasting.waits.length, 3, "the check gives up after a bounded wait");
+  assert.deepEqual((await check(readable)).waits, [], "a complete check never waits");
+});
+
+test("the process check reads open files, and refuses when one cannot be read", async (t) => {
   const proc = await fs.mkdtemp(path.join(os.tmpdir(), "t3-proc-"));
   t.after(() => fs.rm(proc, { recursive: true, force: true }));
-  for (const [pid, name] of [["41", "server"], ["42", "starting"]]) {
-    await fs.mkdir(path.join(proc, pid, "fd"), { recursive: true });
-    await fs.writeFile(path.join(proc, pid, "cmdline"), `${name}\0`);
-    await fs.writeFile(path.join(proc, pid, "stat"), `${pid} (${name}) S 1 0`);
-    await fs.symlink(`/workspace/${name}`, path.join(proc, pid, "cwd"));
-    await fs.symlink(`/workspace/${name}/open.db`, path.join(proc, pid, "fd", "3"));
-  }
-  const denied = () => Promise.reject(Object.assign(new Error("private"), { code: "EACCES" }));
-  const check = async (privateReads) => {
-    const waits = [], reads = { 41: 0, 42: 0 };
-    const guard = (name) => async (target, ...rest) => {
-      const [pid, entry] = path.relative(proc, target).split(path.sep);
-      if (name === "readlink" && entry === "cwd") reads[pid]++;
-      if (pid === "42" && ["cwd", "fd"].includes(entry) && waits.length < privateReads) return denied();
-      return fs[name](target, ...rest);
-    };
-    const io = { stat: fs.stat, readFile: fs.readFile, readdir: guard("readdir"), readlink: guard("readlink") };
-    const result = await processSnapshot({ proc, io, includeOpenFiles: true, wait: async (ms) => { waits.push(ms); } });
-    return { result, waits, reads };
-  };
-  const brief = await check(2);
-  assert.equal(brief.result.complete, true);
-  assert.deepEqual(brief.result.processes.map((row) => [row.pid, row.cwd, row.openFiles]), [
-    [41, "/workspace/server", ["/workspace/server/open.db"]], [42, "/workspace/starting", ["/workspace/starting/open.db"]]]);
-  assert.deepEqual(brief.reads, { 41: 1, 42: 3 }, "only the private process is read again");
-  const lasting = await check(Infinity);
-  assert.equal(lasting.result.complete, false);
-  assert.equal(lasting.waits.length, 3, "the check gives up after a bounded wait");
-  assert.deepEqual((await check(0)).waits, [], "a readable list never waits");
+  await fs.mkdir(path.join(proc, "42", "fd"), { recursive: true });
+  await fs.writeFile(path.join(proc, "42", "cmdline"), "server\0");
+  await fs.writeFile(path.join(proc, "42", "stat"), "42 (server) S 1 0");
+  await fs.symlink("/workspace/app", path.join(proc, "42", "cwd"));
+  await fs.symlink("/workspace/app/open.db", path.join(proc, "42", "fd", "3"));
+  const check = () => processSnapshot({ proc, pid: 0, includeOpenFiles: true, retryDelays: [0] });
+  const open = await check();
+  assert.equal(open.complete, true);
+  assert.deepEqual(open.processes.map((row) => [row.pid, row.cwd, row.openFiles]), [[42, "/workspace/app", ["/workspace/app/open.db"]]]);
+  await fs.writeFile(path.join(proc, "42", "fd", "4"), "not a link");
+  assert.equal((await check()).complete, false);
 });
 
 test("cleanup shares the cross-process install lock", async (t) => {

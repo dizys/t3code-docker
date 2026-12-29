@@ -126,6 +126,24 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
   await grid.dispatchEvent('dragenter',{dataTransfer:drag});await grid.dispatchEvent('dragover',{dataTransfer:drag});
   await target.locator('.tc-files-drop').waitFor();await grid.dispatchEvent('dragleave',{dataTransfer:drag});
   assert.equal(await target.locator('.tc-files-drop').count(),0,'leaving a file drag clears its target');await drag.dispose();
+  // A slow details request must not leave the previous file's actions available.
+  const panel=target.locator(width<1024?'.tc-files-detail-sheet':'.tc-fd'),trash=panel.getByRole('button',{name:'Move to Trash',exact:true});
+  await target.locator('[data-files-row][data-path$="/README.md"]').click();await trash.waitFor();
+  if(width<1024)await panel.getByRole('button',{name:'Close details'}).click();
+  const details=Promise.withResolvers(),nextFile=target.locator('[data-files-row][data-path$="/package.json"]');
+  const nextPath=await nextFile.getAttribute('data-path');
+  hold={route:'/files/details',promise:details.promise};
+  try{
+   await Promise.all([
+    page.waitForRequest('**/files/details?*package.json'),
+    nextFile.click(),
+   ]);
+   assert.doesNotMatch(await panel.innerText(),/README\.md/);
+   assert.equal(await panel.locator('button[data-path]').count(),0,'no file actions while reading details');
+  }finally{details.resolve();hold=null;}
+  await trash.waitFor();
+  assert.equal(await trash.getAttribute('data-path'),nextPath);
+  if(width<1024)await panel.getByRole('button',{name:'Close details'}).click();
   // Native textarea draft survives a refresh; conflict comparison never drops it.
   if(width<1024){await target.locator('[data-path$="next.config.mjs"][data-files-row]').click();await target.getByRole('button',{name:'Edit',exact:true}).click();}else await target.locator('[data-path$="next.config.mjs"][data-files-row]').dblclick();await target.locator('[data-files-editor-text]').waitFor();
   const edit=target.locator('[data-files-editor-text]'),draft='// My edit\nexport default { strict: true };';

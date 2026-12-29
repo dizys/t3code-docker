@@ -52,7 +52,7 @@ const T3FilesUI = (() => {
       const crumbs=mount?.querySelector('.tc-files-crumbs');
       if(crumbs!==observedCrumbs){crumbObserver.disconnect();observedCrumbs=crumbs;if(crumbs)crumbObserver.observe(crumbs);}
       if(crumbLocation!==where?.path)revealCrumbs();
-      if(sheet&&details)sheet.render();
+      sheet?.render();
     };
     const saveRecent=value=>{
       if([roots.home,roots.workspace,'/'].includes(value))return;
@@ -346,15 +346,14 @@ const T3FilesUI = (() => {
     };
     const showDetails=async(value,{refresh=false}={})=>{
       if(!value)return;
-      if(!refresh){current.panelOpen=true;ensureSheet();}
-      if(detailPending===value)return;
       current.panelPath=value;
-      if(where.place==='trash'){const item=rows().find(row=>rowPath(row)===value);if(item){details={...item,path:item.from,name:item.name,type:item.kind,owner:'t3',mode:'—',modified:item.deletedAt,trashed:true};current.panelOpen=true;paint();}return;}
+      if(!refresh)current.panelOpen=true;
+      if(detailPending===value){ensureSheet();return;}
+      if(where.place==='trash'){const item=rows().find(row=>rowPath(row)===value);if(item){details={...item,path:item.from,name:item.name,type:item.kind,owner:'t3',mode:'—',modified:item.deletedAt,trashed:true};paint();ensureSheet();}return;}
       const same=details?.path===value;
       if(!same){detailEpoch++;clearPreview();details=null;detailError=null;largest=null;}
-      if(!refresh)current.panelOpen=true;
       detailPending=value;const version=detailEpoch,routeVersion=epoch;
-      if(!refresh)paint();
+      if(!refresh){paint();ensureSheet();}
       const response=await api('/files/details?'+new URLSearchParams({path:value}));
       if(routeVersion!==epoch||version!==detailEpoch)return;
       detailPending=null;

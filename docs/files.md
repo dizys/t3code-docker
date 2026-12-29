@@ -148,8 +148,9 @@ Choose **Free up …** in Projects, a project's details, or View. The review gro
 rebuildable folders by project, shows what recreates each one, and keeps Git
 tracked files and uncertain candidates. Folders used by running processes start
 unchecked and cannot be selected until those processes stop and the review is
-refreshed. Unknown activity also keeps the folder. Cleanup removes the reviewed
-build output permanently; source and Git history are preserved.
+refreshed. Unknown activity also keeps the folder. Folders that contain a nested
+Git repository or could not be searched must be selected individually because
+cleanup permanently removes any commits and edits stored only there.
 
 The selected total is an estimate from the last measurement. A candidate the
 last Storage scan has not measured, or whose last measurement is only partial

@@ -1512,6 +1512,7 @@
   "Manual only": "Manuel uniquement",
   "Matches the shared server": "Correspond au serveur partagé",
   "Matching tools": "Outils correspondants",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Ce dossier peut contenir un dépôt Git. Les commits et les modifications qui n’existent que dans ce dossier seraient perdus.",
   "Measure again": "Mesurer à nouveau",
   "Measure storage again": "Mesurer de nouveau le stockage",
   "Measure this folder again to include newer build output.": "Mesurez à nouveau ce dossier pour inclure les sorties de build plus récentes.",

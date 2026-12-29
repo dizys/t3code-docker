@@ -1512,6 +1512,7 @@
   "Manual only": "Solo manual",
   "Matches the shared server": "Coincide con el servidor compartido",
   "Matching tools": "Herramientas coincidentes",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Puede contener un repositorio Git. Se perderían los commits y los cambios que solo estén en esa carpeta.",
   "Measure again": "Medir de nuevo",
   "Measure storage again": "Volver a medir el almacenamiento",
   "Measure this folder again to include newer build output.": "Vuelve a medir esta carpeta para incluir los resultados de compilación más recientes.",

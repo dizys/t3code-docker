@@ -1485,6 +1485,7 @@
   "Manual only": "Endast manuellt",
   "Matches the shared server": "Matchar den delade servern",
   "Matching tools": "Matchande verktyg",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Kan innehålla ett Git-repo. Commits och ändringar som bara finns där skulle gå förlorade.",
   "Measure again": "Mät igen",
   "Measure storage again": "Mät lagringen igen",
   "Measure this folder again to include newer build output.": "Mät den här mappen igen för att ta med nyare byggutdata.",

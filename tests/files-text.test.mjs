@@ -24,6 +24,14 @@ test('previews and complete editor reads are UTF-8 bounded and carry real versio
   await assert.rejects(readText(file, { edit: true }), { code: 'too-large' });
 });
 
+test('reads report a UTF-8 byte order mark without putting it in the text', async (t) => {
+  const root = await fixture(t), file = path.join(root, 'sales.csv');
+  await fs.writeFile(file, '\ufeffRegion,Revenue\r\n');
+  const marked = await readText(file, { edit: true }); assert.equal(marked.bom, true); assert.equal(marked.text, 'Region,Revenue\r\n');
+  await fs.writeFile(file, 'Region,Revenue\r\n'); assert.equal((await readText(file, { edit: true })).bom, false);
+  await fs.writeFile(file, ''); assert.equal((await readText(file, { edit: true })).bom, false);
+});
+
 test('binary and malformed text never become an editable file', async (t) => {
   const root = await fixture(t), file = path.join(root, 'data');
   for (const bytes of [Buffer.from([0, 1, 2]), Buffer.from([0xff, 0xfe]), Buffer.concat([Buffer.alloc(9000, 97), Buffer.from([0])])]) {

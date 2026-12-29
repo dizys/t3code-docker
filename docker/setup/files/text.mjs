@@ -24,6 +24,7 @@ export async function openRegular(value, { io = fs } = {}) {
   } catch (error) { await handle.close(); throw error; }
 }
 
+const UTF8_BOM=Buffer.from('\ufeff');
 const readTags=new Map();
 export async function readText(value, { edit = false, io = fs,ifNoneMatch } = {}) {
   const file = await openRegular(value, { io }), limit = edit ? EDIT_BYTES : PREVIEW_BYTES;
@@ -50,7 +51,7 @@ export async function readText(value, { edit = false, io = fs,ifNoneMatch } = {}
     const etag = '"' + createHash('sha256').update(file.etag).update(bytes).digest('hex') + '"';
     if(readTags.size>=256)readTags.delete(readTags.keys().next().value);readTags.set(key,{etag,stat:file.etag});
     return { ok: true, kind: 'text', text, truncated, bytes: Number(file.info.size), lines: text ? text.split('\n').length : 0,
-      linesTruncated: truncated, encoding: 'utf-8', eol: text.includes('\r\n') ? 'crlf' : 'lf', etag,
+      linesTruncated: truncated, encoding: 'utf-8', bom: bytes.subarray(0, 3).equals(UTF8_BOM), eol: text.includes('\r\n') ? 'crlf' : 'lf', etag,
       secret: isSecret(path.basename(file.path)) || isSecret(path.basename(file.target)), writable,
       editable: Number(file.info.size) <= EDIT_BYTES && writable };
   } finally { await file.handle.close(); }

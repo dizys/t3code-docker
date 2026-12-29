@@ -20,6 +20,24 @@ const measureCandidates=async paths=>{
   for(const line of stdout.split('\n')){const match=/^(\d+)\t(.+)$/.exec(line);if(match)rows.set(match[2],Number(match[1]));}
   return rows;
 };
+// A dependency can have its own checkout even when the project ignores it.
+// Ask about folders we can't search, without changing the defaults for others.
+const possibleCheckouts=async paths=>{
+  if(!paths.length)return new Set();
+  const run=createCommandRunner(),deadline=Date.now()+20_000;
+  const search=async roots=>{
+    const timeout=deadline-Date.now();
+    if(timeout<=0)return roots;
+    // %H is the starting folder for each .git directory or worktree file.
+    const {stdout}=await run('find',['--',...roots,'-xdev','-name','.git','-prune','-printf','%H\\0'],{timeout});
+    return stdout.split('\0').filter(Boolean);
+  };
+  try{return new Set(await search(paths));}
+  catch{
+    const results=await mapLimit(paths,4,value=>search([value]).catch(()=>[value]));
+    return new Set(results.flat());
+  }
+};
 const displayBytes=value=>{const unit=value>=1e9?'GB':value>=1e6?'MB':value>=1e3?'KB':'B',scale={GB:1e9,MB:1e6,KB:1e3,B:1}[unit];return new Intl.NumberFormat('en',{maximumFractionDigits:1}).format(value/scale)+' '+unit;};
 const users=(facts,value,parent=false)=>facts.processes.filter(row=>row.cwd&&inside(parent?path.dirname(value):value,row.cwd)||row.openFiles?.some(file=>inside(value,file))).map(({openFiles,...row})=>({...row,...(row.ports?.length?{port:row.ports[0]}:{})})).sort((a,b)=>a.pid-b.pid);
 export function createCleanup({policy,guard,sizes,git,rebuildable,activity,threads,reviews,jobs,trash,recordEvent=()=>{},measure=measureCandidates}){
@@ -40,7 +58,10 @@ export function createCleanup({policy,guard,sizes,git,rebuildable,activity,threa
       try{const listed=await directoryEntries(project),repo=await git.rootFor(project),analysis=await rebuildable.fresh(project,repo,listed.rows.map(row=>({...row,kind:row.stat?.isDirectory()?'folder':'file'})));reviewed+=analysis.candidates.length+analysis.kept.length;return {path:project,analysis};}
       catch(error){if(['EACCES','EPERM','ENOENT','missing','denied','changed','too-large'].includes(error.code))return kept('Could not read this folder completely. Kept for safety; open this project to review it separately.');throw error;}
     });
-    const running=await activity.fresh(),uncertain=[...new Set(analyses.flatMap(({analysis})=>analysis.candidates.filter(row=>row.bytes===null||row.bytesPartial).map(row=>row.path)))],measured=uncertain.length?await measure(uncertain):new Map(),groups=[],kept=[];let partial=false,total=0,unknown=false;
+    const candidates=analyses.flatMap(({analysis})=>analysis.candidates);
+    const uncertain=[...new Set(candidates.filter(row=>row.bytes===null||row.bytesPartial).map(row=>row.path))];
+    const [measured,checkouts]=await Promise.all([uncertain.length?measure(uncertain):new Map(),possibleCheckouts(candidates.map(row=>row.path))]);
+    const running=await activity.fresh(),groups=[],kept=[];let partial=false,total=0,unknown=false;
     for(const {path:project,analysis}of analyses){
       partial||=!!analysis.partial;const items=[];
       for(const row of analysis.kept)if(kept.length<2000)kept.push({...row,project:path.basename(project),path:path.relative(project,row.path)});
@@ -48,8 +69,8 @@ export function createCleanup({policy,guard,sizes,git,rebuildable,activity,threa
         const rule=await policy.classify(row.path);if(rule.managed||rule.ancestor){kept.push({project:path.basename(project),path:path.relative(project,row.path),reason:'Managed files are kept. Use Storage for this location.'});continue;}
         const stat=await fs.lstat(row.path,{bigint:true}),processes=users(running,row.path,path.basename(row.path)==='.next');
         const id='c_'+hash(row.path).slice(0,24),inUse=!running.complete?{complete:false,label:'Couldn’t check what’s running'}:processes.length?{complete:true,...processes[0],processes}:null;
-        const bytes=measured.get(row.path)??row.bytes;
-        items.push({id,path:path.relative(project,row.path),absolutePath:row.path,bytes,recreate:row.recreate,group:row.group,checked:!inUse,inUse,revision:statRevision(stat)});if(bytes===null)unknown=true;else total+=bytes;
+        const bytes=measured.get(row.path)??row.bytes,checkout=checkouts.has(row.path);
+        items.push({id,path:path.relative(project,row.path),absolutePath:row.path,bytes,recreate:row.recreate,group:row.group,checked:!inUse&&!checkout,checkout,inUse,revision:statRevision(stat)});if(bytes===null)unknown=true;else total+=bytes;
       }
       if(items.length)groups.push({name:path.basename(project),path:project,bytes:items.every(row=>row.bytes!==null)?items.reduce((sum,row)=>sum+row.bytes,0):null,items});
     }

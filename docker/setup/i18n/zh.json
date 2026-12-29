@@ -1458,6 +1458,7 @@
   "Manual only": "仅手动",
   "Matches the shared server": "与共享服务器一致",
   "Matching tools": "匹配的工具",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "可能包含 Git 仓库。删除后，仅保存在此文件夹中的提交和修改将会丢失。",
   "Measure again": "重新测量",
   "Measure storage again": "重新测量存储空间",
   "Measure this folder again to include newer build output.": "请重新测量此文件夹以计入新的构建产物。",

@@ -1485,6 +1485,7 @@
   "Manual only": "Nur manuell",
   "Matches the shared server": "Stimmt mit dem geteilten Server überein",
   "Matching tools": "Passende Tools",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Enthält möglicherweise ein Git-Repository. Commits und Änderungen, die es nur dort gibt, würden verloren gehen.",
   "Measure again": "Erneut messen",
   "Measure storage again": "Speicher erneut messen",
   "Measure this folder again to include newer build output.": "Miss diesen Ordner erneut, um neuere Build-Ausgaben einzubeziehen.",

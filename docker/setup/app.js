@@ -3893,6 +3893,7 @@
     'storage.clean': (a) => storageUI.clean(a.id),
     'storage.refresh': () => storageUI.refresh(),
     'storage.preferences': () => storageUI.preferences(),
+    'storage.schedule': () => storageUI.artifacts(true),
     'storage.artifacts': () => storageUI.artifacts(),
     'storage.versions': () => storageUI.reviewVersions(),
     'storage.unreadable': () => storageUI.unreadable(),

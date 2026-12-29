@@ -15,12 +15,16 @@ const createStorageFixtures = () => {
   const options = { scenario: 'ready', failPreview: false, failPolicy: false, failAt: null, jobDelay: 200, lifetime: 300000 };
   let policy = structuredClone(DEFAULT_POLICY), operation = null, serial = 0;
   const plans = new Map(), requests = [];
+  let auto = { ok:true, days:{}, revision:'off', last:null };
   const artifacts = [
     ['builds', '/tmp/cargo-install-7cba/target', 2.4*GB, 3],
     ['worktrees', '/home/t3/.t3/worktrees/dashboard/feature-search', 1.1*GB, 8],
     ['worktrees', '/home/t3/.t3/worktrees/dashboard/release/node_modules', .76*GB, 4, 'A running process is using this folder.'],
     ['fixtures', '/tmp/t3-skill-policies-6f4cAd', .32*GB, 6],
     ['benchmarks', '/tmp/t3-benchmark-8d71Kt', .14*GB, 5],
+    ['browser', '/home/t3/.t3/userdata/server-browser/profiles/default/Default/Cache', .84*GB, 2],
+    ['rust', '/home/t3/.rustup/toolchains/1.92.0-x86_64-unknown-linux-gnu', .61*GB, 27],
+    ['installer', '/home/t3/.local/share/t3-harness/launchers/opencode/.rustup/downloads', .21*GB, 31],
   ].map(([kind,path,bytes,age,reason],i) => ({ kind,path,bytes,reason,wholeWorktree:i===1,lastModified:Date.now()-age*86400000 }));
   const artifactPlans = new Map();
   const gaps = () => GAPS[options.scenario] || null;
@@ -31,7 +35,7 @@ const createStorageFixtures = () => {
     cleanable: !['bun','deno'].includes(row.id), protection: row.id === 'bun' ? 'Shared dependencies kept' : row.id === 'deno' ? 'Tool unavailable' : null,
     unavailable: row.id === 'bun' ? 'Bun’s shared store is used by installed project dependencies.' : row.id === 'deno' ? 'Install Deno to clean this cache.' : null }));
   const status = () => ({ at: options.scenario === 'loading' ? null : Date.now()-120000, refreshing: options.scenario === 'scanning',
-    unreadable: gaps(),
+    unreadable: gaps(), volumeBytes: options.scenario === "loading" ? null : 68*GB,
     error: options.scenario === 'partial' ? 'Some folders could not be read. Sizes are partial estimates.' : null,
     policy: structuredClone(policy), policyRevision: policyRevision(policy),
     cachePolicies: CACHES.map(({id,label,icon,budgetKey,defaultGB})=>({id,label,icon,budgetKey,defaultBytes:defaultGB*GB})),
@@ -47,6 +51,10 @@ const createStorageFixtures = () => {
     if (!url.pathname.includes('/storage')) return null;
     const at = end => url.pathname.endsWith(end);
     if (method === 'POST') requests.push({route:url.pathname,body:structuredClone(input)});
+    if (at('/artifacts/auto')) {
+      if (method === 'POST') auto = { ...auto, days:input.days, revision:randomBytes(8).toString('hex') };
+      return answer(auto);
+    }
     if (at('/artifacts/preview')) {
       if (options.failPreview) return answer({ok:false,error:'Could not scan development files.'},503);
       const token=randomBytes(32).toString('hex'), expiresAt=Date.now()+options.lifetime;

@@ -194,6 +194,36 @@ const geometry = () => {
       assert.equal(await rows.count(),0);
       mock.options.lifetime = lifetime;
       await page.keyboard.press('Escape'); await artifacts.waitFor({state:'detached'});
+      await openArtifacts();
+      await rows.first().waitFor();
+      for (const kind of ['browser','rust','installer']) await artifacts.locator('[data-artifact-kind='+kind+']').check();
+      await refreshArtifacts();
+      await artifacts.getByText(/1.92.0-x86/).waitFor();
+      assert.equal(await rows.count(),6);
+      await page.keyboard.press('Escape'); await artifacts.waitFor({state:'detached'});
+      const schedule = () => surface.locator('[data-cmd="storage.schedule"]').click();
+      await schedule();
+      const save = artifacts.locator('[data-artifact-save]');
+      await save.waitFor();
+      assert.equal(await artifacts.locator('[data-artifact-kind]').count(),4);
+      assert.equal(await artifacts.locator('[data-artifact-kind]:checked').count(),0);
+      await artifacts.locator('[data-artifact-kind=worktrees]').check();
+      const days = artifacts.locator('[data-artifact-days=worktrees]');
+      await days.fill('0');
+      assert.equal(await save.isDisabled(),true);
+      await days.fill('14');
+      await snap('schedule');
+      await save.click();
+      await surface.locator('[data-answer=yes]').click();
+      await artifacts.waitFor({state:'detached'});
+      assert.deepEqual(requests.at(-1).body.days,{worktrees:14});
+      await schedule();
+      await artifacts.locator('[data-artifact-kind=worktrees]:checked').waitFor();
+      assert.equal(await days.inputValue(),'14');
+      await artifacts.locator('[data-artifact-kind=worktrees]').uncheck();
+      await save.click();
+      await artifacts.waitFor({state:'detached'});
+      assert.deepEqual(requests.at(-1).body.days,{});
       if (process.env.T3_STORAGE_UI_ARTIFACTS_ONLY === '1') {
         assert.deepEqual(errors,[]); await context.close(); console.log('PASS '+tag+' development files'); continue;
       }

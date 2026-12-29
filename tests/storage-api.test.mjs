@@ -59,6 +59,17 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
   await start();
   const request = (route, body, headers = {}) => fetch(`http://127.0.0.1:${port}${route}`, { method: body === undefined ? "GET" : "POST",
     headers: { "x-t3-setup-key": "fixture-key", "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const auto = "/storage/artifacts/auto";
+  const settings = await (await request(auto)).json();
+  assert.deepEqual(settings.days, {});
+  for (const kind of ["browser", "installer", "rust"]) {
+    assert.equal((await request(auto, {days:{[kind]:7},revision:settings.revision})).status,400);
+  }
+  const change = { days:{worktrees:14}, revision:settings.revision };
+  assert.equal((await request(auto, change, {"sec-fetch-site":"cross-site"})).status,403);
+  assert.equal((await request(auto, change)).status,200);
+  assert.deepEqual((await (await request(auto)).json()).days,change.days);
+  assert.equal((await request(auto, change)).status,409);
   const review = "/storage/artifacts/preview";
   assert.equal((await request(review, { days: { builds: 1 } }, { "sec-fetch-site": "cross-site" })).status, 403);
   assert.equal((await request(review, { days: { builds: 1 }, path: workspace })).status, 400);

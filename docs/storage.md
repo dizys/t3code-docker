@@ -59,7 +59,7 @@ folders must be cleaned from a terminal.
 
 Open **Storage → Maintenance → Development files → Review**. This runs a
 separate on-demand scan. It can take longer than reading cached tool sizes.
-Nothing starts selected. Change a category or its minimum age and choose
+No deletion targets start selected. Change a category or its minimum age and choose
 **Refresh** for a new review. Filters are saved in this browser. Use **0**
 to include recent folders. This does not bypass activity or ownership checks.
 
@@ -69,6 +69,11 @@ to include recent folders. This does not bypass activity or ownership checks.
 | Worktrees | 1 day | Registered T3 worktrees and individual ignored build folders in protected checkouts. |
 | Test fixtures | 2 days | Recognized disposable skill-policy test homes. Unverified installer leftovers stay in place. |
 | Benchmark scratch | 2 days | Private temporary directories explicitly created for disposable benchmark data. |
+| Browser cache | 0 days | Only Cache and Code Cache in managed Chromium default profiles. Close the browser first. Running browsers, profile locks and unknown activity block cleanup. |
+| Rust toolchains | 7 days | Unused versioned toolchains removed through rustup. Selected, previous and pinned versions are protected. |
+| Rust downloads | 7 days | Verified installer downloads and matching extracted documentation in the OpenCode launcher's dedicated Rust directory. |
+
+The last three categories are manual only. Enable each one explicitly in Review.
 
 Age uses the newest modification anywhere in the folder and, for worktrees,
 the latest known thread activity. Setup checks running processes, open files,
@@ -89,7 +94,15 @@ Inactivity alone never permits removing a whole unmerged checkout.
 Check the paths and total, then select **Delete permanently…** and confirm.
 These removals bypass Trash. Reviews expire after five minutes and can only
 be used once. If a check fails partway through, refresh before retrying.
-Automatic cache cleanup never removes these folders.
+Automatic tool cache cleanup never removes these folders.
+
+**Development files → Schedule** is a separate, server-wide opt-in. Choose
+1–3650 days per category. Suggested ages are 30 days for merged worktrees
+and 7 days for temporary builds, test fixtures and benchmark scratch. Setup
+checks hourly and skips incomplete scans. Scheduled removal is permanent
+and needs no further confirmation. Only whole eligible merged checkouts
+qualify for scheduled worktree removal. Individual build folders in protected
+checkouts require manual review. Clear all categories and save to turn it off.
 
 To create a disposable benchmark directory inside the container, run
 `scratch=$(node /opt/t3-setup/files/artifact-benchmarks.mjs create)`.
@@ -98,9 +111,16 @@ marker opts out. Existing databases are never inferred to be scratch by name.
 
 For ordinary project dependencies use **Files → Free up space**. On hosts
 with an old migration archive, see [verified archive offloading](migration-archive.md).
+For rollback snapshots, see [verified rollback compression](rollback-compression.md).
 Setup has no access to the Docker socket or host backup storage through this feature.
 
 ## Storage measurements
+
+The disk panel shows home folder usage and estimates shared or unattributed
+space by subtracting home usage from disk usage. Incomplete or inconsistent
+measurements leave the difference unknown. The largest categories are ranked
+individually because paths can overlap or reside on other disks. Shared space
+is not a cleanup target.
 
 The storage inventory includes the workspace and recurses into nested folders.
 By default it runs at startup and once an hour. Between scans, folder sizes

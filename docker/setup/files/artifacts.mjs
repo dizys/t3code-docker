@@ -12,7 +12,11 @@ import { discover as worktrees } from './artifact-worktrees.mjs';
 import { discover as fixtures } from './artifact-fixtures.mjs';
 import { discover as benchmarks } from './artifact-benchmarks.mjs';
 
-const sources = { builds, worktrees, fixtures, benchmarks };
+import { discover as browser } from './artifact-browser.mjs';
+import { discover as rust } from './artifact-rust.mjs';
+import { discover as installer } from './artifact-installer.mjs';
+
+const sources = { builds, worktrees, fixtures, benchmarks, browser, rust, installer };
 const stale = () => fail('stale', 'The selection or its activity changed. Review the folders again.');
 const invalid = () => fail('invalid', 'Choose valid folders and whole days from 0 to 3650.');
 const worktreeRoot = (base, file) => path.join(base, ...path.relative(base, file).split(path.sep).slice(0, 2));
@@ -31,19 +35,25 @@ async function removeFolder(row) {
   } finally { await pin.close(); }
 }
 
-export function createArtifactService({ stateDir, workspace, tmp = os.tmpdir(), processes, t3,
+export function createArtifactService({ stateDir, workspace, home = path.dirname(stateDir), tmp = os.tmpdir(), processes, t3,
   threads = createThreadFacts({ t3 }), mounts = createMountService(), now = Date.now }) {
-  const roots = { tmp, workspace, worktrees: path.join(stateDir, 'worktrees') };
+  const roots = { tmp, workspace, home, stateDir, processes, worktrees: path.join(stateDir, 'worktrees') };
+  const bases = {
+    builds: tmp, fixtures: tmp, benchmarks: tmp, worktrees: roots.worktrees,
+    browser: path.join(stateDir, 'userdata/server-browser/profiles'),
+    rust: path.join(home, '.rustup/toolchains'),
+    installer: path.join(home, '.local/share/t3-harness/launchers/opencode/.rustup'),
+  };
   const reviews = createReviews({ now, max: 16 });
   let busy = false;
 
   async function inspect(candidate, days, snapshot, deadline) {
     const { path: file, kind } = candidate;
-    const base = kind === 'worktrees' ? roots.worktrees : tmp;
+    const base = bases[kind];
     if (!inside(base, file) || file === base || await fs.realpath(file) !== file ||
         !snapshot.available || snapshot.mounts.some(m => inside(file, m.path)) ||
         !(await fs.lstat(file)).isDirectory()) stale();
-    if (kind !== 'worktrees' && [stateDir,workspace].some(p => inside(file,p) || inside(p,file))) stale();
+    if (base === tmp && [stateDir,workspace].some(p => inside(file,p) || inside(p,file))) stale();
     let lastModified = 0;
     const links = new Map();
     const tree = await treeRevision(file, { timeoutMs: Math.max(1, deadline - Date.now()), onEntry({stat,relative}) {
@@ -60,7 +70,7 @@ export function createArtifactService({ stateDir, workspace, tmp = os.tmpdir(), 
     for (const link of links.values()) if (link.remaining) tree.bytes -= link.bytes;
     return { ...candidate, ...tree, sourceRevision: candidate.sourceRevision ?? candidate.revision ?? '',
       revision: [tree.revision, candidate.sourceRevision ?? candidate.revision].join(':'),
-      lastModified, cutoff: now() - days * 86400000, wholeWorktree: !!candidate.remove };
+      lastModified, cutoff: now() - days * 86400000, wholeWorktree: kind === 'worktrees' && !!candidate.remove };
   }
 
   async function checkActivity(rows) {
@@ -81,6 +91,7 @@ export function createArtifactService({ stateDir, workspace, tmp = os.tmpdir(), 
       else if (running.processes.some(p => [p.cwd, p.executable, ...p.openFiles ?? []].some(f => f && inside(scope, f)))) {
         row.reason ||= 'A running process is using this folder.';
       }
+      if (row.check && !row.reason) row.reason = await row.check(running);
       if (row.lastModified > row.cutoff) row.reason ||= 'More recent than the selected age.';
     }
   }

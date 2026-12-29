@@ -3,19 +3,21 @@ const T3StorageArtifacts = (() => {
   const { html, raw, icon } = Kit;
   const { formatBytes, relTime } = T3Model;
   const key = 't3-storage-artifact-filters';
-  const defaults = { builds: 1, worktrees: 1, fixtures: 2, benchmarks: 2 };
+  const defaults = { builds: 1, worktrees: 1, fixtures: 2, benchmarks: 2, browser: 0, rust: 7, installer: 7 };
+  const schedule = { builds: 7, worktrees: 30, fixtures: 7, benchmarks: 7 };
   const valid = days => Number.isInteger(days) && days >= 0 && days <= 3650;
   const disabled = value => value ? raw(' disabled') : '';
   const checked = value => value ? raw(' checked') : '';
 
-  const open = ({ api, reload }) => {
-    const labels = { builds: t('Temporary builds'), worktrees: t('Worktrees'), fixtures: t('Test fixtures'), benchmarks: t('Benchmark scratch') };
+  const open = ({ api, reload, automatic = false }) => {
+    const labels = { builds: t('Temporary builds'), worktrees: automatic ? t('Merged worktrees') : t('Worktrees'), fixtures: t('Test fixtures'), benchmarks: t('Benchmark scratch'),
+      browser: t('Browser cache'), rust: t('Rust toolchains'), installer: t('Rust downloads') };
     let saved, localError = false;
-    try { saved = JSON.parse(localStorage.getItem(key)); } catch { localError = true; }
-    const filters = Object.entries(defaults).map(([kind, days]) => ({
-      kind, enabled: saved?.[kind]?.enabled !== false, days: valid(saved?.[kind]?.days) ? saved[kind].days : days,
+    try { if (!automatic) saved = JSON.parse(localStorage.getItem(key)); } catch { localError = true; }
+    const filters = Object.entries(automatic ? schedule : defaults).map(([kind, days]) => ({
+      kind, enabled: !automatic && (saved?.[kind]?.enabled ?? Object.hasOwn(schedule,kind)), days: valid(saved?.[kind]?.days) ? saved[kind].days : days,
     }));
-    let plan, timer, error, result, scanning = false, cleaning = false;
+    let policy, plan, timer, error, result, scanning = false, cleaning = false;
     const selected = new Set();
     const choices = () => filters.filter(row => row.enabled);
     const selectedItems = () => plan?.items.filter(item => !item.reason && selected.has(item.id)) || [];
@@ -32,21 +34,26 @@ const T3StorageArtifacts = (() => {
     };
     const contents = () => {
       const busy = scanning || cleaning, items = selectedItems();
-      const invalid = choices().some(row => !valid(row.days));
+      const invalid = choices().some(row => !valid(row.days) || (automatic && row.days < 1));
+      const title = automatic ? t('Automatic development cleanup') : t('Development files');
       return html`
         <div class="tc-storage-dialog-head">
-          <div><h2 class="tc-dialog-title" id="artifact-title">${t('Development files')}</h2>
-            <p class="tc-dialog-desc">${t('Choose categories and minimum ages in days. These filters are saved in this browser. Nothing is deleted automatically.')}</p></div>
+          <div><h2 class="tc-dialog-title" id="artifact-title">${title}</h2>
+            <p class="tc-dialog-desc">${automatic
+              ? t('Every hour, permanently delete selected folders older than the days shown. Clear all to turn off.')
+              : t('Choose categories and minimum ages in days. Filters are saved in this browser.')}</p></div>
           <button class="tc-btn tc-btn--ghost tc-btn--icon" type="button" data-artifact-close aria-label="${t('Close')}"${disabled(cleaning)}>${icon('x')}</button>
         </div>
         <div class="tc-storage-dialog-scroll">
           <div class="tc-artifact-filters">${filters.map(({ kind, enabled, days }) => html`
+            ${!automatic && kind === 'browser' ? html`<strong class="tc-small tc-artifact-manual">${t('Manual only')}</strong>` : ''}
             <div class="tc-storage-limit-row" data-key="${kind}">
               <label class="tc-storage-limit-label"><input type="checkbox" class="tc-checkbox" data-artifact-kind="${kind}"${checked(enabled)}${disabled(busy)}>${labels[kind]}</label>
-              <input type="number" class="tc-input tc-input--sm" min="0" max="3650" required inputmode="numeric" aria-label="${t('Minimum age in days for {name}', { name: labels[kind] })}" data-artifact-days="${kind}" value="${days ?? ''}"${disabled(busy || !enabled)}>
+              <input type="number" class="tc-input tc-input--sm" min="${automatic ? 1 : 0}" max="3650" required inputmode="numeric" aria-label="${t('Minimum age in days for {name}', { name: labels[kind] })}" data-artifact-days="${kind}" value="${days ?? ''}"${disabled(busy || !enabled)}>
             </div>`)}</div>
           ${localError ? html`<p class="tc-hint tc-hint--err" role="alert">${t('Couldn’t save. Try again.')}</p>` : ''}
-          ${invalid || !choices().length ? html`<p class="tc-hint tc-hint--err" role="alert">${t('Choose at least one category and enter whole days from 0 to 3650.')}</p>` : ''}
+          ${invalid || (!automatic && !choices().length) ? html`<p class="tc-hint tc-hint--err" role="alert">${automatic ? t('Enter whole days from 1 to 3650.') : t('Choose at least one category and enter whole days from 0 to 3650.')}</p>` : ''}
+          ${policy?.last ? html`<p class="tc-hint">${relTime(policy.last.at, Date.now())} · ${policy.last.ok ? t('Deleted permanently') : t('Failed')} · ${formatBytes(policy.last.removedBytes)}</p>` : ''}
           ${error ? html`<p class="tc-hint tc-hint--err" role="alert">${error}</p>` : ''}
           ${result ? html`<p role="status">${t('Deleted permanently')} · ${result.count} · ${formatBytes(result.removedBytes)}</p>` : ''}
           ${plan?.partial ? html`<p class="tc-hint" role="status">${t('Results are incomplete. Some files may be missing.')}</p>` : ''}
@@ -61,9 +68,12 @@ const T3StorageArtifacts = (() => {
             </label>`)}
         </div>
         <div class="tc-storage-dialog-foot">
-          <span class="tc-small tc-muted" role="status">${t('{count} selected', { count: items.length })} · ${total(items)}</span>
+          ${automatic ? html`
+            <button class="tc-btn" type="button" data-artifact-close${disabled(cleaning)}>${t('Cancel')}</button>
+            <button class="tc-btn tc-btn--primary" type="button" data-artifact-save${disabled(!policy || busy || invalid)}>${cleaning ? t('Saving…') : t('Save preferences')}</button>`
+          : html`<span class="tc-small tc-muted" role="status">${t('{count} selected', { count: items.length })} · ${total(items)}</span>
           <button class="tc-btn" type="button" data-artifact-refresh${disabled(busy || invalid || !choices().length)}>${scanning ? t('Scanning…') : tc('button', 'Refresh')}</button>
-          <button class="tc-btn tc-btn--danger-solid" type="button" data-artifact-delete${disabled(busy || !items.length)}>${cleaning ? t('Removing…') : t('Delete permanently…')}</button>
+          <button class="tc-btn tc-btn--danger-solid" type="button" data-artifact-delete${disabled(busy || !items.length)}>${cleaning ? t('Removing…') : t('Delete permanently…')}</button>`}
         </div>`;
     };
     const layer = Kit.open({
@@ -100,7 +110,7 @@ const T3StorageArtifacts = (() => {
         reset();
         if (artifactKind) row.enabled = target.checked;
         else row.days = target.validity.valid ? target.valueAsNumber : null;
-        if (choices().every(row => valid(row.days))) {
+        if (!automatic && choices().every(row => valid(row.days))) {
           try {
             localStorage.setItem(key, JSON.stringify(Object.fromEntries(filters.map(({ kind, enabled, days }) => [kind, { enabled, days }]))));
             localError = false;
@@ -113,6 +123,28 @@ const T3StorageArtifacts = (() => {
       if (cleaning) return;
       if (event.target.closest('[data-artifact-close]')) layer.close('cancel');
       if (event.target.closest('[data-artifact-refresh]')) void refresh();
+      if (automatic && policy && event.target.closest('[data-artifact-save]')) {
+        const days = Object.fromEntries(choices().map(row => [row.kind, row.days]));
+        if (choices().length && !await Kit.confirm({
+          title: t('Automatic development cleanup'),
+          body: t('Every hour, permanently delete selected folders older than the days shown. Clear all to turn off.'),
+          consequences: choices().map(row => ({ icon: 'triangle-alert', text: labels[row.kind] + ' · ' + row.days })),
+          confirm: t('Save preferences'), tone: 'danger',
+        })) return;
+        if (layer.closed) return;
+        cleaning = true;
+        layer.render();
+        const response = await api('/storage/artifacts/auto', { body: { days, revision: policy.revision } });
+        cleaning = false;
+        if (response.ok) {
+          layer.close('saved');
+          Kit.toast(t('Maintenance preferences saved'));
+        } else {
+          error = response.error || t('Couldn’t save. Try again.');
+          layer.render();
+        }
+        return;
+      }
       if (!event.target.closest('[data-artifact-delete]')) return;
       const items = selectedItems(), reviewed = plan;
       if (!items.length) return;
@@ -135,7 +167,22 @@ const T3StorageArtifacts = (() => {
       layer.render();
       await reload();
     });
-    void refresh();
+    if (!automatic) return void refresh();
+    scanning = true;
+    layer.render();
+    void api('/storage/artifacts/auto').then(({ ok, data, error: failure }) => {
+      if (layer.closed) return;
+      scanning = false;
+      if (!ok || !data.days || !data.revision) error = failure || t('Try again.');
+      else {
+        policy = data;
+        for (const row of filters) {
+          row.enabled = Object.hasOwn(policy.days, row.kind);
+          row.days = policy.days[row.kind] ?? row.days;
+        }
+      }
+      layer.render();
+    });
   };
   return { open };
 })();

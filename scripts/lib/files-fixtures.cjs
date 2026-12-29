@@ -62,7 +62,12 @@ function createFilesFixtures({ now = Date.now(), scenario = 'ready', workspace='
       const row=files.get(value)||{path:value,name:path.basename(value),kind:'folder',bytes:folders.has(value)?38.4e9:null};
       const text=texts.get(value);return {body:{ok:true,...clone(row),isProject:workspaceRepo&&value===work||projects.some(row=>row.path===value),files:row.kind==='folder'?48201:null,largestFolders:(folders.get(value)||[]).filter(row=>row.kind==='folder').slice(0,4).map(row=>({...row,path:row.name})),rebuildable:{loading:false,candidates:[]},type:row.kind==='secret'?'Environment file':row.kind==='code'?'JavaScript':row.kind==='text'?'Markdown':row.kind,owner:'t3',mode:'rw-r--r--',modified,secret:row.kind==='secret',signIns:row.tags?.includes('sign-in')?['Codex']:[],keys:row.tags?.includes('keys'),preview:text!==undefined?'text':row.kind==='image'?'image':null,editable:text!==undefined,etag:etag(value),lines:text?.split('\n').length,encoding:'utf-8',managed:managed(value)}};
     }
-    if(route==='/files/read')return texts.has(value)?{body:{ok:true,kind:'text',text:texts.get(value),bytes:files.get(value).bytes,truncated:false,etag:etag(value),editable:true}}:{status:404,body:{ok:false,code:'missing',error:'This file is no longer here.'}};
+    const textMetadata=text=>({
+      text:text.replace(/^\ufeff/,''),
+      bom:text.startsWith('\ufeff'),
+      eol:text.includes('\r\n')?'crlf':'lf'
+    });
+    if(route==='/files/read')return texts.has(value)?{body:{ok:true,kind:'text',...textMetadata(texts.get(value)),bytes:files.get(value).bytes,truncated:false,etag:etag(value),editable:true}}:{status:404,body:{ok:false,code:'missing',error:'This file is no longer here.'}};
     if(route==='/files/raw')return {raw:Buffer.from(value.endsWith('.svg')?'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" rx="20" fill="#1d4ed8"/><text x="22" y="75" fill="white" font-size="40">T3</text></svg>':texts.get(value)||'fixture bytes'),headers:{'content-type':'application/octet-stream','content-disposition':'attachment; filename="'+path.basename(value)+'"','x-content-type-options':'nosniff'}};
     if(route==='/files/tree'){
       const data=listing(value);if(!data)return {status:404,body:{ok:false,code:'missing',error:'This folder is no longer here.'}};
@@ -100,7 +105,7 @@ function createFilesFixtures({ now = Date.now(), scenario = 'ready', workspace='
         if(!files.has(input.path))return error('missing','This item is no longer here.');const dest=path.join(path.dirname(input.path),input.name);if(files.has(dest))return error('exists','This name is already here.');const old=capture(input.path);remove(input.path);publish(old,input.path,dest);revision++;return {body:{ok:true,path:dest}};
       }
       if(route==='/files/write'){
-        if(input.mode==='save'&&input.etag!==etag(input.path))return error('changed','This file changed on disk while you were editing.',{current:{text:texts.get(input.path),etag:etag(input.path),modified:new Date().toISOString(),kind:'text'}});
+        if(input.mode==='save'&&input.etag!==etag(input.path))return error('changed','This file changed on disk while you were editing.',{current:{...textMetadata(texts.get(input.path) ?? ''),etag:etag(input.path),modified:new Date().toISOString(),kind:'text'}});
         const target=input.mode==='copy'?path.join(path.dirname(input.path),unique(path.dirname(input.path),path.basename(input.path),'copy')):input.path;
         if(input.mode==='create'&&files.has(target))return error('exists','This name is already here.');
         if(!files.has(target))add(path.dirname(target),path.basename(target),/\.env/.test(target)?'secret':'text',0);

@@ -131,6 +131,30 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
   await (await read.response()).finished();await settle();
   assert.equal(await edit.inputValue(),draft+'\n// New','a late Discard must keep new typing');assert.equal(await target.locator('[data-editor-save]').isEnabled(),true);
   await discard();await target.locator('[data-editor-save]:disabled').waitFor();assert.equal(await edit.inputValue(),draft,'Discard loads the saved text');
+  // Excel needs the byte order mark at the start of a CSV to read accents.
+  await edit.fill('Old');await fixture.respond('POST',new URL('http://fixture/files/write'),{path:'/workspace/acme-web/apps/web/next.config (copy).mjs',text:'\ufeffQuébec,200',mode:'overwrite'});
+  await discard();await target.locator('[data-editor-save]:disabled').waitFor();assert.equal(await edit.inputValue(),'Québec,200');await edit.fill('Québec,205');
+  const [written]=await Promise.all([page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/files/write')),target.locator('[data-editor-save]').click()]);
+  assert.equal(written.postDataJSON().text,'\ufeffQuébec,205','saving keeps the byte order mark');
+  const saved=target.locator('[data-editor-save]:disabled:not([aria-busy="true"])');
+  await saved.waitFor();
+  for(const mode of ['overwrite','copy']){
+    const draftText=mode==='overwrite'?'Québec,210':'Québec,215';
+    await edit.fill(draftText);
+    await fixture.respond('POST',new URL('http://fixture/files/write'),{
+      path:written.postDataJSON().path,text:'Outside edit',mode:'overwrite'
+    });
+    await target.locator('[data-editor-save]').click();
+    const action=target.locator('[data-editor-'+mode+']');
+    await action.waitFor();
+    const pending=page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/files/write'));
+    await action.click();
+    if(mode==='overwrite')await target.getByRole('alertdialog').getByRole('button',{name:'Overwrite theirs',exact:true}).click();
+    const payload=(await pending).postDataJSON();
+    assert.equal(payload.mode,mode);
+    assert.equal(payload.text,'\ufeff'+draftText,mode+' keeps the draft’s byte order mark');
+    await saved.waitFor();
+  }
   await target.locator('[data-editor-close]').click();if(width<1024)await target.getByRole('button',{name:'Close details',exact:true}).click();
   // New folder and collision errors keep their field and typed draft.
   if(width<640){await target.getByRole('button',{name:'View options',exact:true}).click();await target.getByRole('menuitem',{name:'New folder',exact:true}).click();}else await target.locator('[data-cmd="files.new-folder"]').click();

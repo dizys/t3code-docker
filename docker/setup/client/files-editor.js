@@ -53,7 +53,7 @@ const T3FilesEditor=(()=>{
       if(alive(view))view.layer.close('close');return true;
     };
     const schedule=view=>{clearTimeout(view.timer);if(alive(view))view.timer=setTimeout(()=>void poll(view),5000);};
-    const apply=(view,data)=>{view.read=true;view.text=data.text.replace(/\r\n/g,'\n');view.saved=view.text;view.etag=data.etag;view.eol=data.eol||'lf';view.secret=data.secret||view.secret;view.phase='ready';view.exists=true;view.error='';view.conflict=null;rebuild(view);};
+    const apply=(view,data)=>{view.read=true;view.text=data.text.replace(/\r\n/g,'\n');view.saved=view.text;view.etag=data.etag;view.eol=data.eol||'lf';view.bom=!!data.bom;view.secret=data.secret||view.secret;view.phase='ready';view.exists=true;view.error='';view.conflict=null;rebuild(view);};
     // The user may type or save a new version while a read is in flight. Never load over that.
     const unchangedSince=view=>{const {path,text,etag}=view;return ()=>alive(view)&&!busy()&&view.path===path&&view.text===text&&view.etag===etag;};
     const load=async view=>{
@@ -73,7 +73,7 @@ const T3FilesEditor=(()=>{
       if(!alive(view)||busy()||!view.read)return;
       if(mode==='overwrite'&&!await Kit.confirm({title:t('Overwrite the version on disk?'),body:t('Your edit will replace the current text. You can save a copy to keep both versions.'),confirm:t('Overwrite theirs'),tone:'danger'}))return;
       view.phase='saving';view.error='';paint(view);
-      const text=view.eol==='crlf'?view.text.replace(/\n/g,'\r\n'):view.text,response=await request('write',{path:view.path,text,etag:view.etag,mode:view.exists?mode:'create'},{quiet:true,refresh:false});if(!alive(view))return;
+      const text=(view.bom?'\ufeff':'')+(view.eol==='crlf'?view.text.replace(/\n/g,'\r\n'):view.text),response=await request('write',{path:view.path,text,etag:view.etag,mode:view.exists?mode:'create'},{quiet:true,refresh:false});if(!alive(view))return;
       view.phase='ready';
       if(response.ok&&typeof response.data?.etag==='string'){
         view.path=response.data.path||view.path;view.saved=view.text;view.etag=response.data.etag;view.exists=true;view.conflict=null;view.notice=mode==='copy'?t('Saved as {name}',{name:F.basename(view.path)}):tc('status','Saved');await refresh();Kit.announce(view.notice);
@@ -85,7 +85,7 @@ const T3FilesEditor=(()=>{
     const selectMatch=(view,delta=0)=>{if(!view.matches.length){paint(view);return;}view.match=(view.match+delta+view.matches.length)%view.matches.length;const field=view.layer.panel.querySelector('[data-files-editor-text]');field.focus();field.setSelectionRange(view.matches[view.match],view.matches[view.match]+view.find.length);caret(view);field.scrollTop=Math.max(0,view.line*(innerWidth<640?24:22)-field.clientHeight/3);caret(view);paint(view);};
     const open=async(value,{create=false}={})=>{
       if(active&&!await requestClose())return;
-      const view={path:value,exists:!create,read:create,phase:create?'ready':'loading',text:'',saved:'',etag:null,eol:'lf',secret:false,type:tc('type','Text'),running:false,error:'',notice:'',line:0,column:1,scroll:0,left:0,lines:[''],starts:[0],reveal:false,findOpen:false,find:'',matches:[],match:0,capped:false,comparing:false,diff:null,side:'mine',folds:new Set(),frame:null,layer:null,controller:null,timer:null};active=view;
+      const view={path:value,exists:!create,read:create,phase:create?'ready':'loading',text:'',saved:'',etag:null,eol:'lf',bom:false,secret:false,type:tc('type','Text'),running:false,error:'',notice:'',line:0,column:1,scroll:0,left:0,lines:[''],starts:[0],reveal:false,findOpen:false,find:'',matches:[],match:0,capped:false,comparing:false,diff:null,side:'mine',folds:new Set(),frame:null,layer:null,controller:null,timer:null};active=view;
       view.layer=Kit.open({kind:'sheet',backdrop:'ignore',panel:{tag:'section',class:'tc-sheet tc-sheet--editor tc-files-editor',role:'dialog','aria-modal':'true','aria-labelledby':'files-editor-name'},render:()=>body(view),onEscape:()=>{if(view.findOpen){view.findOpen=false;paint(view);}else if(view.comparing){view.comparing=false;paint(view);}else void requestClose();},onClose:()=>{clearTimeout(view.timer);cancelAnimationFrame(view.frame);view.resize?.disconnect();view.field=null;view.controller?.abort();view.text='';view.saved='';view.lines=[];view.conflict=null;if(active===view)active=null;}});
       view.layer.panel.addEventListener('input',event=>{if(event.target.matches('[data-files-editor-text]')){view.text=event.target.value;view.notice='';view.error='';rebuild(view);caret(view);later(view);}if(event.target.id==='files-editor-find'){view.find=event.target.value;find(view);paint(view);}});
       view.layer.panel.addEventListener('scroll',event=>{if(event.target.matches('[data-files-editor-text]')){caret(view);later(view);}},true);

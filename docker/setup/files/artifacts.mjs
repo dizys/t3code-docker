@@ -36,7 +36,8 @@ async function removeFolder(row) {
       if (identity(moved) !== row.identity || (await treeRevision(keptAt, { renamed })).revision !== row.treeRevision) stale();
     } catch (error) {
       // Put the folder back. If something has taken its name, say where the files are.
-      if (await maybeStat(stage)) await renameExclusive(stage, pin.pinned).catch(() => { error.keptAt = keptAt; });
+      try { if (await maybeStat(stage)) await renameExclusive(stage, pin.pinned); }
+      catch { error.keptAt = keptAt; }
       throw error;
     }
     await fs.rm(stage, { recursive: true }).catch(error => { throw Object.assign(error, { keptAt }); });
@@ -160,7 +161,7 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
     const { rows } = await scan(days, selected);
     if (rows.length !== selected.length || selected.some(old => !rows.some(row => !row.reason &&
         row.path === old.path && row.kind === old.kind && row.revision === old.revision &&
-        row.wholeWorktree === old.wholeWorktree && row.lastModified === old.lastModified))) stale();
+        row.wholeWorktree === old.wholeWorktree && !!row.manualOnly === !!old.manualOnly && row.lastModified === old.lastModified))) stale();
     let count = 0, removedBytes = 0;
     try {
       for (const row of rows) {

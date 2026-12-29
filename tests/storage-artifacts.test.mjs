@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { mkdirSync, promises as fs, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createArtifactService } from '../docker/setup/files/artifacts.mjs';
@@ -170,6 +170,25 @@ test('worktree activity blocks removal even when Git and the filesystem look idl
   assert.equal((await racing.run('clean',{token:raced.token,ids:[raced.items[0].id]})).count,0);
   await fs.rmdir(path.join(tree,'late'));
   assert.equal((await service.run('clean',{token:changed.token,ids:[changed.items[0].id]})).code,'stale-preview');
+  // A dist folder created after Git's status but before the fingerprint is in the
+  // reviewed tree, so only the manual-only state shows that it is new.
+  await fs.writeFile(path.join(repo,'.git/info/exclude'),'dist/\n');
+  await fs.writeFile(path.join(tree,'package.json'),'{"scripts":{"build":"vite build"}}');
+  await run('git',['add','package.json'],{cwd:tree});
+  await run('git',['-c','user.name=Fixture','-c','user.email=test@example.org','commit','-m','web'],{cwd:tree});
+  await git('merge','--ff-only','feature');
+  let snapshots=0;
+  const late=createArtifactService({workspace,stateDir:path.join(tmp,'state'),processes:async()=>({complete:true,processes:[]}),
+    t3:{first:async()=>({projects:[],threads:[]})},mounts:{snapshot:async()=>({available:true,get mounts(){
+      if(++snapshots===1){ mkdirSync(path.join(tree,'dist')); writeFileSync(path.join(tree,'dist/draft'),'mine'); }
+      return [];
+    }})}});
+  const unseen=await late.run('preview',{days:{worktrees:0}});
+  const whole=unseen.items.find(row=>row.wholeWorktree);
+  assert.equal(whole.reason,null); assert.equal(whole.manualOnly,undefined);
+  assert.equal((await late.run('clean',{token:unseen.token,ids:[whole.id]})).code,'stale-preview');
+  assert.equal(await fs.readFile(path.join(tree,'dist/draft'),'utf8'),'mine');
+  await fs.rm(path.join(tree,'dist'),{recursive:true});
   const idle=await preview();
   assert.equal((await service.run('clean',{token:idle.token,ids:[idle.items[0].id]})).count,1);
   await git('rev-parse','--verify','feature');

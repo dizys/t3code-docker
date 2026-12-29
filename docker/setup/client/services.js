@@ -57,7 +57,7 @@ const T3ServicesUI = (() => {
     const review = (plan, domain) => new Promise(resolve => {
       if (pending && pending.planId !== plan.id) { Kit.toast(t('Reconcile the saved submission before starting another operation.'), { tone: 'warn' }); resolve(null); return; }
       let submitting = false, issue = null, uncertain = false, fallback = pending?.acknowledgeAccessImpact === true;
-      const request = pending || { domain, planId: plan.id, expectedRevision: plan.expectedRevision, idempotencyKey: crypto.randomUUID() };
+      const request = pending || { domain, planId: plan.id, expectedRevision: plan.expectedRevision, idempotencyKey: Kit.randomUUID() };
       const title = plan.review?.name || tc('service', 'Service');
       const label = plan.review?.action === 'add' ? plan.review.config?.enabled ? t('Add and enable') : t('Add service') : plan.review?.action === 'install' ? plan.review.config?.enabled ? t('Install and enable') : t('Install service') : ({ stop: t('Stop for now'), disable: t('Disable service'), remove: t('Remove registration'), uninstall: t('Uninstall service'), start: t('Start service'), restart: t('Restart service'), enable: t('Enable service'), update: t('Apply update'), migrate: t('Move packages to Mise'), edit: t('Save configuration'), 'sign-in': t('Start sign-in'), 'sign-out': t('Sign out connector'), 'route-save': t('Save route'), 'route-remove': t('Remove route'), 'connection-save': t('Save connection'), 'connection-remove': t('Remove connection'), 'client-observed': t('Record client test') })[plan.review?.action] || t('Apply changes');
       const close = () => { if (!submitting) layer.close('cancel'); };

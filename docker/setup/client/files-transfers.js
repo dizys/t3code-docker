@@ -78,7 +78,7 @@ const T3FilesTransfers=(()=>{
       for(const item of items){const file=item.directory?{name:F.basename(item.relative),size:0,lastModified:0}:item.file||item,relative=item.relative||file.webkitRelativePath||file.name;if(!relative||file.size<0)continue;
         const duplicate=workRows().find(row=>row.file&&row.dest===dest&&row.relative===relative&&row.file.size===file.size&&row.file.lastModified===file.lastModified&&!['done','cancelled'].includes(row.phase));
         if(duplicate){duplicate.file=file;duplicate.phase='queued';duplicate.failedAt=null;duplicate.error='';continue;}
-        const id='local_'+crypto.randomUUID();rows.set(id,{id,file,directory:item.directory===true,dest,relative,label:relative,total:file.size,received:0,phase:'queued',samples:[],retries:0});
+        const id='local_'+Kit.randomUUID();rows.set(id,{id,file,directory:item.directory===true,dest,relative,label:relative,total:file.size,received:0,phase:'queued',samples:[],retries:0});
       }
       folded=false;pump();onActive();
     };

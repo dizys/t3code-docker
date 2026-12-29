@@ -104,15 +104,21 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
   await copy(source,dest);return {entries,bytes};
 }
 
+// Deleting and staging address files by full path, inside a staging folder beside the
+// original. A deeper tree can be read here, but would fail there with part of it gone.
+const MAX_TREE_PATH=4095-128;
 export async function treeRevision(value,{signal,maxEntries=200_000,timeoutMs=20_000,onEntry,skip,renamed}={}) {
   const root=await fs.lstat(value,{bigint:true}),hash=createHash('sha256'),at=Date.now(),inodes=new Set();let entries=0,bytes=0;
+  let base=0;
   const visit=async(file,relative='',depth=0)=>{
     if(relative&&skip?.(relative))return;
     checkAbort(signal);if(++entries>maxEntries||depth>128||Date.now()-at>timeoutMs)fail('too-large','This folder is too large to review here. Work with a smaller selection.');
     // Each recursive visit finishes before its parent closes the directory handle.
     const pin=depth===0?await pinParent(file):null;
+    if(pin)base=Buffer.byteLength(pin.path);
     const pinned=pin?.pinned??normalizePath(file);
     try{
+      if(depth&&base+Buffer.byteLength(relative)>MAX_TREE_PATH)fail('too-large','A folder in this selection is nested too deeply. Work with a smaller selection.');
       const stat=await fs.lstat(pinned,{bigint:true});if(stat.dev!==root.dev)fail('invalid','The selection includes a mounted filesystem.');
       // A same-disk rename changes only the ctime of the renamed inode, which
       // other entries can share through hard links. Any later change still shows.

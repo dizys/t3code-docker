@@ -65,13 +65,14 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
   const started=Date.now(),root=await fs.lstat(source,{bigint:true});let entries=0,bytes=0,buffer;
   const copy=async(from,to,depth=0)=>{
     checkAbort(signal);if(++entries>maxEntries||depth>128||Date.now()-started>timeoutMs)fail('too-large','This copy reached its limit. Copy a smaller folder.');
-    const pin=await pinParent(from);
+    // The directory loop keeps its verified handle open until each child returns.
+    const pin=depth?{pinned:normalizePath(from)}:await pinParent(from);
     try{
       const before=await fs.lstat(pin.pinned,{bigint:true});
       if(before.dev!==root.dev)fail('invalid','This folder includes another filesystem. Copy that mounted folder separately.');
       if(before.isSymbolicLink()){const target=await fs.readlink(pin.pinned,{encoding:'buffer'});if(!same(before,await fs.lstat(pin.pinned,{bigint:true})))fail('changed','A link changed during copying.');await fs.symlink(target,to);}
       else if(before.isDirectory()){
-        if(depth&&mounts){const mount=await mounts.forPath(pin.path);if(!mount.available||mount.isMountPoint)fail('invalid','This folder includes a mount that cannot be copied as an ordinary folder.');}
+        if(depth&&mounts){const parent=await fs.realpath(path.dirname(pin.pinned)),mount=await mounts.forPath(path.join(parent,path.basename(pin.pinned)));if(!mount.available||mount.isMountPoint)fail('invalid','This folder includes a mount that cannot be copied as an ordinary folder.');}
         const handle=await fs.open(pin.pinned,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
         try{
           if(identity(await handle.stat({bigint:true}))!==identity(before))fail('changed','A folder changed during copying.');
@@ -99,7 +100,7 @@ export async function copyEntry(source,dest,{signal,progress=()=>{},mounts,timeo
         }finally{await Promise.allSettled([input.close(),output?.close()]);}
       }else fail('invalid','Special files cannot be copied in Files.');
       progress({done:entries,bytes});
-    }finally{await pin.close();}
+    }finally{if(!depth)await pin.close();}
   };
   await copy(source,dest);return {entries,bytes};
 }

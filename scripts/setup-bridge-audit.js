@@ -322,6 +322,17 @@ const run = async base => {
         window.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.isTrusted)window.__setupPaletteSyntheticEscapes++;},true);
       });
       const input=page.locator('[data-command-palette=true] input[role=combobox]');
+      // T3 keeps filtering after the first rows appear, and that can move the highlight.
+      // Someone choosing by eye waits for the list, so wait until it stops changing.
+      await page.evaluate(()=>new Promise((resolve,reject)=>{
+        const read=()=>[...document.querySelectorAll('[data-command-palette=true] [data-slot="command-item"]')].map(el=>el.id+el.textContent).join('\n');
+        let last=read(),since=performance.now();const started=since;
+        const check=()=>{
+          const now=performance.now(),rows=read();if(rows!==last){last=rows;since=now;}
+          if(rows&&now-since>=500)resolve();else if(now-started>15000)reject(new Error('The palette results did not settle'));else setTimeout(check,50);
+        };
+        check();
+      }));
       await input.press('ArrowUp');
       await page.waitForFunction(()=>{
         const active=document.querySelector('[data-slot="command-item"][data-active]');
@@ -340,6 +351,13 @@ const run = async base => {
       await input.press('Enter');await page.locator('.t3-setup-pane[data-ready]').waitFor();frame=page.frames().find(f=>f.url().includes('/__setup/'));
       await frame.waitForFunction(route=>location.hash==='#'+route,destination.hash||destination.route||'overview');
       expect(await page.evaluate(()=>window.__setupPaletteSyntheticEscapes)===0,'native Enter dismisses the palette without injected Escape events');
+      await frame.locator('.tc-console-topbar [data-cmd="embed.close"]').click();await page.locator('.t3-setup-pane').waitFor({state:'detached'});
+
+      // A busy page can stall while T3's palette is closing. The choice must still open.
+      await search('setup pair');
+      await page.evaluate(()=>window.addEventListener('t3-setup-palette:open',()=>setTimeout(()=>{const end=performance.now()+2300;while(performance.now()<end);},0),{once:true,capture:true}));
+      await nativeResult('pair').click();await page.locator('.t3-setup-pane[data-ready]').waitFor();ok('a stalled page still opens the chosen Setup page');
+      frame=page.frames().find(f=>f.url().includes('/__setup/'));
       await frame.locator('.tc-console-topbar [data-cmd="embed.close"]').click();await page.locator('.t3-setup-pane').waitFor({state:'detached'});
 
       // A provider update while the palette is open must enter the same native

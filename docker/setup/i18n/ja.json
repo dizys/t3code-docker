@@ -1448,6 +1448,7 @@
   "Manual only": "手動のみ",
   "Matches the shared server": "共有サーバーと一致",
   "Matching tools": "一致するツール",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Git リポジトリが含まれている可能性があります。このフォルダーにしかないコミットや編集内容は失われます。",
   "Measure again": "再測定",
   "Measure storage again": "ストレージを再測定",
   "Measure this folder again to include newer build output.": "新しいビルド出力を含めるには、このフォルダーを再測定してください。",

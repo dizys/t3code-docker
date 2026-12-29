@@ -1502,6 +1502,7 @@
   "Manual only": "Só manualmente",
   "Matches the shared server": "Corresponde ao servidor compartilhado",
   "Matching tools": "Ferramentas correspondentes",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Pode conter um repositório Git. Os commits e as alterações que só existem nessa pasta seriam perdidos.",
   "Measure again": "Medir de novo",
   "Measure storage again": "Medir o armazenamento novamente",
   "Measure this folder again to include newer build output.": "Meça esta pasta de novo para incluir a saída de build mais recente.",

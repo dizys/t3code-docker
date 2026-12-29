@@ -1529,6 +1529,7 @@
   "Manual only": "Tylko ręcznie",
   "Matches the shared server": "Zgodne z konfiguracją współdzielonego serwera",
   "Matching tools": "Pasujące narzędzia",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "Ten folder może zawierać repozytorium Git. Usunięcie go spowoduje utratę commitów i zmian zapisanych tylko w nim.",
   "Measure again": "Zmierz ponownie",
   "Measure storage again": "Ponownie zmierz zajęte miejsce",
   "Measure this folder again to include newer build output.": "Zmierz folder ponownie, aby uwzględnić nowsze wyniki kompilacji.",

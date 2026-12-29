@@ -1529,6 +1529,7 @@
   "Manual only": "Только вручную",
   "Matches the shared server": "Соответствует конфигурации общего сервера",
   "Matching tools": "Подходящие инструменты",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "В папке может быть Git-репозиторий. При удалении папки будут потеряны коммиты и изменения, которые есть только в ней.",
   "Measure again": "Измерить ещё раз",
   "Measure storage again": "Повторно измерить занятое место",
   "Measure this folder again to include newer build output.": "Измерьте размер папки ещё раз, чтобы учесть новые результаты сборки.",

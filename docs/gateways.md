@@ -2,9 +2,8 @@
 
 A gateway is a service that speaks the agents' APIs and forwards requests
 wherever you've configured it to: [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI),
-[LiteLLM](https://docs.litellm.ai/docs/simple_proxy),
-[OpenRouter](https://openrouter.ai/),
-[TrustedRouter](https://trustedrouter.com/), or anything compatible.
+[LiteLLM](https://docs.litellm.ai/docs/simple_proxy), a hosted provider, or
+anything compatible.
 
 **Setup → Gateways** connects one to your agents. You enter an address and a key
 once, and each agent you choose gets a new entry in T3 Code's model picker, such
@@ -18,11 +17,12 @@ sessions are never copied into it.
 
 ## Add a gateway
 
-1. Choose **Add gateway…** and pick a type. **Other** fits any compatible API.
+1. Choose **Add gateway…** and pick a type. For a hosted provider, choose **Hosted
+   or other** and type its name. The same field takes any address.
 2. Enter the address and key. You can leave `/v1` off, or paste it and it's removed.
    Once both are in, the page tests them from inside this container, because that's
    where agents reach it from. A test sends empty requests, so it can't use tokens.
-   CLIProxyAPI says what it is, so choosing **Other** still finds its Limits option.
+   CLIProxyAPI says what it is, so choosing **Hosted or other** still finds its Limits option.
 3. If Setup asks, confirm that you trust the displayed host with your credentials.
    Loopback, local service names and metadata addresses need this confirmation.
    Changing the address clears it.
@@ -31,6 +31,23 @@ sessions are never copied into it.
 
 The new row follows each agent as it starts. Then pick the new entry in the model
 picker of any thread.
+
+## Hosted providers
+
+Setup doesn't pick or rank hosted providers. The names and addresses come from
+[models.dev](https://models.dev), the public catalog OpenCode uses, and results
+are alphabetical, with names that start with what you typed first. Setup hasn't
+checked these companies. Your key goes to the address shown, so check it first.
+
+- Some providers have no address there that agents can use. Setup says so, and you
+  can paste one from the provider's docs.
+- If the list doesn't load, for example offline, paste the address instead.
+- A word with no dot, such as a container's name, is searched first. Choose
+  **Use “…” as an address**, or type it in full, such as `http://cliproxy:8317`.
+
+To add or correct a provider, contribute to
+[models.dev](https://github.com/anomalyco/models.dev). This project doesn't accept
+hosted providers as presets.
 
 ## Reaching a gateway from the container
 

@@ -41,7 +41,8 @@ import { createPluginsService } from "./plugins.mjs";
 import { createSkillsService } from "./skills.mjs";
 import { checkSkills, installSkills } from "./skills/scheduled.mjs";
 import { createMcpService } from "./mcp.mjs";
-import { createGatewayService, gatewayFailure, GATEWAY_ROUTES } from "./gateways.mjs";
+import { createGatewayService, gatewayFailure, GATEWAY_READS, GATEWAY_ROUTES } from "./gateways.mjs";
+import { catalogEntry } from "./gateways/directory.mjs";
 import { createGatewayProcesses } from "./gateways/processes.mjs";
 import { createGatewayT3 } from "./gateways/t3.mjs";
 import { createGatewayVault } from "./gateways/vault.mjs";
@@ -631,6 +632,7 @@ const gateways = createGatewayService({ baseDir: STATE_DIR, home: CONTEXT_HOME, 
   // The running release decides which drivers a gateway can still steer.
   t3Version: async () => (await runtimeManager.status())?.version ?? null,
   compareVersions: (left, right) => harnessModule.compareVersions(left, right),
+  providers: () => providersSnapshot(),
 });
 let filesPromise, filesInstance, filesPayloads = 0;
 const loadFiles = () => filesPromise ??= loadStorage().then(storage => createFilesService({
@@ -792,7 +794,7 @@ const lifecycleHttpStatus = (code) => {
  * itself resolves providers from, so offer that list and let the browser pick.
  *
  * The document is 4.5MB, which is not something to hand a phone on every page
- * load, so pull it here, keep the id and name and nothing else, and cache that
+ * load, so pull it here, keep the id, name, address and docs link, and cache that
  * to disk: a restart stays instant and an offline container keeps working. The
  * fallback below is only for a container that has never once reached the net.
  */
@@ -815,7 +817,7 @@ const fetchProviderCatalog = async () => {
   const res = await fetch("https://models.dev/api.json", { signal: AbortSignal.timeout(PROVIDER_FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return Object.entries(await res.json())
-    .map(([id, p]) => ({ id, name: typeof p?.name === "string" && p.name ? p.name : id }))
+    .map(([id, p]) => catalogEntry(id, p))
     .sort((a, b) => a.name.localeCompare(b.name));
 };
 
@@ -2817,9 +2819,10 @@ const server = createServer(async (req, res) => {
     }
 
     if (GATEWAY_ROUTES.includes(route)) {
-      if (req.method !== (route === "/gateways" ? "GET" : "POST")) return sendJson(res, 405, { ok: false, error: "Use the supported method for this gateway action." });
+      const read = GATEWAY_READS.includes(route);
+      if (req.method !== (read ? "GET" : "POST")) return sendJson(res, 405, { ok: false, error: "Use the supported method for this gateway action." });
       try {
-        if (route === "/gateways") return sendJson(res, 200, await gateways.handle(route));
+        if (read) return sendJson(res, 200, await gateways.handle(route));
         let input;
         try { input = JSON.parse(await readBody(req)); }
         catch (error) { return sendJson(res, error.message === "body too large" ? 413 : 400, { ok: false, code: "invalid", error: "Send gateway details as a JSON object of at most 64 KiB." }); }
@@ -3244,7 +3247,7 @@ const server = createServer(async (req, res) => {
       const counts = new Map();
       for (const entry of rows) counts.set(entry.integration, (counts.get(entry.integration) || 0) + 1);
       return sendJson(res, 200, {
-        providers: snap.list,
+        providers: snap.list.map(({ id, name }) => ({ id, name })),
         configured: [...counts.keys()].sort(),
         credentials: { available: saved.at !== null, refreshing: saved.refreshing, stale: saved.stale, error: saved.error,
           counts: Object.fromEntries(counts) },

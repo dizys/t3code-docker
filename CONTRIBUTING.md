@@ -63,6 +63,8 @@ needs the image's native T3 executable. Their state is disposable; read the
   empty and failure states. Attach screenshots and add a browser regression.
 - Update the user guide when behavior or configuration changes. Rebuild README
   images when Overview, Agents or Ports visibly changes.
+- Don't add presets for hosted AI gateways. Setup finds them by name in
+  [models.dev](https://models.dev), so [list the provider there](docs/gateways.md#hosted-providers).
 - Use plain language. Avoid em dashes in prose, commits, PRs and release notes.
 
 Documentation-only PRs keep lint, source tests and Compose validation, while

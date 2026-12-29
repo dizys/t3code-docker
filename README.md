@@ -139,8 +139,8 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
   everything from the setup page, which also opens from T3 Code's Settings.
 - **Every T3 Code agent.** Claude Code, Codex and OpenCode install on first
   start; Grok, Cursor, Muse Code, Pi and Antigravity take one click.
-- **Your own AI gateway.** Connect CLIProxyAPI, LiteLLM, OpenRouter or a
-  compatible endpoint to Claude Code, Codex, OpenCode, Pi and Grok Build from
+- **Your own AI gateway.** Connect CLIProxyAPI, LiteLLM, a hosted provider
+  or any compatible endpoint to Claude Code, Codex, OpenCode, Pi and Grok Build from
   [Setup → Gateways](docs/gateways.md), then choose it per thread.
 - **Toolchains that survive upgrades.** Go, Rust, Bun, Deno and uv, plus about
   a thousand more tools through mise, live on the volume at exact versions.

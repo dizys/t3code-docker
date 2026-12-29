@@ -20,6 +20,7 @@ import { parseAddress, suggestName } from './gateways/address.mjs';
 import { cleanCapabilities, cleanModelIds, harnessMajor, validModelId } from './gateways/models.mjs';
 import { desiredInstance, differences, fileText, filesFor, instanceIdFor, mergeInstance, modelsFor, modelsToHide, reachesProcess } from './gateways/adapters.mjs';
 import { probeGateway } from './gateways/probe.mjs';
+import { providerDirectory } from './gateways/directory.mjs';
 import { hubAt, hubIdFor, probeHub } from './gateways/hub.mjs';
 import { clearClaudeSettings, scanClaudeSettings } from './gateways/conflicts.mjs';
 import { createGatewayStore, gatewayFilesDir, writePrivate } from './gateways/store.mjs';
@@ -35,7 +36,8 @@ export const gatewayFailure = error => {
   return { status, body: { ok: false, code: error?.code ?? 'failed', error: String(error?.message ?? 'The gateway change did not finish.').slice(0, 300) } };
 };
 
-export const GATEWAY_ROUTES = Object.freeze(['/gateways', '/gateways/test', '/gateways/create', '/gateways/save', '/gateways/agent', '/gateways/limits', '/gateways/limits/refresh', '/gateways/apply', '/gateways/models', '/gateways/remove', '/gateways/conflict']);
+export const GATEWAY_READS = Object.freeze(['/gateways', '/gateways/providers']);
+export const GATEWAY_ROUTES = Object.freeze([...GATEWAY_READS, '/gateways/test', '/gateways/create', '/gateways/save', '/gateways/agent', '/gateways/limits', '/gateways/limits/refresh', '/gateways/apply', '/gateways/models', '/gateways/remove', '/gateways/conflict']);
 
 const MAX_NAME = 40;
 const COSMETIC = new Set(['name', 'accent']);
@@ -107,7 +109,7 @@ const observed = (gateway, probe) => {
   return { check: checkOf(probe), latest: ids, latestCapabilities: knows ? capabilities : appliedCapabilities };
 };
 
-export function createGatewayService({ baseDir, home, env = process.env, io, t3, vault, processes, fetchImpl = globalThis.fetch, lookup, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onEvent = () => {}, getHarness, nativeCodexModels = readCodexModels, t3Version = async () => null, compareVersions } = {}) {
+export function createGatewayService({ baseDir, home, env = process.env, io, t3, vault, processes, fetchImpl = globalThis.fetch, lookup, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), onEvent = () => {}, providers = async () => ({}), getHarness, nativeCodexModels = readCodexModels, t3Version = async () => null, compareVersions } = {}) {
   const store = createGatewayStore({ io, baseDir }), filesDir = gatewayFilesDir(baseDir);
   const probes = new Map();       // digest of address and key -> { at, probe }, so Connect reuses the test just shown
   const settling = new Map();     // gateway id -> { started, again }, while its instances start
@@ -428,7 +430,8 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
 
   const viewOf = (gateway, state, keys, reports) => {
     const vaultKey = gateway.credentialId ? keys.find(entry => entry.id === gateway.credentialId) ?? null : null;
-    const address = parseAddress(gateway.url);
+    // Saved, so already confirmed. This only reads the parts to show.
+    const address = parseAddress(gateway.url, { allowPrivateHost: true });
     return {
       id: gateway.id, name: gateway.name, preset: gateway.preset, url: gateway.url, host: address.ok ? address.host : gateway.url, insecure: Boolean(address.ok && address.insecure),
       key: !gateway.credentialId ? { state: 'none' } : !vaultKey ? { state: 'missing', credentialId: gateway.credentialId } : { state: 'saved', credentialId: gateway.credentialId, changedAt: vaultKey.changedAt },
@@ -699,5 +702,5 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
   const actions = { '/gateways/test': test, '/gateways/create': create, '/gateways/save': save, '/gateways/agent': setAgent, '/gateways/limits': setLimits, '/gateways/limits/refresh': refreshLimits, '/gateways/apply': reapply, '/gateways/models': refreshModels, '/gateways/remove': remove, '/gateways/conflict': clearConflict };
   return { status, summary, test, create, save, setAgent, setLimits, refreshLimits, reapply, refreshModels, remove, clearConflict, syncNativeResources,
     /** One entry point for the server. `route` is one of GATEWAY_ROUTES. */
-    handle: (route, input) => route === '/gateways' ? status() : actions[route]?.(input) ?? Promise.reject(new GatewayError('Gateway action not found.', 404, 'not-found')) };
+    handle: (route, input) => route === '/gateways' ? status() : route === '/gateways/providers' ? providers().then(providerDirectory) : actions[route]?.(input) ?? Promise.reject(new GatewayError('Gateway action not found.', 404, 'not-found')) };
 }

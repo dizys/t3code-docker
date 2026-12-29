@@ -101,8 +101,17 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
    const field=target.locator('#files-rename-name');
    await sheet.waitFor({state:'detached'});await target.locator('#files-rename-name:focus').waitFor();
    assert.deepEqual(await field.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),['README.md',0,6],'Rename selects only the name before the extension');
-   await page.keyboard.press('Escape');await field.waitFor({state:'detached'});
    await page.emulateMedia({reducedMotion:'reduce'});
+   // An open name belongs to its own file, so Details for another cannot take it.
+   await field.fill('README-draft.md');
+   await target.locator('[data-files-row][data-path$="/next.config.mjs"]').click();
+   await sheet.getByRole('button',{name:'Actions for next.config.mjs'}).click();
+   assert.equal(await target.getByRole('menuitem',{name:'Rename',exact:true}).isDisabled(),true,'Rename waits for the name that is already open');
+   await page.keyboard.press('Escape');await target.getByRole('menu').waitFor({state:'detached'});
+   assert.equal(await sheet.count(),1,'the other file keeps its details open');
+   await page.keyboard.press('Escape');await sheet.waitFor({state:'detached'});
+   assert.equal(await field.inputValue(),'README-draft.md','the open name keeps its draft');
+   await field.press('Escape');await field.waitFor({state:'detached'});
    // A failed move leaves the sheet open for another try. Undo is outside it.
    const trash=sheet.getByRole('button',{name:'Move to Trash',exact:true});
    await page.route('**/files/to-trash',route=>route.fulfill({status:403,json:{ok:false,error:'Permission denied'}}),{times:1});

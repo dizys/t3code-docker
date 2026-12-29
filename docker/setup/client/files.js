@@ -409,7 +409,7 @@ const T3FilesUI = (() => {
           ...((!folder||places?.capabilities?.archives)&&row.kind!=='special'?[{label:folder?t('Download as ZIP…'):tc('button','Download'),icon:'download',run:()=>download(value)}]:[]),
           ...(places?.capabilities?.archives?[{label:tc('button','Compress'),icon:'archive',disabled:blocked,run:()=>command('compress',{paths:scope.map(rowPath)})},...(row.name?.toLowerCase().endsWith('.zip')?[{label:t('Extract…'),icon:'folder-open',disabled:blocked,run:()=>archives.extract(value)}]:[])]:[]),
           {sep:true},{label:t('Copy path'),icon:'copy',run:()=>Kit.copy(value,null,t('Path copied'))},
-          ...(places?.capabilities?.change?[{sep:true},{label:tc('button','Rename'),icon:'text-cursor-input',disabled:blocked||rootScope||scope.length!==1,run:()=>beginRename(row)},{label:t('Move to…'),icon:'folder-input',disabled:blocked||rootScope,run:()=>dialogs.move(scope)},{label:tc('button','Duplicate'),icon:'copy-plus',disabled:blocked,run:()=>duplicate(scope)},{sep:true},{label:t('Move to Trash'),icon:'trash-2',danger:true,disabled:blocked||rootScope,run:()=>trashRows(scope)},...(places?.capabilities?.space?[{label:t('Delete permanently…'),icon:'trash-2',danger:true,disabled:blocked||scope.some(row=>[roots.home,roots.workspace,'/'].includes(rowPath(row))),run:()=>space.remove(scope)}]:[]),...(data?.managed&&unlockedRoot!==data.managed.root?[{label:t('Edit anyway…'),icon:'lock-open',run:()=>unlock(data.managed)}]:[])]:[]),
+          ...(places?.capabilities?.change?[{sep:true},{label:tc('button','Rename'),icon:'text-cursor-input',disabled:blocked||rootScope||scope.length!==1||renamingOther(row),run:()=>beginRename(row)},{label:t('Move to…'),icon:'folder-input',disabled:blocked||rootScope,run:()=>dialogs.move(scope)},{label:tc('button','Duplicate'),icon:'copy-plus',disabled:blocked,run:()=>duplicate(scope)},{sep:true},{label:t('Move to Trash'),icon:'trash-2',danger:true,disabled:blocked||rootScope,run:()=>trashRows(scope)},...(places?.capabilities?.space?[{label:t('Delete permanently…'),icon:'trash-2',danger:true,disabled:blocked||scope.some(row=>[roots.home,roots.workspace,'/'].includes(rowPath(row))),run:()=>space.remove(scope)}]:[]),...(data?.managed&&unlockedRoot!==data.managed.root?[{label:t('Edit anyway…'),icon:'lock-open',run:()=>unlock(data.managed)}]:[])]:[]),
           ...(PHONE.matches?[{label:tc('button','Select'),icon:'check',run:()=>{selectMode=true;select(value);}}]:[]),
         ],footer:writeReason()||(scopeBusy(scope.map(rowPath))?t('An action is already changing this selection.'):null)});
     };
@@ -516,8 +516,10 @@ const T3FilesUI = (() => {
       }finally{for(const value of paths)if(pending.get(value)?.id===id)pending.delete(value);paint();}
     };
     const focusName=()=>requestAnimationFrame(()=>{const field=document.getElementById('files-rename-name');if(field){field.focus();const extension=rename?.kind==='new'?-1:rename?.value.lastIndexOf('.');field.setSelectionRange(0,extension>0?extension:field.value.length);}});
+    // Details covers the list, so an open name for another item stays as it is.
+    const renamingOther=row=>!!sheet&&!!rename&&rename.path!==rowPath(row);
     const beginRename=row=>{
-      if(!row||where.place==='trash'||writeReason()||pending.has(rowPath(row)))return;
+      if(!row||where.place==='trash'||writeReason()||pending.has(rowPath(row))||renamingOther(row))return;
       if(sheet){sheet.close('rename');current.view='list';}
       if(!rename){
         rename={path:rowPath(row),value:row.name,original:row.name,kind:'rename',pending:false,error:''};

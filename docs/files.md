@@ -64,8 +64,8 @@ Cross-filesystem moves copy into private staging, verify the source, then publis
 complete copies before removing the originals. Two server jobs run at a time.
 
 On a phone, choose **Rename** from the menu in Details to edit the name in
-the list. **Move to Trash** closes Details and shows **Undo** once the move
-succeeds.
+the list. Save or cancel a name you already have open first. **Move to Trash**
+closes Details and shows **Undo** once the move succeeds.
 
 Trash is per filesystem, merged into one view. Workspace items use
 `/workspace/.t3-trash`; home items use `~/.t3/trash`. A symlink is moved as a link.

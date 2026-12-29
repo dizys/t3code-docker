@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import os from "node:os";
+import { createPolicyFixture } from "../docker/setup/files/artifact-fixtures.mjs";
 import * as fs from "node:fs/promises";
 import { createSkillsService } from "../docker/setup/skills.mjs";
 import { parseSettings, userPolicy } from "../docker/setup/skills/policies.mjs";
 import { inspectClaudeSkills, inspectOpenCodeSkills } from "../docker/setup/skills/native.mjs";
 
 async function fixture(t, provider = "claude", major = 2, content = '{\n "env": {"FIXTURE": "preserved"}\n}\n', io = fs) {
-  const home = await fs.mkdtemp(path.join(os.tmpdir(), "t3-skill-policies-"));
+  const home = await createPolicyFixture();
   t.after(() => fs.rm(home, { recursive: true, force: true }));
   const root = path.join(home, provider === "claude" ? ".claude" : ".config/opencode"), file = path.join(root, "skills/review/SKILL.md");
   const config = path.join(root, provider === "claude" ? "settings.json" : "opencode.jsonc");
@@ -112,7 +112,7 @@ test("policy publication failures preserve existing config and clean temporary f
 
 test("Claude metadata protocol sends only initialization and bounds an unresponsive provider", async (t) => {
   const f = await fixture(t), executable = path.join(f.home, "fake-claude"), capture = path.join(f.home, "request.json");
-  await fs.writeFile(executable, `#!/usr/bin/env node
+  await fs.writeFile(executable, `#!${process.execPath}
 const fs=require('node:fs');require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
 const m=JSON.parse(line);fs.writeFileSync(process.env.CAPTURE,line);
 process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{claude_code_version:'2.1.302',commands:[{name:'review'}]}}})+'\\n');
@@ -120,13 +120,13 @@ process.stdout.write(JSON.stringify({type:'control_response',response:{subtype:'
   const result = await inspectClaudeSkills({ executable, home: f.home, env: { ...process.env, CAPTURE: capture } });
   assert.deepEqual(result.commands, ["review"]);
   assert.deepEqual(JSON.parse(await fs.readFile(capture, "utf8")).request, { subtype: "initialize" });
-  await fs.writeFile(executable, '#!/usr/bin/env node\nsetInterval(()=>{},1000);\n');
+  await fs.writeFile(executable, `#!${process.execPath}\nsetInterval(()=>{},1000);\n`);
   await assert.rejects(inspectClaudeSkills({ executable, home: f.home, env: process.env, timeoutMs: 50 }), /timed out/);
 });
 
 test("OpenCode V1 metadata commands serialize access to shared provider initialization", async (t) => {
   const f = await fixture(t, "opencode"), executable = path.join(f.home, "fake-opencode");
-  await fs.writeFile(executable, `#!/usr/bin/env node
+  await fs.writeFile(executable, `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('1.19.2'); process.exit(0); }

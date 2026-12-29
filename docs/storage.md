@@ -55,6 +55,51 @@ Linked cache locations, aggregate cache roots and overlaps with other caches or
 protected folders are refused. A custom location outside the managed home cache
 folders must be cleaned from a terminal.
 
+## Review development files
+
+Open **Storage → Maintenance → Development files → Review**. This runs a
+separate on-demand scan. It can take longer than reading cached tool sizes.
+Nothing starts selected. Change a category or its minimum age and choose
+**Refresh** for a new review. Filters are saved in this browser. Use **0**
+to include recent folders. This does not bypass activity or ownership checks.
+
+| Category | Initial age | What appears |
+| --- | --- | --- |
+| Temporary builds | 1 day | Cargo `target` directories up to three levels below the system temporary directory, identified by a manifest and Cargo cache tag. Git projects must ignore the output and track none of it. |
+| Worktrees | 1 day | Registered T3 worktrees and individual ignored build folders in protected checkouts. |
+| Test fixtures | 2 days | Recognized disposable skill-policy test homes. Unverified installer leftovers stay in place. |
+| Benchmark scratch | 2 days | Private temporary directories explicitly created for disposable benchmark data. |
+
+Age uses the newest modification anywhere in the folder and, for worktrees,
+the latest known thread activity. Setup checks running processes, open files,
+mount points and ownership. Unknown activity blocks removal. A partial result
+means the scan reached a limit or couldn't inspect some locations. Estimates
+exclude files hard-linked outside each folder and can differ from the change
+in free disk space.
+
+**Entire worktree** means Git will unregister the checkout and remove its
+files, including recognized build outputs. The branch stays. Setup uses local
+Git history, without fetching. It checks ancestry and can recognize squash
+merges by matching the branch patch against up to 256 first-parent commits.
+Refresh your local default branch if a recent merge isn't recognized.
+Local changes, unknown ignored files, locks and uncertain merges protect
+the checkout. You can still review eligible build folders separately.
+Inactivity alone never permits removing a whole unmerged checkout.
+
+Check the paths and total, then select **Delete permanently…** and confirm.
+These removals bypass Trash. Reviews expire after five minutes and can only
+be used once. If a check fails partway through, refresh before retrying.
+Automatic cache cleanup never removes these folders.
+
+To create a disposable benchmark directory inside the container, run
+`scratch=$(node /opt/t3-setup/files/artifact-benchmarks.mjs create)`.
+Keep only reproducible data there. Removing its `.t3-disposable-benchmark`
+marker opts out. Existing databases are never inferred to be scratch by name.
+
+For ordinary project dependencies use **Files → Free up space**. On hosts
+with an old migration archive, see [verified archive offloading](migration-archive.md).
+Setup has no access to the Docker socket or host backup storage through this feature.
+
 ## Storage measurements
 
 The storage inventory includes the workspace and recurses into nested folders.

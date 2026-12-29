@@ -15,6 +15,14 @@ const createStorageFixtures = () => {
   const options = { scenario: 'ready', failPreview: false, failPolicy: false, failAt: null, jobDelay: 200, lifetime: 300000 };
   let policy = structuredClone(DEFAULT_POLICY), operation = null, serial = 0;
   const plans = new Map(), requests = [];
+  const artifacts = [
+    ['builds', '/tmp/cargo-install-7cba/target', 2.4*GB, 3],
+    ['worktrees', '/home/t3/.t3/worktrees/dashboard/feature-search', 1.1*GB, 8],
+    ['worktrees', '/home/t3/.t3/worktrees/dashboard/release/node_modules', .76*GB, 4, 'A running process is using this folder.'],
+    ['fixtures', '/tmp/t3-skill-policies-6f4cAd', .32*GB, 6],
+    ['benchmarks', '/tmp/t3-benchmark-8d71Kt', .14*GB, 5],
+  ].map(([kind,path,bytes,age,reason],i) => ({ kind,path,bytes,reason,wholeWorktree:i===1,lastModified:Date.now()-age*86400000 }));
+  const artifactPlans = new Map();
   const gaps = () => GAPS[options.scenario] || null;
   const sizes = { go: 3.1*GB, gomod: 1.3*GB, npm: .82*GB, uv: 1.7*GB, bun: 1.9*GB, mise: 7*GB, deno: 0 };
   const paths = { go: '.cache/go-build', gomod: 'go/pkg/mod', npm: '.npm/_cacache', uv: '.cache/uv', bun: '.bun/install/cache', mise: '.cache/mise', deno: '.cache/deno' };
@@ -39,6 +47,24 @@ const createStorageFixtures = () => {
     if (!url.pathname.includes('/storage')) return null;
     const at = end => url.pathname.endsWith(end);
     if (method === 'POST') requests.push({route:url.pathname,body:structuredClone(input)});
+    if (at('/artifacts/preview')) {
+      if (options.failPreview) return answer({ok:false,error:'Could not scan development files.'},503);
+      const token=randomBytes(32).toString('hex'), expiresAt=Date.now()+options.lifetime;
+      const items=artifacts.filter(row=>options.scenario!=='empty' && Object.hasOwn(input.days,row.kind)).map(row=>({
+        ...row,id:randomBytes(8).toString('hex'),
+        reason:row.reason || (row.lastModified>Date.now()-input.days[row.kind]*86400000?'More recent than the selected age.':null),
+      }));
+      artifactPlans.set(token,{items,expiresAt});
+      return answer({ok:true,token,expiresAt,items,partial:options.scenario==='partial'});
+    }
+    if (at('/artifacts/clean')) {
+      const plan=artifactPlans.get(input.token);
+      artifactPlans.delete(input.token);
+      const rows=plan?.items.filter(row=>!row.reason && input.ids.includes(row.id) && artifacts.some(item=>item.path===row.path));
+      if (!plan || plan.expiresAt<=Date.now() || !rows.length || rows.length!==input.ids.length) return answer({ok:false,error:'Review these folders again.'},409);
+      for (const row of rows) artifacts.splice(artifacts.findIndex(item=>item.path===row.path),1);
+      return answer({ok:true,count:rows.length,removedBytes:rows.reduce((sum,row)=>sum+row.bytes,0)});
+    }
     if (at('/policy')) {
       if (options.failPolicy) return answer({ok:false,error:'Preferences could not be saved. Your edits are still here.'},503);
       if (input.revision && input.revision!==policyRevision(policy)) return answer({ok:false,code:'stale-policy',error:'Storage preferences changed elsewhere. Reload the latest preferences before saving.'},409);

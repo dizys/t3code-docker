@@ -59,6 +59,11 @@ test("storage API authenticates, validates, acknowledges durable jobs, and prese
   await start();
   const request = (route, body, headers = {}) => fetch(`http://127.0.0.1:${port}${route}`, { method: body === undefined ? "GET" : "POST",
     headers: { "x-t3-setup-key": "fixture-key", "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const review = "/storage/artifacts/preview";
+  assert.equal((await request(review, { days: { builds: 1 } }, { "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await request(review, { days: { builds: 1 }, path: workspace })).status, 400);
+  assert.equal((await request("/storage/artifacts/clean", { token: "expired", ids: ["fake"] })).status, 409);
+  assert.equal((await request(review, { days: { worktrees: 1 } })).status, 200);
   const initial = await (await request("/storage")).json();
   assert.equal(initial.backgroundScansEnabled, false);
   assert.equal(initial.refreshing, false, "on-demand mode skips the startup scan");

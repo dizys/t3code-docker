@@ -6,7 +6,7 @@ import { inside, fail, FilesError } from './paths.mjs';
 import { createReviews } from './reviews.mjs';
 import { createMountService } from './mounts.mjs';
 import { createThreadFacts } from './activity.mjs';
-import { treeRevision, pinParent, identity, renameExclusive } from './entries.mjs';
+import { treeRevision, pinParent, identity, maybeStat, renameExclusive } from './entries.mjs';
 import { discover as builds } from './artifact-builds.mjs';
 import { discover as worktrees } from './artifact-worktrees.mjs';
 import { discover as fixtures } from './artifact-fixtures.mjs';
@@ -24,21 +24,22 @@ const worktreeRoot = (base, file) => path.join(base, ...path.relative(base, file
 async function removeFolder(row) {
   const pin = await pinParent(row.path);
   const stage = path.join(path.dirname(pin.pinned), '.t3-clean-' + randomUUID());
+  const keptAt = path.join(path.dirname(row.path), path.basename(stage));
   try {
     const before = await fs.lstat(pin.pinned, { bigint: true });
     if (pin.path !== row.path || identity(before) !== row.identity) stale();
-    await renameExclusive(pin.pinned, stage);
-    // Nothing can reach the old path now. Put the folder back if it changed after the last check.
-    const moved = await fs.lstat(stage, { bigint: true });
-    const renamed = new Map([[moved.dev + ':' + moved.ino, { from: before.ctimeNs, to: moved.ctimeNs }]]);
-    const same = identity(moved) === row.identity &&
-      await treeRevision(path.join(path.dirname(row.path), path.basename(stage)), { renamed })
-        .then(tree => tree.revision === row.treeRevision, () => false);
-    if (!same) {
-      await renameExclusive(stage, pin.pinned);
-      stale();
+    try {
+      await renameExclusive(pin.pinned, stage);
+      // Nothing can reach the old path now. Check for changes made after the last review.
+      const moved = await fs.lstat(stage, { bigint: true });
+      const renamed = new Map([[moved.dev + ':' + moved.ino, { from: before.ctimeNs, to: moved.ctimeNs }]]);
+      if (identity(moved) !== row.identity || (await treeRevision(keptAt, { renamed })).revision !== row.treeRevision) stale();
+    } catch (error) {
+      // Put the folder back. If something has taken its name, say where the files are.
+      if (await maybeStat(stage)) await renameExclusive(stage, pin.pinned).catch(() => { error.keptAt = keptAt; });
+      throw error;
     }
-    await fs.rm(stage, { recursive: true });
+    await fs.rm(stage, { recursive: true }).catch(error => { throw Object.assign(error, { keptAt }); });
   } finally { await pin.close(); }
 }
 
@@ -168,13 +169,16 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
           await checkActivity([fresh]);
           if (fresh.reason || fresh.revision !== row.revision || fresh.lastModified !== row.lastModified) stale();
         }
-        if (row.remove) await row.remove();
+        if (row.remove) await row.remove(async () => {
+          if ((await treeRevision(row.path)).revision !== row.treeRevision) stale();
+        });
         else await removeFolder(row);
         count++;
         removedBytes += row.bytes;
       }
-    } catch {
-      return {ok:false, count, removedBytes, error:`Cleanup stopped after ${count} completed folders. Review the remaining folders again.`};
+    } catch (error) {
+      return {ok:false, count, removedBytes, error:`Cleanup stopped after ${count} completed folders. Review the remaining folders again.` +
+        (error.keptAt ? ` Files that were not removed are in ${error.keptAt}.` : '')};
     }
     return {ok:true, count, removedBytes};
   }

@@ -126,6 +126,20 @@ test('commits only this worktree can reach keep it, but amended branch commits d
   await git(tree, 'commit', '--allow-empty', '-m', 'detached');
   await git(tree, 'switch', 'feature');
   assert.match((await scan()).items[0].reason, /not on any branch/);
+  // Expiring the older entries leaves the detached commit only as a previous ID.
+  const file = path.join(await git(tree, 'rev-parse', '--absolute-git-dir'), 'logs/HEAD');
+  await fs.writeFile(file, (await fs.readFile(file, 'utf8')).trim().split('\n').at(-1) + '\n');
+  assert.match((await scan()).items[0].reason, /not on any branch/);
+  await fs.writeFile(file, 'damaged\n');
+  assert.match((await scan()).items[0].reason, /not on any branch/);
+});
+
+test('removal refuses a checkout that has become manual only', async t => {
+  const { scan, tree, output } = await fixture(t);
+  const [row] = (await scan()).items;
+  await output('web/dist');
+  await assert.rejects(row.remove(), /changed/);
+  await fs.access(path.join(tree, 'web/dist/generated'));
 });
 
 test('only output a build tool vouches for lets a schedule remove the checkout', async t => {

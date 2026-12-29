@@ -109,6 +109,25 @@ test('a file written after the last check puts the folder back',async t=>{
   assert.equal(await fs.readFile(path.join(folder,'late'),'utf8'),'new');
 });
 
+test('a changed folder that cannot be put back is kept and named',async t=>{
+  const {tmp,folder,running}=await fixture(t);
+  let calls=0;
+  const service=createArtifactService({tmp,stateDir:path.join(tmp,'state'),workspace:path.join(tmp,'workspace'),now:()=>Date.now()+5000,
+    processes:async()=>{ if(++calls===2) await fs.writeFile(path.join(folder,'late'),'new'); return running; }});
+  const plan=await service.run('preview',{days:{benchmarks:0}});
+  // Take the old name as soon as the folder moves away.
+  let stop=false;
+  const retake=(async()=>{ while(!stop){ try{ await fs.mkdir(folder); return; }catch{ await new Promise(setImmediate); } } })();
+  const result=await service.run('clean',{token:plan.token,ids:[plan.items[0].id]});
+  stop=true; await retake;
+  assert.equal(result.ok,false);
+  const hidden=(await fs.readdir(tmp)).find(name=>name.startsWith('.t3-clean-'));
+  if(hidden){
+    assert.ok(result.error.includes(path.join(tmp,hidden)));
+    assert.equal(await fs.readFile(path.join(tmp,hidden,'late'),'utf8'),'new');
+  } else assert.equal(await fs.readFile(path.join(folder,'late'),'utf8'),'new');
+});
+
 test('multiple approved folders are checked again independently',async t=>{
   const {tmp,preview,clean}=await fixture(t);
   await createBenchmarkScratch(tmp);
@@ -142,6 +161,15 @@ test('worktree activity blocks removal even when Git and the filesystem look idl
   assert.equal((await service.run('clean',{token:plan.token,ids:[plan.items[0].id]})).code,'stale-preview');
   await fs.access(tree);
   active=false;
+  // An empty folder is invisible to Git but still changes the reviewed tree.
+  const changed=await preview();
+  let calls=0;
+  const racing=createArtifactService({workspace,stateDir:path.join(tmp,'state'),t3:{first:async()=>({projects:[],threads:[]})},
+    processes:async()=>{ if(++calls===2) await fs.mkdir(path.join(tree,'late')); return {complete:true,processes:[]}; }});
+  const raced=await racing.run('preview',{days:{worktrees:0}});
+  assert.equal((await racing.run('clean',{token:raced.token,ids:[raced.items[0].id]})).count,0);
+  await fs.rmdir(path.join(tree,'late'));
+  assert.equal((await service.run('clean',{token:changed.token,ids:[changed.items[0].id]})).code,'stale-preview');
   const idle=await preview();
   assert.equal((await service.run('clean',{token:idle.token,ids:[idle.items[0].id]})).count,1);
   await git('rev-parse','--verify','feature');

@@ -77,14 +77,28 @@ async function merged(tree, head, tip) {
 
 // Removing a worktree also removes its own refs and HEAD log. Shared branches,
 // tags, remotes and the branch's log survive, so anything else would be lost.
-async function hasPrivateCommits(tree, branch) {
+async function hasPrivateCommits(tree, { root, admin }, branch) {
   if (await git(tree, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/worktree', 'refs/bisect', 'refs/rewritten'])) return true;
-  const log = async ref => (await git(tree, ['log', '--walk-reflogs', '--format=%H', ref, '--'])).split('\n').filter(Boolean);
-  const heads = await log('HEAD');
+  if ((await git(tree, ['rev-parse', '--show-ref-format'])).trim() !== 'files') return true;
+  // Read both IDs of each entry. Once older entries expire, the previous ID can be
+  // all that keeps a commit, and git log doesn't show it.
+  const log = async file => {
+    const text = await readSmall(file, 4 * 1024 * 1024).catch(error => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    return [...new Set(text.split('\n').filter(Boolean).flatMap(line => {
+      const ids = /^([0-9a-f]{40,64}) ([0-9a-f]{40,64}) /.exec(line);
+      if (!ids) throw new Error('Invalid reference log');
+      return ids.slice(1);
+    }))].filter(id => !/^0+$/.test(id));
+  };
+  let heads, kept;
+  try { [heads, kept] = [await log(path.join(admin, 'logs/HEAD')), await log(path.join(root, '.git/logs', branch))]; }
+  catch { return true; }
   if (!heads.length) return false;
-  const kept = (await log(branch)).map(id => '^' + id);
   return !!await git(tree, ['rev-list', '--ignore-missing', '--max-count=1', '--stdin'],
-    [...heads, ...kept, '--not', '--branches', '--tags', '--remotes', ''].join('\n'));
+    [...heads, ...kept.map(id => '^' + id), '--not', '--branches', '--tags', '--remotes', ''].join('\n'));
 }
 
 const outputs = new Set(['target', 'node_modules', '.next', '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache']);
@@ -166,12 +180,13 @@ async function inspect(tree, workspace) {
   }
   const reason = dirty ? 'This worktree has local changes.' : ignored ? 'This worktree contains other ignored files.'
     : !await merged(tree, head, tip) ? 'This branch is not known to be merged.'
-    : await hasPrivateCommits(tree, branch.slice(7)) ? 'This worktree has commits that are not on any branch.' : null;
+    : await hasPrivateCommits(tree, repo, branch.slice(7)) ? 'This worktree may have commits that are not on any branch.' : null;
   if (reason) return [...blocked(reason), ...artifacts];
-  return [{ ...row, revision, ...(manualOnly ? { manualOnly } : {}), remove: async () => {
+  return [{ ...row, revision, ...(manualOnly ? { manualOnly } : {}), remove: async (verify = async () => {}) => {
     // Git's own removal check permits ignored files, which may have appeared since review.
     const [fresh] = await inspect(tree, workspace);
-    if (!fresh.remove || fresh.revision !== revision) throw new Error('Worktree changed');
+    if (!fresh.remove || fresh.revision !== revision || !!fresh.manualOnly !== manualOnly) throw new Error('Worktree changed');
+    await verify();
     // Stopping Git partway leaves a broken checkout, so allow for large dependency folders.
     await git(repo.root, ['worktree', 'remove', '--', tree], undefined, 600_000);
   } }];

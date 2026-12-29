@@ -55,7 +55,7 @@ test('changing an address clears private-host consent before a new request', asy
 
 // ---- adding: one field for a provider's name or an address -----------------------
 const PROVIDERS = [['alpha', 'Alpha', 'https://alpha.example.com'], ['beta', 'Beta', 'https://beta.example.com'], ['zai', 'Z.AI', 'https://api.z.example.com']].map(([id, name, url]) => ({ id, name, url, doc: null }));
-async function adding() {
+async function adding({ list = async () => ({ ok: true, data: { loaded: true, refreshing: false, providers: PROVIDERS } }) } = {}) {
   const listeners = {}, tests = [], creates = [], pending = [];
   const panel = { querySelectorAll: () => [], querySelector: () => null, addEventListener: (name, callback) => { (listeners[name] ??= []).push(callback); } };
   let menu;
@@ -66,7 +66,7 @@ async function adding() {
   vm.runInContext(`T3GatewayModel.setCatalog(${JSON.stringify({ agents: AGENTS, presets: PRESETS, protocols: PROTOCOLS })});`, context);
   const editor = vm.runInContext(source + '\nT3GatewayEditor.create;', context)({ revision: () => 1, installed: () => true, hubs: () => false, hubAt: () => false, conflicts: () => [], keys: () => [{ id: 'saved-key' }],
     api: async (route, input) => {
-      if (route === '/gateways/providers') return { ok: true, data: { loaded: true, refreshing: false, providers: PROVIDERS } };
+      if (route === '/gateways/providers') return list();
       const body = JSON.parse(JSON.stringify(input.body));
       if (route === '/gateways/create') { creates.push(body); return { ok: false, error: 'Fixture stopped before saving' }; }
       tests.push(body);
@@ -80,7 +80,8 @@ async function adding() {
   const target = id => ({ id, dataset: {}, matches: () => false, closest: () => null });
   const press = (key, extra = {}) => fire('keydown', { key, target: target('gw-url'), ...extra });
   const type = (field, value) => fire('input', { target: { dataset: { gwField: field }, value } });
-  const leave = field => fire('change', { target: target('gw-' + field) });
+  // In a browser's order: the value is final, then focus goes.
+  const leave = field => { fire('change', { target: target('gw-' + field) }); fire('focusout', { target: target('gw-' + field) }); };
   const click = (name, id) => fire('click', { target: { closest: selector => selector === '[data-gw-editor]' ? { disabled: false, dataset: { gwEditor: name, id } } : null } });
   return { tests, creates, settle, press, type, leave, click, useSaved: () => { click('saved-keys'); menu.items[0].run(); },
     pick: name => { type('url', name); press('Enter'); }, submit: () => fire('submit', {}), answer: async () => { pending.shift()?.(); await settle(); } };
@@ -127,4 +128,27 @@ test('keys pressed with nothing to choose, or while composing, do nothing', asyn
   assert.equal(f.press('Enter', { isComposing: true }), false);
   assert.equal(f.press('Enter', { isComposing: true, ctrlKey: true }), false);
   assert.equal(f.press('Enter'), true);
+});
+
+test('what was typed before the list arrived is decided once it has', async () => {
+  for (const [typed, expected] of [['Z.A', null], ['alp', null], ['z.ai', null], ['llm.mine.example.net', 'llm.mine.example.net']]) {
+    let arrive;
+    const f = await adding({ list: () => new Promise(resolve => { arrive = () => resolve({ ok: true, data: { loaded: true, refreshing: false, providers: PROVIDERS } }); }) });
+    f.type('key', 'sk-any'); f.type('url', typed); f.leave('url'); f.leave('key'); await f.settle();
+    assert.equal(f.tests.length, 0, `${typed} waits for the list`);
+    arrive(); await f.settle();
+    assert.deepEqual(f.tests.map(call => call.url), expected ? [expected] : [], typed);
+  }
+});
+
+test('without a list, a full address is tested, and what could be a name waits for a press', async () => {
+  const f = await adding({ list: async () => ({ ok: false }) });
+  f.type('key', 'sk-any'); f.type('url', 'alpha'); f.leave('url'); await f.settle();
+  assert.equal(f.tests.length, 0);
+  f.type('url', 'Z.AI'); f.leave('url'); f.leave('key'); await f.settle();
+  assert.equal(f.tests.length, 0);
+  f.click('test'); await f.answer();
+  assert.equal(f.tests.length, 1);
+  f.type('url', 'https://llm.mine.example.net'); f.leave('url'); await f.settle();
+  assert.equal(f.tests.length, 2);
 });

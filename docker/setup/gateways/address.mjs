@@ -15,8 +15,10 @@ const BARE_ENDPOINT = /\/(?:chat\/completions|messages|responses)$/i;
 // that counts those toward locking this server out.
 const MANAGEMENT = /\/(?:v\d+\/management(?:\/.*)?|management\.html)$/i;
 
-// A trailing dot is the same host, so `localhost.` must not read as a public name.
-const stripBrackets = host => host.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+const unbracket = host => host.replace(/^\[|\]$/g, '');
+// For telling hosts apart only: `localhost.` must not read as a public name. A lookup keeps
+// its trailing dot, which is what stops DNS from trying the name under a search domain.
+const stripBrackets = host => unbracket(host).replace(/\.+$/, '');
 const ipv6 = host => isIP(host) === 6 ? new URL(`http://[${host}]/`).hostname.slice(1, -1) : null;
 
 export function isLoopback(hostname) {
@@ -126,7 +128,7 @@ export function parseAddress(input, options = {}) {
     notes.push(`Removed ${pathname.slice(trimmed.length)}. Each agent adds the path it needs.`);
     pathname = trimmed;
   }
-  const hostname = stripBrackets(parsed.hostname);
+  const hostname = unbracket(parsed.hostname);
   if (isMetadata(hostname) || isMetadataIp(hostname)) {
     return { ok: false, code: 'metadata-host', hostname, host: parsed.host,
       error: `“${hostname}” is a cloud metadata address. A gateway can never use it.` };

@@ -38,15 +38,16 @@ const T3GatewayModel = (() => {
     found.sort((a, b) => b.first - a.first || a.provider.name.localeCompare(b.provider.name, 'en'));
     return { rows: found.slice(0, MAX_MATCHES), more: Math.max(0, found.length - MAX_MATCHES) };
   };
-  /** The one provider this names in full, by name, id or host. Two on the same host is no answer. */
+  /** The one provider this names in full, by name or host. Two on the same host is no answer, and an id nobody sees only counts when nothing else matches. */
   const exactProvider = (list, text) => {
     const query = lower(text);
     if (!query || isAddress(query)) return null;
-    for (const read of [entry => entry.name.toLowerCase(), entry => entry.id.toLowerCase(), entry => hostOf(entry.url)]) {
+    for (const read of [entry => entry.name.toLowerCase(), entry => hostOf(entry.url)]) {
       const same = list.filter(entry => read(entry) === query);
       if (same.length) return same.length === 1 ? same[0] : null;
     }
-    return null;
+    const { rows } = findProviders(list, query);
+    return rows.length === 1 && rows[0].provider.id.toLowerCase() === query ? rows[0].provider : null;
   };
   /** A type we already know, for a provider at its address: it brings its key hint. */
   const presetAt = url => catalog.presets.find(preset => preset.listed === false && preset.url === url)?.id || 'custom';

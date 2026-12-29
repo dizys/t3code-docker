@@ -59,11 +59,14 @@ test('hosts match only once there is a dot, and an address is never a search', (
   for (const text of ['https://one', 'one:8080', 'one/two']) assert.deepEqual(names(list, text), []);
 });
 
-test('a full name, id or host picks a provider, unless two share it', () => {
+test('a full name or host picks a provider, unless two share it', () => {
   const list = [entry('Z.AI', 'https://api.z.example.com'), entry('Mini', 'https://api.mini.example.com'), entry('Mini Plan', 'https://api.mini.example.com')];
   assert.equal(S.exactProvider(list, 'z.ai').name, 'Z.AI');
   assert.equal(S.exactProvider(list, 'api.z.example.com').name, 'Z.AI');
   assert.equal(S.exactProvider(list, 'mini').name, 'Mini');
   assert.equal(S.exactProvider(list, 'api.mini.example.com'), null);
   assert.equal(S.exactProvider(list, 'min'), null);
+  const acme = [entry('Acme AI', null, 'acme'), entry('Acme Gateway'), entry('Z.AI', null, 'zai')];
+  assert.equal(S.exactProvider(acme, 'acme'), null, 'An id is not on screen, so it can’t settle between two names');
+  assert.equal(S.exactProvider(acme, 'zai').name, 'Z.AI');
 });

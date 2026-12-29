@@ -1392,3 +1392,11 @@ test('quota refresh shares in-flight probes, preserves configuration, and saniti
   h.t3.refreshLimits = async () => { calls++; };
   assert.equal((await h.service.refreshLimits({ id, revision: created.revision })).ok, true, 'A failed refresh can be retried');
 });
+
+test('a saved gateway on a private host shows that host, not its whole address', async t => {
+  const h = await harness(t, { lookup: async () => '127.0.0.1' }), port = new URL(h.gateway.url).port;
+  await h.service.create({ gateway: { name: 'Compose', url: `http://my_proxy:${port}`, agents: ['codex'], allowPrivateHost: true }, key: 'fixture-key' });
+  const [row] = (await h.service.status()).gateways;
+  assert.equal(row.host, `my_proxy:${port}`);
+  assert.equal((await h.service.test({ id: row.id })).result.ok, true, 'and it keeps working without asking again');
+});

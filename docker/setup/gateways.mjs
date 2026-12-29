@@ -430,7 +430,8 @@ export function createGatewayService({ baseDir, home, env = process.env, io, t3,
 
   const viewOf = (gateway, state, keys, reports) => {
     const vaultKey = gateway.credentialId ? keys.find(entry => entry.id === gateway.credentialId) ?? null : null;
-    const address = parseAddress(gateway.url);
+    // Saved, so already confirmed. This only reads the parts to show.
+    const address = parseAddress(gateway.url, { allowPrivateHost: true });
     return {
       id: gateway.id, name: gateway.name, preset: gateway.preset, url: gateway.url, host: address.ok ? address.host : gateway.url, insecure: Boolean(address.ok && address.insecure),
       key: !gateway.credentialId ? { state: 'none' } : !vaultKey ? { state: 'missing', credentialId: gateway.credentialId } : { state: 'saved', credentialId: gateway.credentialId, changedAt: vaultKey.changedAt },

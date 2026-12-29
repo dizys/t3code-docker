@@ -122,3 +122,8 @@ test('any single word asks before a key goes to it, even one that parses to an a
   assert.equal(parseAddress('my_proxy', { allowPrivateHost: true }).url, 'http://my_proxy');
   assert.equal(parseAddress('192.168.1.5:4000').ok, true, 'A LAN address in full still needs no confirmation');
 });
+
+test('a trailing dot is kept for the lookup, and doesn’t hide what the host is', () => {
+  assert.equal(parseAddress('https://gateway.example.').hostname, 'gateway.example.', 'Without it, DNS would try search domains');
+  assert.equal(parseAddress('https://169.254.169.254./').ok, false);
+});

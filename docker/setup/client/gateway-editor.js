@@ -52,6 +52,8 @@ const T3GatewayEditor = (() => {
         provider: null, listOpen: false, option: 0, asAddress: false,
         // `held`: the key was entered for another destination, so it waits for a press. `choice` counts destinations chosen.
         held: false, choice: 0,
+        // The address was left before the provider list arrived, so what it means is decided then.
+        waiting: false,
         managementKey: '', limitsOpen: limits, refusedKeys: new Set(), replacingLimits: limits, allowPrivate: false,
       };
       if (replaceKey) view.keySource = 'type';
@@ -62,7 +64,7 @@ const T3GatewayEditor = (() => {
       // ---- one field for a provider's name or an address --------------------------
       const searching = () => !editing && S.cardOf(view.preset) === 'custom';
       /** Typed, but neither a provider nor an address yet. */
-      const unresolved = () => searching() && !view.asAddress && !S.isAddress(view.url) && (S.isWord(view.url) || matches().rows.length > 0);
+      const unresolved = () => searching() && !view.asAddress && !S.isAddress(view.url) && (S.isWord(view.url) || matches().rows.length > 0 || Boolean(view.url.trim()) && directory.state === 'loading');
       /** One word can name a container on this network. Two can't. */
       const couldBeHost = () => S.isWord(view.url) && !/\s/.test(view.url.trim());
       const matches = () => S.findProviders(directory.providers, view.url);
@@ -70,7 +72,7 @@ const T3GatewayEditor = (() => {
       const listing = () => {
         if (!searching() || !view.listOpen || view.asAddress || !view.url.trim() || S.isAddress(view.url)) return null;
         const { rows, more } = matches();
-        if (!rows.length && !S.isWord(view.url)) return null;
+        if (!rows.length && !unresolved()) return null;
         return { rows, more, options: [...rows.map(row => row.provider), ...(/\s/.test(view.url.trim()) ? [] : [null])] };
       };
       /** Enter takes the first match for a word. Something with a dot may be an address, so only in full. */
@@ -80,7 +82,7 @@ const T3GatewayEditor = (() => {
         return S.isWord(view.url) || S.exactProvider(directory.providers, view.url) === rows[0].provider ? 0 : -1;
       };
       /** A key entered for one place never follows to another on its own, not even from a test or an add already under way. */
-      const newDestination = () => { view.choice++; view.held = keyed(); };
+      const newDestination = () => { view.waiting = false; view.choice++; view.held = keyed(); };
       const chooseProvider = (provider, { focus = true } = {}) => {
         view.listOpen = false; view.asAddress = false; view.provider = provider; newDestination();
         view.url = provider.url ?? ''; view.urlTouched = false; view.allowPrivate = false;
@@ -94,6 +96,18 @@ const T3GatewayEditor = (() => {
       const useAsAddress = () => { view.listOpen = false; view.asAddress = true; view.provider = null; view.errors = {}; paint(); testWhenReady(); };
       const chooseOption = index => { const found = listing(); if (!found || !Number.isInteger(index) || index < 0 || index >= found.options.length) return false; const provider = found.options[index]; if (provider) chooseProvider(provider); else useAsAddress(); return true; };
       const askForProvider = () => { view.errors = { url: t('Choose a provider from the list, or enter a full address.') }; paint(); };
+
+      /** Leaving the field is the moment to say what was typed: a provider in full, an address, or neither yet. */
+      const leaveAddress = () => {
+        if (view.provider?.url) return;
+        if (directory.state === 'loading' && unresolved()) { view.waiting = true; return; }
+        const exact = view.asAddress ? null : S.exactProvider(directory.providers, view.url);
+        if (exact) return chooseProvider(exact, { focus: false });
+        // Nothing by that name, so it's the address it could be. That still asks before a key is sent.
+        if (unresolved() && couldBeHost() && directory.state === 'ready' && !matches().rows.length) return useAsAddress();
+        if (unresolved()) return askForProvider();
+        testWhenReady();
+      };
 
       const suggested = () => {
         if (view.provider) return view.provider.name;
@@ -110,7 +124,11 @@ const T3GatewayEditor = (() => {
 
       const paint = () => { if (active !== view || view.layer?.closed) return; view.layer.render(); sync(); };
       view.repaint = paint;
-      view.relist = () => { if (view.listOpen) view.option = firstOption(); paint(); };
+      view.relist = () => {
+        if (view.listOpen) view.option = firstOption();
+        if (view.waiting && !view.listOpen) { view.waiting = false; leaveAddress(); }
+        paint();
+      };
       const sync = () => {
         for (const input of view.layer.panel.querySelectorAll('[data-gw-field]')) {
           const value = view[input.dataset.gwField] ?? '';
@@ -180,6 +198,8 @@ const T3GatewayEditor = (() => {
       /** Test once there's enough to test. An address alone would only report that it needs a key. */
       const testWhenReady = () => {
         if (view.busy || view.held || !view.url.trim() || !untested() || unresolved()) return;
+        // `Z.AI` could be a name or an address. Without the list to tell, a press decides.
+        if (searching() && !view.asAddress && !S.isAddress(view.url) && directory.state !== 'ready') return;
         if (!keyed() && (view.provider || presetNow()?.id !== 'custom')) return;
         void runTest();
       };
@@ -382,7 +402,7 @@ const T3GatewayEditor = (() => {
         if (!name) return;
         view[name] = event.target.value;
         if (name === 'url') {
-          view.urlTouched = true; view.allowPrivate = false; view.asAddress = false; delete view.errors.url;
+          view.urlTouched = true; view.allowPrivate = false; view.asAddress = false; view.waiting = false; delete view.errors.url;
           // A provider without an address keeps its name while one is pasted in.
           if (view.provider?.url || S.isWord(view.url)) view.provider = null;
           if (searching()) { view.preset = 'custom'; view.listOpen = true; view.option = firstOption(); }
@@ -397,14 +417,7 @@ const T3GatewayEditor = (() => {
       });
       // Leaving a field is the moment it's finished. Never the management key: see above.
       panel.addEventListener('change', event => {
-        if (event.target.id === 'gw-url' && searching()) {
-          if (view.provider?.url) return;
-          const exact = view.asAddress ? null : S.exactProvider(directory.providers, view.url);
-          if (exact) return chooseProvider(exact, { focus: false });
-          // Nothing by that name, so it's the address it could be. That still asks before a key is sent.
-          if (unresolved() && couldBeHost() && directory.state === 'ready' && !matches().rows.length) return useAsAddress();
-          if (unresolved()) return askForProvider();
-        }
+        if (event.target.id === 'gw-url' && searching()) return leaveAddress();
         if (event.target.id === 'gw-url' || event.target.id === 'gw-key') testWhenReady();
         if (event.target.matches('[data-gw-private]')) {
           view.allowPrivate = event.target.checked; view.held = false;
@@ -423,7 +436,12 @@ const T3GatewayEditor = (() => {
       }, true);
       // The list belongs to the field: it opens with it, closes with it, and the field keeps focus.
       panel.addEventListener('focusin', event => { if (event.target.id === 'gw-url' && searching() && directory.state === 'failed') void loadDirectory(); if (event.target.id === 'gw-url' && unresolved() && !view.listOpen) { view.listOpen = true; view.option = firstOption(); paint(); } });
-      panel.addEventListener('focusout', event => { if (event.target.id === 'gw-url' && view.listOpen) { view.listOpen = false; paint(); } });
+      panel.addEventListener('focusout', event => {
+        if (event.target.id !== 'gw-url' || !view.listOpen) return;
+        view.listOpen = false;
+        if (view.waiting && directory.state !== 'loading') { view.waiting = false; leaveAddress(); }
+        paint();
+      });
       panel.addEventListener('mousedown', event => { if (event.target.closest('.tc-gw-suggest')) event.preventDefault(); });
       panel.addEventListener('pointermove', event => { const option = event.target.closest('[data-gw-option]'); if (option && Number(option.dataset.gwOption) !== view.option) { view.option = Number(option.dataset.gwOption); paint(); } });
       panel.addEventListener('keydown', event => {

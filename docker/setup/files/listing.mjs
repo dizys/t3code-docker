@@ -20,9 +20,9 @@ export async function permissions(value) {
 }
 
 /** Open descriptor pins the folder while names and lstat facts are read. */
-export async function directoryEntries(value, { limit = 20_000, filterName, onEntry } = {}) {
+export async function directoryEntries(value, { limit = 20_000, skipFiles = false, filterName, onEntry } = {}) {
   let handle, directory;
-  const names = []; let overflow = false, invalidNames = 0, changed = false;
+  const names = []; let scanned = 0, overflow = false, invalidNames = 0, changed = false;
   try {
     const before = await fs.lstat(value);
     if (!before.isDirectory() || before.isSymbolicLink()) fail('invalid', 'Open a folder.');
@@ -35,8 +35,8 @@ export async function directoryEntries(value, { limit = 20_000, filterName, onEn
       let name;
       try { name = decode.decode(item.name); } catch { invalidNames++; continue; }
       if (internalName(name)) continue;
-      if (names.length >= limit) { overflow = true; break; }
-      names.push(name);
+      if (scanned++ >= limit) { overflow = true; break; }
+      if (!skipFiles || !item.isFile) names.push(name);
     }
     const candidates = filterName ? names.filter(filterName) : names;
     const facts=await mapLimit(candidates,16,async name=>{

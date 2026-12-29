@@ -38,13 +38,17 @@ test('folder suggestions match names before reading metadata without widening th
   await fs.mkdir(path.join(workspace,'other'));
   await fs.symlink(external,path.join(workspace,'École'));
   await fs.writeFile(path.join(workspace,'éclair'),'');
-  const limited=await directoryEntries(workspace,{limit:2,filterName:()=>false});
+  const limited=await directoryEntries(workspace,{limit:2,skipFiles:true,filterName:()=>false});
   assert.equal(limited.overflow,true);
   assert.deepEqual(limited.rows,[]);
   const lstat=t.mock.method(fs,'lstat');
   const result=await service.handle('/files/suggest',{query:query({q:workspace+'/é'})});
   assert.deepEqual(result.matches.map(row=>row.path),[path.join(workspace,'École')]);
   assert(!lstat.mock.calls.some(call=>path.basename(call.arguments[0])==='other'));
+  const all=await service.handle('/files/suggest',{query:query({q:workspace+'/'})});
+  assert.deepEqual(all.matches.map(row=>row.path).sort(),[path.join(workspace,'other'),path.join(workspace,'École')]);
+  // Bun returns raw names without a file type.
+  assert.equal(lstat.mock.calls.some(call=>path.basename(call.arguments[0])==='éclair'),!!process.versions.bun);
 });
 
 test('listing has stable etags, natural sorting, hidden counts and explicit 500 / 20,000 paging',async t=>{

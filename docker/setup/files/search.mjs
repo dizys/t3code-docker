@@ -42,7 +42,7 @@ export function createSearchService({ policy, sizes, git, rebuildable: rebuildab
     const base=q.endsWith('/')?expanded:path.dirname(expanded),prefix=q.endsWith('/')?'':path.basename(expanded).toLocaleLowerCase();
     const resolved=await fs.realpath(base);
     const filterName=prefix ? name=>name.toLocaleLowerCase().startsWith(prefix) : undefined;
-    const {rows,overflow}=await directoryEntries(resolved,{filterName});
+    const {rows,overflow}=await directoryEntries(resolved,{filterName,skipFiles:true});
     const folders=rows.filter(row=>row.stat?.isDirectory()||row.stat?.isSymbolicLink()).sort((a,b)=>a.name.localeCompare(b.name));
     const matches=[];
     for(const row of folders){

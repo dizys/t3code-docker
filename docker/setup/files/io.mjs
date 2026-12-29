@@ -12,7 +12,7 @@ export async function opendirRaw(pinned, io = fs) {
       for await (const entry of directory) {
         const name = Buffer.isBuffer(entry) ? entry : entry?.name;
         if (!Buffer.isBuffer(name)) throw new FilesError('invalid', 'This runtime did not return raw filename bytes.');
-        yield {name};
+        yield {name, isFile: entry.isFile?.() === true};
       }
     },
   };

@@ -5,10 +5,51 @@ const T3GatewayModel = (() => {
   let catalog = { presets: [], agents: [], unsupported: [], protocols: {} };
   const setCatalog = value => { if (value) catalog = value; };
   const presets = () => catalog.presets;
+  /** The types with a card. A hosted provider is found by name instead, so none is ahead of another. */
+  const cards = () => catalog.presets.filter(preset => preset.listed !== false);
+  const cardOf = id => presetOf(id)?.listed === false ? 'custom' : id;
   const agents = () => catalog.agents;
   const unsupported = () => catalog.unsupported;
   const presetOf = id => catalog.presets.find(preset => preset.id === id) || null;
   const agentOf = id => catalog.agents.find(agent => agent.id === id) || null;
+  const cardText = preset => preset.id === 'custom' ? { name: t('Hosted or other'), blurb: t('Search or paste') } : { name: preset.name, blurb: t('Self-hosted') };
+  // ---- finding a hosted provider ---------------------------------------------
+  const MAX_MATCHES = 20;
+  const lower = value => String(value ?? '').trim().toLowerCase();
+  const hostOf = url => { try { return new URL(url).host; } catch { return ''; } };
+  /** A word on its own is a search. With a dot it could be either, and with a colon or slash it's an address. */
+  const isWord = text => Boolean(lower(text)) && !/[.:/]/.test(text);
+  const isAddress = text => /[:/]/.test(text);
+  /**
+   * Providers matching what's typed: names that start with it, then the rest, each
+   * alphabetical. Never a ranking of our own. Hosts only count once there's a dot,
+   * or "api" would match nearly all of them.
+   */
+  const findProviders = (list, text) => {
+    const query = lower(text);
+    if (!query || isAddress(query)) return { rows: [], more: 0 };
+    const found = [];
+    for (const provider of list) {
+      const at = provider.name.toLowerCase().indexOf(query), id = provider.id.toLowerCase().indexOf(query);
+      const host = query.includes('.') && provider.url ? hostOf(provider.url).indexOf(query) : -1;
+      if (at === -1 && id === -1 && host === -1) continue;
+      found.push({ provider, host: hostOf(provider.url), match: at === -1 ? null : [at, at + query.length], first: at === 0 || id === 0 || host === 0 });
+    }
+    found.sort((a, b) => b.first - a.first || a.provider.name.localeCompare(b.provider.name, 'en'));
+    return { rows: found.slice(0, MAX_MATCHES), more: Math.max(0, found.length - MAX_MATCHES) };
+  };
+  /** The one provider this names in full, by name, id or host. Two on the same host is no answer. */
+  const exactProvider = (list, text) => {
+    const query = lower(text);
+    if (!query || isAddress(query)) return null;
+    for (const read of [entry => entry.name.toLowerCase(), entry => entry.id.toLowerCase(), entry => hostOf(entry.url)]) {
+      const same = list.filter(entry => read(entry) === query);
+      if (same.length) return same.length === 1 ? same[0] : null;
+    }
+    return null;
+  };
+  /** A type we already know, for a provider at its address: it brings its key hint. */
+  const presetAt = url => catalog.presets.find(preset => preset.listed === false && preset.url === url)?.id || 'custom';
   const protocolName = id => catalog.protocols[id]?.name || id;
   const protocolShort = id => catalog.protocols[id]?.short || protocolName(id);
 
@@ -239,5 +280,5 @@ const T3GatewayModel = (() => {
   /** The names a new gateway's agents will have in T3 Code's model picker. */
   const instanceNames = (ids, name) => ids.map(id => (agentOf(id)?.short || id) + ' · ' + name);
 
-  return { setCatalog, presets, agents, unsupported, presetOf, agentOf, protocolName, protocolShort, modelCount, models, listOf, modelChanges, statusInSentence, agentState, agentLine, needsAttention, cellState, attention, matches, limitsState, accountsLine, windowsLine, quotaProvider, quotaLeft, resetLine, modelGroups, gatewayState, newModels, checkLines, missingRoute, availability, canContinueAnyway, conflictSentence, problemLabel, instanceNames };
+  return { setCatalog, presets, cards, cardOf, cardText, isWord, isAddress, hostOf, findProviders, exactProvider, presetAt, agents, unsupported, presetOf, agentOf, protocolName, protocolShort, modelCount, models, listOf, modelChanges, statusInSentence, agentState, agentLine, needsAttention, cellState, attention, matches, limitsState, accountsLine, windowsLine, quotaProvider, quotaLeft, resetLine, modelGroups, gatewayState, newModels, checkLines, missingRoute, availability, canContinueAnyway, conflictSentence, problemLabel, instanceNames };
 })();

@@ -3772,7 +3772,7 @@ body[data-console-route="files"]:has(.tc-layer) .tc-toaster { visibility: hidden
 .tc-gw-table > .tc-sk-library-foot { min-height: 3.0625rem; }
 
 /* A gateway type: on the empty page, and on the sheet. */
-.tc-gw-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.tc-gw-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
 .tc-gw-preset { display: flex; align-items: center; gap: 0.625rem; min-width: 0; min-height: 3.25rem; padding: 0.5rem 0.625rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: background var(--dur-fast), border-color var(--dur-fast); }
 .tc-gw-preset:hover:not(:disabled) { background: var(--hover); }
 .tc-gw-preset:disabled { cursor: default; opacity: var(--opacity-disabled); }
@@ -3785,15 +3785,20 @@ body[data-console-route="files"]:has(.tc-layer) .tc-toaster { visibility: hidden
 .tc-gw-preset-text strong { overflow: hidden; font-size: 0.8125rem; font-weight: 500; line-height: 1.125rem; text-overflow: ellipsis; white-space: nowrap; }
 .tc-gw-preset-text small { overflow: hidden; color: var(--fg-muted); font-size: 0.75rem; line-height: 1rem; text-overflow: ellipsis; white-space: nowrap; }
 .tc-gw-empty .tc-empty { padding-bottom: 1.5rem; }
-.tc-gw-empty .tc-gw-presets { padding: 0 1.25rem 1.5rem; }
-@media (min-width: 640px) {
-  /* One row when the page is wide enough. The sheet is narrower and keeps four. */
-  .tc-gw-empty .tc-gw-presets { grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); }
-}
+.tc-gw-empty .tc-gw-presets { padding: 1.25rem; }
 
 /* The sheet. */
 .tc-gw-editor .tc-form { gap: 1rem; }
 .tc-gw-editor .tc-label > .tc-btn--link { margin-left: auto; }
+/* The matches lie over the form, so nothing below moves while someone types. */
+.tc-gw-search-box { position: relative; }
+.tc-gw-suggest { position: absolute; z-index: 2; top: calc(100% + 0.25rem); left: 0; right: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-raised); box-shadow: var(--shadow-popup); }
+.tc-gw-suggest .tc-listbox { max-height: 13.75rem; padding: 0.25rem; overscroll-behavior: contain; }
+.tc-gw-suggest .tc-option { font-size: 0.8125rem; }
+.tc-gw-suggest .tc-option > .tc-truncate { min-width: 0; }
+.tc-gw-suggest .tc-option-meta { flex: 0 1 auto; display: block; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-gw-suggest .tc-combobox-note { border-top: 0; border-bottom: 1px solid var(--hairline); }
+.tc-gw-suggest-foot { margin: 0; padding: 0.5rem 0.75rem; border-top: 1px solid var(--hairline); color: var(--fg-muted); font-size: 0.75rem; line-height: 1rem; }
 .tc-gw-check { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; padding: 0.5rem 0.625rem 0.5rem 0.75rem; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--fg) 2%, transparent); font-size: 0.8125rem; line-height: 1.125rem; color: var(--fg-muted); }
 .tc-gw-check > .tc-icon, .tc-gw-check > .tc-spinner { flex: none; width: 1rem; height: 1rem; }
 .tc-gw-check > .tc-btn { flex: none; margin-left: auto; }
@@ -3878,6 +3883,8 @@ body[data-console-route="files"]:has(.tc-layer) .tc-toaster { visibility: hidden
 
 @media (max-width: 639.98px) {
   :where(:root[data-compact]) .tc-gw-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :where(:root[data-compact]) .tc-gw-preset:last-child { grid-column: 1 / -1; }
+  :where(:root[data-compact]) .tc-gw-suggest .tc-option { min-height: 2.75rem; }
   :where(:root[data-compact]) .tc-wizard-foot .tc-gw-foot-hint { display: none; }
   :where(:root[data-compact]) .tc-gw-agent { flex-wrap: wrap; row-gap: 0.5rem; }
   :where(:root[data-compact]) .tc-gw-agent > .tc-switch { order: 2; }

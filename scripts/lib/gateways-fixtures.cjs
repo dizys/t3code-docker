@@ -110,14 +110,25 @@ const respond = (url, init = {}) => {
   return json(400, { error: 'invalid request' });
 };
 
-function createGatewaysFixtures({ scenario = 'set-up', installed = ['claude', 'codex', 'opencode'] } = {}) {
+// Shaped like models.dev after the server trims it. The made-up ones cover a shared
+// prefix, a provider with no address, and one whose address agents can't build on.
+const PROVIDERS = [
+  { id: 'openrouter', name: 'OpenRouter', api: 'https://openrouter.ai/api/v1', doc: 'https://openrouter.ai/models' },
+  { id: 'trustedrouter', name: 'TrustedRouter', api: 'https://api.trustedrouter.com/v1', doc: 'https://trustedrouter.com/docs' },
+  { id: 'acme', name: 'Acme AI', api: 'https://api.acme.example.com/v1', doc: 'https://acme.example.com/docs' },
+  { id: 'acme-gateway', name: 'Acme Gateway', api: null, doc: 'https://acme.example.com/gateway' },
+  { id: 'big-acme', name: 'Big Acme Cloud', api: 'https://big.example.com/compat/v3', doc: null },
+  ...Array.from({ length: 26 }, (_, index) => ({ id: 'relay-' + index, name: 'Relay ' + String.fromCharCode(65 + index), api: `https://relay-${index}.example.com/v1`, doc: null })),
+];
+
+function createGatewaysFixtures({ scenario = 'set-up', providers = async () => ({ list: PROVIDERS, refreshing: false }), installed = ['claude', 'codex', 'opencode'] } = {}) {
   const modules = import(setup);
   let current = null;
   const build = async name => {
     const { createGatewayService, gatewayFailure } = await modules;
     const io = memoryFiles(), t3 = memoryT3(), vault = memoryVault();
     let tick = 0;
-    const service = createGatewayService({ baseDir: '/state', home: '/home/t3', env: {}, io, t3, vault, processes: { stop: async () => 0 }, lookup: async () => '192.0.2.1', fetchImpl: async (url, init) => { await new Promise(resolve => setTimeout(resolve, 120)); return respond(url, init); },
+    const service = createGatewayService({ baseDir: '/state', home: '/home/t3', env: {}, io, t3, vault, providers: () => providers(), processes: { stop: async () => 0 }, lookup: async () => '192.0.2.1', fetchImpl: async (url, init) => { await new Promise(resolve => setTimeout(resolve, 120)); return respond(url, init); },
       now: () => Date.now() + tick, wait: ms => new Promise(resolve => setTimeout(resolve, Math.min(ms, 400))) });
     const set = { service, gatewayFailure, io, t3, vault, name };
     if (name === 'pi-error') {

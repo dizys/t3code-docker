@@ -29,7 +29,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       const viewport = TAB ? { width: Number(variant.slice(4)), height: 820 } : phone ? { width: 390, height: 844 } : { width: 1280, height: 900 };
       const context = await scope.context(browser, { viewport, colorScheme: theme, reducedMotion: 'reduce', hasTouch: phone });
       const page = await context.newPage(), errors = [], calls = [];
-      let fixture = createGatewaysFixtures({ scenario: 'empty' }), gate = null, gateRoute = null, conflict = false, installed = ['claude', 'codex', 'opencode', 'pi', 'grok'];
+      let listState = 'offline', fixture = createGatewaysFixtures({ scenario: 'empty' }), gate = null, gateRoute = null, conflict = false, installed = ['claude', 'codex', 'opencode', 'pi', 'grok'];
       page.on('pageerror', error => errors.push(error.message));
       const status = () => { const s = statusFor('skills'); for (const agent of s.harnesses) agent.installed = installed.includes(agent.id); return s; };
       await routeConsole(page, { status, ports: () => portsFor('ready') });
@@ -38,6 +38,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
         if (!/\/gateways(?:\/|$)/.test(url.pathname) || url.hash) return route.fallback();
         if (request.method() === 'POST') calls.push({ route: url.pathname.split('/').at(-1), ...input });
         if (gate && url.pathname.endsWith(gateRoute)) await gate.promise;
+        if (url.pathname.endsWith('/gateways/providers') && listState !== 'ready') return listState === 'offline' ? route.abort() : route.fulfill({ json: { ok: true, loaded: false, refreshing: true, providers: [] } });
         if (conflict && request.method() === 'POST' && !url.pathname.endsWith('/test')) { conflict = false; return route.fulfill({ status: 409, json: { ok: false, code: 'conflict', error: 'Gateways changed in another window. Refresh and try again.' } }); }
         const result = await fixture.respond(request.method(), url, input);
         return route.fulfill({ status: result.status || 200, json: result.body });
@@ -91,23 +92,90 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       step('empty, and the page in the navigation');
       await visit(target, page, 'gateways');
       await target.getByText('Connect your first gateway').waitFor();
-      assert.equal(await target.locator('.tc-gw-empty .tc-gw-preset').count(), 5, 'Each kind of gateway is one press away');
+      assert.equal(await target.locator('.tc-gw-empty .tc-gw-preset').count(), 3, 'Each kind of gateway is one press away, and no hosted provider has a card');
+      const gaps = await target.evaluate(() => { const box = document.querySelector('.tc-gw-empty .tc-gw-presets').getBoundingClientRect(), cards = [...document.querySelectorAll('.tc-gw-empty .tc-gw-preset')].map(node => node.getBoundingClientRect()); return [Math.min(...cards.map(card => card.top)) - box.top, box.bottom - Math.max(...cards.map(card => card.bottom))].map(Math.round); });
+      assert.ok(gaps[0] >= 16 && Math.abs(gaps[0] - gaps[1]) <= 1, 'The cards sit clear of the lines above and below: ' + gaps);
       await noOverflow('empty'); await shot('empty');
 
       // ---- presets keep what someone typed ---------------------------------------
       step('presets keep what someone typed');
-      await target.locator('[data-key="gw-start-openrouter"]').click();
+      await target.locator('[data-key="gw-start-litellm"]').click();
       await field('url').waitFor();
-      assert.equal(await field('url').inputValue(), 'https://openrouter.ai/api', 'The card chosen on the page opens the sheet on that type');
+      assert.equal(await field('url').inputValue(), 'http://host.docker.internal:4000', 'The card chosen on the page opens the sheet on that type');
       await target.locator('[data-key="gw-preset-cliproxyapi"]').click();
-      assert.equal(await field('url').inputValue(), 'http://host.docker.internal:8317');
-      await target.locator('[data-key="gw-preset-litellm"]').click();
-      assert.equal(await field('url').inputValue(), 'http://host.docker.internal:4000', 'An untouched address follows the preset');
-      await target.locator('[data-key="gw-preset-trustedrouter"]').click();
-      assert.equal(await field('url').inputValue(), 'https://api.trustedrouter.com');
+      assert.equal(await field('url').inputValue(), 'http://host.docker.internal:8317', 'An untouched address follows the preset');
+
+      // ---- a hosted provider is found by name ------------------------------------
+      step('a hosted provider is found by name');
+      const list = target.locator('#gw-providers'), options = list.locator('[role="option"]'), active = () => list.locator('[aria-selected="true"]').innerText();
+      await target.locator('[data-key="gw-preset-custom"]').click();
+      assert.equal(await field('url').inputValue(), '');
+      assert.equal(await list.count(), 0, 'Nobody is listed before a search');
+      await field('url').fill('acme');
+      await target.getByText('The provider list didn’t load').waitFor(); await shot('offline');
+      listState = 'loading';
+      await target.locator('[data-key="gw-preset-litellm"]').click(); await target.locator('[data-key="gw-preset-custom"]').click();
+      await field('url').fill('acme');
+      await target.getByText('Loading providers…').waitFor(); await shot('loading');
+      await field('url').press('Enter');
+      assert.equal(postCalls('test'), 0, 'Enter doesn’t take a name for an address while the list is on its way');
+      listState = 'ready';
+      await options.getByText('Acme AI').waitFor();
+      assert.match(await active(), /Acme AI/, 'The first match is ready once the list lands');
+      await field('url').fill('');
+      const nameTop = async () => Math.round((await field('name').boundingBox()).y), before = await nameTop();
+      await field('url').fill('acme');
+      await target.getByText('not checked by Setup').waitFor();
+      assert.deepEqual(await options.locator('.tc-truncate').allInnerTexts(), ['Acme AI', 'Acme Gateway', 'Big Acme Cloud', 'Use “acme” as an address']);
+      assert.match(await options.first().innerText(), /api\.acme\.example\.com/, 'Where the key would go is in view before choosing');
+      assert.equal(await list.locator('img, svg, .tc-tile').count(), 0, 'No provider gets a logo');
+      assert.equal(await nameTop(), before, 'The form stays still under the list');
+      await noOverflow('search'); await shot('search');
+      await field('url').press('ArrowUp');
+      assert.match(await active(), /as an address/, 'The arrows wrap');
+      await field('url').press('ArrowDown'); await field('url').press('ArrowDown');
+      assert.match(await active(), /Acme Gateway/);
+      assert.equal(await field('url').getAttribute('aria-activedescendant'), 'gw-option-1');
+      await field('url').press('Escape');
+      assert.equal(await list.count(), 0, 'Escape closes the list first');
+      assert.equal(await target.locator('.tc-gw-editor').count(), 1, 'and leaves the sheet open');
+      await field('url').press('ArrowDown'); await list.waitFor();
+      await field('url').fill('relay');
+      await target.getByText('6 more matches. Keep typing.').waitFor();
+      await field('url').fill('acme gate'); await field('url').press('Enter');
+      await target.locator('#gw-url-hint').getByText('models.dev has no address for Acme Gateway').waitFor();
+      assert.equal(await target.locator('#gw-url-hint a').getAttribute('href'), 'https://acme.example.com/gateway');
+      assert.equal(await field('name').getAttribute('placeholder'), 'Acme Gateway', 'The name is kept while its address is pasted');
+      await shot('no-address');
+      // A half-typed name is never taken for an address.
+      const testsBefore = postCalls('test');
+      await field('url').fill('acm'); await field('key').fill(SECRET); await leave('key');
+      await target.getByText('Choose a provider from the list, or enter a full address.').waitFor();
+      await submit().click();
+      await list.waitFor();
+      assert.equal(postCalls('test') + postCalls('create'), testsBefore, 'and no key is sent for it');
+      // Choosing with a key already typed doesn't send it.
+      await options.first().click();
+      assert.equal(await field('url').inputValue(), 'https://api.acme.example.com');
+      await target.getByText('Your key is sent to api.acme.example.com.').waitFor();
+      assert.equal(await target.evaluate(() => document.activeElement.id), 'gw-key', 'The key comes next');
+      assert.equal(postCalls('test'), testsBefore, 'A key typed for something else waits for a press');
+      await noOverflow('chosen'); await shot('chosen');
+      await field('key').fill('');
+      await field('url').fill('openrouter'); await leave('url');
+      assert.equal(await field('url').inputValue(), 'https://openrouter.ai/api', 'A full name is enough');
+      await target.getByText('Starts with sk-or-').waitFor();
+      assert.equal(await target.locator('[data-key="gw-preset-custom"]').getAttribute('aria-checked'), 'true');
+      // One word nobody goes by can be a container on this network. It still asks first.
+      await field('url').fill('nobody'); await target.getByText('No provider matches “nobody”').waitFor(); await shot('no-match');
+      await field('url').press('Enter');
+      await check().getByText('before any key is sent').waitFor();
+
       await field('url').fill('http://my-gateway:9000');
-      await target.locator('[data-key="gw-preset-openrouter"]').click();
+      assert.equal(await list.count(), 0, 'An address isn’t searched');
+      await target.locator('[data-key="gw-preset-litellm"]').click();
       assert.equal(await field('url').inputValue(), 'http://my-gateway:9000', 'A typed address survives a preset change');
+      assert.equal(await target.locator('[data-key="gw-preset-litellm"]').getAttribute('aria-checked'), 'true', 'One press is enough, even as leaving the address starts a test');
       await target.locator('[data-key="gw-preset-cliproxyapi"]').click();
       await noOverflow('connect'); await shot('connect');
 
@@ -169,7 +237,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
       await field('key').fill(SECRET);
       await leave('key');
       await check().getByText('CLIProxyAPI').waitFor();
-      assert.equal(await target.locator('[data-key="gw-preset-cliproxyapi"]').getAttribute('aria-checked'), 'true', 'What the gateway says it is beats “Other”');
+      assert.equal(await target.locator('[data-key="gw-preset-cliproxyapi"]').getAttribute('aria-checked'), 'true', 'What the gateway says it is beats “Hosted or other”');
       await field('url').fill('http://host.docker.internal:8317');
       await leave('url');
       await check().getByText('Connected').waitFor();
@@ -457,7 +525,7 @@ const SECRET = 'sk-audit-secret-value', MANAGEMENT = 'management-audit-value';
         console.error(`${variant} ${theme}: failed after "${last}", with ${JSON.stringify(calls.map(call => call.route))}`);
         throw error;
       }
-      console.log(`${variant} ${theme}: presets, drafts, failures, detection, management key, one add, no key left behind, MCP parity, cells, edit, inspector, conflicts, T3 away, removal passed`);
+      console.log(`${variant} ${theme}: presets, provider search, drafts, failures, detection, management key, one add, no key left behind, MCP parity, cells, edit, inspector, conflicts, T3 away, removal passed`);
 
     }, { name: 'Gateways', output: out });
   } finally { await browser.close(); }

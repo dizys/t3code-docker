@@ -21,12 +21,16 @@ export const PROTOCOLS = Object.freeze({
   chat: Object.freeze({ id: 'chat', name: 'OpenAI Chat Completions', short: 'Chat API', path: '/v1/chat/completions' }),
 });
 
+// Only self-hosted gateways get a card: they have no public address to look up. Hosted
+// providers are found by name in models.dev's list (directory.mjs), so none is listed
+// here ahead of another. The two marked `listed: false` were cards once. They stay so
+// gateways saved with them keep their type, and so an address is still recognized.
 export const PRESETS = Object.freeze([
   Object.freeze({ id: 'cliproxyapi', name: 'CLIProxyAPI', blurb: 'Self-hosted', url: 'http://host.docker.internal:8317', keyHint: 'A value from access.api-keys in its config.', docs: 'https://help.router-for.me/', mark: 'cliproxyapi', hub: true }),
   Object.freeze({ id: 'litellm', name: 'LiteLLM', blurb: 'Self-hosted', url: 'http://host.docker.internal:4000', keyHint: 'A virtual key, or the master key.', docs: 'https://docs.litellm.ai/docs/simple_proxy', mark: 'litellm' }),
-  Object.freeze({ id: 'openrouter', name: 'OpenRouter', blurb: 'Hosted', url: 'https://openrouter.ai/api', keyHint: 'Starts with sk-or-.', docs: 'https://openrouter.ai/settings/keys', mark: 'openrouter' }),
-  Object.freeze({ id: 'trustedrouter', name: 'TrustedRouter', blurb: 'Hosted', url: 'https://api.trustedrouter.com', keyHint: 'Starts with sk-tr-.', docs: 'https://trustedrouter.com/console/api-keys', mark: 'trustedrouter' }),
-  Object.freeze({ id: 'custom', name: 'Other', blurb: 'Any API', url: '', keyHint: 'Leave this empty if your gateway doesn’t ask for one.', docs: null }),
+  Object.freeze({ id: 'openrouter', name: 'OpenRouter', blurb: 'Hosted', url: 'https://openrouter.ai/api', keyHint: 'Starts with sk-or-.', docs: 'https://openrouter.ai/settings/keys', mark: 'openrouter', listed: false }),
+  Object.freeze({ id: 'trustedrouter', name: 'TrustedRouter', blurb: 'Hosted', url: 'https://api.trustedrouter.com', keyHint: 'Starts with sk-tr-.', docs: 'https://trustedrouter.com/console/api-keys', mark: 'trustedrouter', listed: false }),
+  Object.freeze({ id: 'custom', name: 'Hosted or other', blurb: 'Search or paste', url: '', keyHint: 'Leave this empty if your gateway doesn’t ask for one.', docs: null }),
 ]);
 export const presetOf = id => PRESETS.find(preset => preset.id === id) ?? null;
 

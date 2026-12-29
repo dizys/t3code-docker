@@ -109,18 +109,20 @@ export async function treeRevision(value,{signal,maxEntries=200_000,timeoutMs=20
   const visit=async(file,relative='',depth=0)=>{
     if(relative&&skip?.(relative))return;
     checkAbort(signal);if(++entries>maxEntries||depth>128||Date.now()-at>timeoutMs)fail('too-large','This folder is too large to review here. Work with a smaller selection.');
-    const pin=await pinParent(file);
+    // Each recursive visit finishes before its parent closes the directory handle.
+    const pin=depth===0?await pinParent(file):null;
+    const pinned=pin?.pinned??normalizePath(file);
     try{
-      const stat=await fs.lstat(pin.pinned,{bigint:true});if(stat.dev!==root.dev)fail('invalid','The selection includes a mounted filesystem.');
+      const stat=await fs.lstat(pinned,{bigint:true});if(stat.dev!==root.dev)fail('invalid','The selection includes a mounted filesystem.');
       // A same-disk rename changes only the ctime of the renamed inode, which
       // other entries can share through hard links. Any later change still shows.
       const move=renamed?.get(`${stat.dev}:${stat.ino}`),original=move?.to===stat.ctimeNs?{...stat,ctimeNs:move.from}:stat;
       hash.update(relative+'\0'+statRevision(original)+'\0');const inode=String(stat.dev)+':'+String(stat.ino);if(!inodes.has(inode)){inodes.add(inode);bytes+=Number(stat.blocks)*512;}await onEntry?.({path:value+relative,relative,stat});
       if(stat.isDirectory()&&!stat.isSymbolicLink()){
-        const handle=await fs.open(pin.pinned,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
+        const handle=await fs.open(pinned,constants.O_RDONLY|constants.O_DIRECTORY|constants.O_NOFOLLOW);
         try{if(identity(await handle.stat({bigint:true}))!==identity(stat))fail('changed','The folder changed. Review it again.');const names=[],directory=await opendirRaw(`/proc/self/fd/${handle.fd}`),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});for await(const entry of directory){if(names.length+entries>=maxEntries)fail('too-large','This folder is too large to review here.');let name;try{name=decoder.decode(entry.name);}catch{fail('invalid','This folder contains a filename that cannot be represented as UTF-8. Use a terminal to review it without changing its name.');}names.push(name);}names.sort();for(const name of names)await visit(`/proc/self/fd/${handle.fd}/${name}`,relative+'/'+name,depth+1);if(!same(stat,await handle.stat({bigint:true})))fail('changed','The folder changed. Review it again.');}finally{await handle.close();}
       }
-    }finally{await pin.close();}
+    }finally{await pin?.close();}
   };
   await visit(value);return {revision:hash.digest('hex'),entries,bytes,identity:identity(root)};
 }

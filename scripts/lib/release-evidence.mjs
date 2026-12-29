@@ -1,5 +1,6 @@
 // Proves a release tag's images are the ones CI tested, and records that proof
 // on the GitHub release. The Docker Hub mirror refuses a release without it.
+import { imageJobs } from '../ci-images.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EVIDENCE_FILES, REPOSITORY, SOURCE, releaseVersion } from './dockerhub-release.mjs';
@@ -9,7 +10,8 @@ const ACCEPT = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.
 const VARIANTS = ['core', 'browser'], ARCHES = ['amd64', 'arm64'];
 // The planner drops duplicates, so a pinned version equal to nightly leaves one
 // native job per architecture. Those are checked separately below.
-const REQUIRED_JOBS = ['lint', 'versions', 'native-runtime / plan', 'native-runtime / publish', 'core (amd64)', 'core (arm64)', 'browser (amd64)', 'browser (arm64)', 'merge (core)', 'merge (browser)'];
+const REQUIRED_JOBS = ['lint', 'versions', 'native-runtime / plan', 'publish-native', 'console',
+  ...imageJobs().map(job => `${job.name} (${job.platform})`), 'merge (core)', 'merge (browser)'];
 export const sha256 = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 
 /** Every tag `merge` promotes in build.yml. A prerelease leaves the floating names alone. */
@@ -43,6 +45,10 @@ export function checkRun({ run, jobs, tag, sourceSha, self = null }) {
     const native = others.filter((job) => job.name.startsWith('native-runtime / native ') && job.name.endsWith(`(${arch})`));
     assert.ok(native.length > 0, `No native runtime job ran on ${arch}`);
     assert.ok(native.every((job) => job.conclusion === 'success'), `A native runtime job was skipped on ${arch}`);
+    for (const job of native) {
+      const verify = job.name.replace('native-runtime / native ', 'Verify native ');
+      assert.equal(others.find(entry => entry.name === verify)?.conclusion, 'success', verify);
+    }
   }
 }
 

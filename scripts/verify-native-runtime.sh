@@ -11,7 +11,7 @@ archive="native-output/$stem.tar.gz"
 )
 
 if [[ ${1:-} == --archive-only ]]; then
-  # PR images consume this archive before the native API probes finish.
+  # Image jobs consume this archive before the native API probes finish.
   revision=$(node --input-type=module -e 'import { PATCH_REVISION } from "./docker/runtime/distribution-spec.mjs"; console.log(PATCH_REVISION)')
   jq -e --arg version "$NATIVE_VERSION" --arg revision "$revision" \
     '.version == $version and .containerPatch.revision == $revision' native-output/runtime/package.json

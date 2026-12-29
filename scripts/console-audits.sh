@@ -56,6 +56,13 @@ editors=(mcp console-editor skills-update)
 files=(files files-change files-space skills-hooks)
 forms=(context layers row form-drafts)
 case "${1:-}" in
+  skills-light|skills-dark) export T3_SKILLS_UI_THEMES="${1#skills-}"; audits=(skills) ;;
+  updates) audits=(auto-update) ;;
+  gateways) audits=(gateways) ;;
+  editor) audits=(mcp console-editor) ;;
+  review) audits=(skills-update) ;;
+  files-base) audits=(files files-change) ;;
+  files-extra) audits=(files-space skills-hooks) ;;
   vault) audits=(credentials) ;;
   forms) audits=("${forms[@]}") ;;
   skills) audits=("${skills[@]}") ;;

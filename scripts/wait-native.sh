@@ -4,7 +4,7 @@ set -euo pipefail
 # The PR image can finish before upload-artifact finalizes the archive.
 name="native-$1-$2"
 url="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name"
-for ((attempt=0; attempt<90; attempt++)); do
+for ((attempt=0; attempt<180; attempt++)); do
   if [[ $(gh api "$url" --jq '.artifacts[].name') == "$name" ]]; then
     exit 0
   fi

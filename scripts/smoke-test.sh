@@ -44,6 +44,13 @@ done
 [ -n "$IMAGE" ] || IMAGE="t3code:browser"
 
 t3_image_profile_resolve "smoke-test.sh" "$IMAGE" "$VARIANT"
+part=${T3_SMOKE_PART:-all}
+case "$part" in
+  all|system|providers|agents) ;;
+  *) echo "Unknown smoke test group: $part" >&2; exit 2 ;;
+esac
+includes() { [[ $part == all || $part == "$1" ]]; }
+
 NAME="t3code-smoke-$$"
 PORT="${SMOKE_PORT:-13773}"
 PUBLIC_URL="https://smoke.example.test"
@@ -136,6 +143,50 @@ done
 printf '\nServer\n'
 version="$(curl -fsS --noproxy '*' "$health_url" | jq -r .serverVersion)"
 [ -n "$version" ] && ok "health endpoint (serverVersion=$version)" || no "health endpoint"
+T3_PREFIX="$(docker exec "$NAME" printenv T3_INFRA_PREFIX 2>/dev/null || true)"
+[ -n "$T3_PREFIX" ] || T3_PREFIX=/opt/t3
+T3_BINARY="$(docker exec "$NAME" printenv T3_INFRA_BINARY 2>/dev/null || true)"
+[ -n "$T3_BINARY" ] || T3_BINARY="${T3_PREFIX}/t3"
+
+# Compares with sort -V: passes when installed >= required.
+version_at_least() {
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
+}
+
+# Each of these captures the output and then matches it. Piped straight into
+# `grep -q`, the writer is killed by SIGPIPE when grep stops at an early match,
+# and under pipefail the check fails for a reason unrelated to what it tests.
+output_has() {
+  local out
+  out="$(eval "$1" 2>&1)" || true
+  grep -q -- "$2" <<<"$out"
+}
+
+start_audit() {
+  [ "$HAS_BROWSER" -eq 1 ] || return 0
+  audit_started=$SECONDS
+  audit_log="$(mktemp)"
+  "$@" >"$audit_log" 2>&1 &
+  audit_pid=$!
+}
+finish_audit() {
+  if [ "$HAS_BROWSER" -ne 1 ]; then
+    check "$1" '[ "$HAS_BROWSER" -eq 0 ]'
+    return
+  fi
+  local result=ok
+  wait "$audit_pid" || result=no
+  audit_pid=""
+  "$result" "$1 ($((SECONDS - audit_started))s)"
+  cat "$audit_log" >>"$UI_AUDIT_LOG"
+  rm -f "$audit_log"
+  audit_log=""
+}
+
+status_json() { docker exec "${1:-$NAME}" sh -c \
+  "curl -sS --max-time 25 -b ${2:-/tmp/jar} http://127.0.0.1:3774/status"; }
+
+if includes system; then
 t3_has_no_setup_key() {
   # docker exec inherits the container configuration. Inspect the running T3
   # process instead, whose environment came through the entrypoint.
@@ -286,10 +337,6 @@ check "provider integration ships" "docker exec $NAME test -r /opt/t3-provider/c
 # T3 Code enforces a minimum `gh` at runtime: too old and it reports "GitHub
 # CLI is too old to report sign-in status". Debian's gh (2.46) sat below that
 # floor and made the CLI useless, so the Dockerfile pin is the source of truth.
-T3_PREFIX="$(docker exec "$NAME" printenv T3_INFRA_PREFIX 2>/dev/null || true)"
-[ -n "$T3_PREFIX" ] || T3_PREFIX=/opt/t3
-T3_BINARY="$(docker exec "$NAME" printenv T3_INFRA_BINARY 2>/dev/null || true)"
-[ -n "$T3_BINARY" ] || T3_BINARY="${T3_PREFIX}/t3"
 check "the immutable T3 platform binary is where the image says it is" \
   "docker exec $NAME test -x $T3_BINARY"
 check "the T3 client shell is available for the setup bridge" \
@@ -343,17 +390,10 @@ check "the t3 user still gets its own npm prefix" \
 # report sign-in status", too old an OpenCode and it refuses the server. Read
 # the floors back out of the binary (with -a: it is an executable) and hold the
 # image to them, so an upstream bump fails here rather than in a session.
-T3_BUNDLE="$T3_BINARY"
-
-# Compares with sort -V: passes when installed >= required.
-version_at_least() {
-  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]
-}
-
 gh_meets_t3_minimum() {
   local declared installed
   declared="$(docker exec "$NAME" sh -c \
-    "grep -a -o 'Update .gh. to [0-9][0-9.]* or newer' $T3_BUNDLE | head -1" 2>/dev/null \
+    "grep -a -o 'Update .gh. to [0-9][0-9.]* or newer' $T3_BINARY | head -1" 2>/dev/null \
     | grep -o '[0-9][0-9.]*' | head -1)"
   # Fall back to the floor the Dockerfile asserts if the wording moved.
   [ -n "$declared" ] || declared="$(grep -m1 '^ARG GH_MIN_VERSION=' Dockerfile | cut -d= -f2)"
@@ -519,10 +559,11 @@ case "$anon_verdict" in
 esac
 docker rm -f "${NAME}-anon" >/dev/null 2>&1 || true
 
+fi
+
 # The setup service is the only way to pair without a shell in the container
 # and without a restart, so it has to work unattended.
 printf '\nSetup service\n'
-SETUP_JAR="$(mktemp)"
 # Gate the section on the service actually answering, so the first assertion
 # is not the one that discovers it is still starting.
 if ! retry 30 "docker exec $NAME curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:3774/"; then
@@ -537,6 +578,8 @@ docker exec "$NAME" sh -c \
   "curl -sS -c /tmp/jar -d 'key=$SETUP_KEY' -o /dev/null http://127.0.0.1:3774/login" >/dev/null 2>&1
 check "grants a session for the right key" \
   "docker exec $NAME sh -c 'curl -fsS -b /tmp/jar http://127.0.0.1:3774/status | grep -q publicUrl'"
+
+if includes system; then
 files_browse_works() {
   docker exec -i -u t3 -e FILES_SMOKE_KEY="$SETUP_KEY" "$NAME" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -601,7 +644,6 @@ try {
 NODE
 }
 check "Files uploads 20 MiB atomically, downloads identical bytes, and restores Trash" files_changes_work
-
 
 files_archives_work() {
   docker cp tests/lib/zip-fixture.mjs "$NAME:/tmp/t3-files-zip-fixture.mjs" >/dev/null 2>&1 || return 1
@@ -732,7 +774,7 @@ check "T3 Code upgrades require sign-in, same-site access and a public channel" 
 t3_native_archive_stages() {
   local result=0
   if [ -n "${T3_NATIVE_SMOKE_ARCHIVE:-}" ]; then
-    docker cp "$T3_NATIVE_SMOKE_ARCHIVE" "$NAME:/tmp/t3-native-smoke.tar.gz"
+    docker cp "$T3_NATIVE_SMOKE_ARCHIVE" "$NAME:/tmp/t3-native-smoke.tar.gz" || return 1
     docker exec -i --user t3 -e T3_RUNTIME_SMOKE_ARCHIVE=/tmp/t3-native-smoke.tar.gz \
       -e "T3_RUNTIME_SMOKE_VERSION=$T3_NATIVE_SMOKE_VERSION" "$NAME" node --input-type=module \
       < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1 || result=$?
@@ -741,7 +783,9 @@ t3_native_archive_stages() {
   fi
   docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-runtime-smoke.mjs" >>"$UI_AUDIT_LOG" 2>&1
 }
-check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
+if [[ -z ${T3_PENDING_NIGHTLY_ARCH:-} ]]; then
+  check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
+fi
 
 check "native New project creates repositories in the workspace" \
   'docker exec -i --user t3 "$NAME" node --input-type=module < "$SCRIPT_DIR/t3-projects-smoke.mjs"'
@@ -771,14 +815,6 @@ setup_service_runs_without_them() {
   ! grep -qE '^(GOROOT|RUSTUP_HOME|CARGO_HOME|BUN_INSTALL|DENO_INSTALL|CURSOR_HOME)=' <<<"$env"
 }
 check "and the services the entrypoint starts run without them" setup_service_runs_without_them
-# Each of these captures the output and then matches it. Piped straight into
-# `grep -q`, the writer is killed by SIGPIPE when grep stops at an early match,
-# and under pipefail the check fails for a reason unrelated to what it tests.
-output_has() {
-  local out
-  out="$(eval "$1" 2>&1)" || true
-  grep -q -- "$2" <<<"$out"
-}
 check "the log says which were ignored" \
   "output_has 'docker logs $NAME' 'ignoring settings left over from an older image: GOROOT'"
 check "t3-doctor says to remove them" \
@@ -883,11 +919,9 @@ PY
 }
 check "a paired browser can rename its label and restore it without losing access" paired_device_labels
 
-if [[ $HAS_BROWSER == 1 ]]; then
+if [[ $HAS_BROWSER == 1 && ${T3_SPLIT_AUDITS:-false} != true ]]; then
   "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
-  if [[ ${T3_SPLIT_AUDITS:-false} != true ]]; then
-    check "Setup console browser audits" '"$SCRIPT_DIR/console-audits.sh" run "$NAME" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
-  fi
+  check "Setup console browser audits" '"$SCRIPT_DIR/console-audits.sh" run "$NAME" "$SETUP_KEY" >>"$UI_AUDIT_LOG" 2>&1'
 fi
 
 context_instructions_work() {
@@ -949,14 +983,15 @@ sys.exit(0 if img.get('version') and img.get('variant') == '$want' else 1)"
 }
 check "the image build is stamped and reported ($VARIANT)" version_is_stamped
 
+fi
+
+if includes agents || includes providers; then
 # The image ships no agent CLI and no language runtime. The first start puts
 # them back: everything T3_PREINSTALL names (by default Claude Code, Codex,
 # OpenCode and the toolchains) installs in the background onto the volume. This
 # container runs the default, so what follows is what someone pulling `latest`
 # gets.
 printf '\nFirst-start setup (T3_PREINSTALL default)\n'
-status_json() { docker exec "${1:-$NAME}" sh -c \
-  "curl -sS --max-time 25 -b ${2:-/tmp/jar} http://127.0.0.1:3774/status"; }
 # The page's lifecycle buttons, driven the way the page drives them. An install
 # answers as soon as it holds the lock (202) and finishes in the background, so
 # a slow download cannot outlive the request behind a tunnel; the page learns
@@ -1016,9 +1051,11 @@ opencode_import() {
   [ -n "$executable" ] && [ "$executable" != null ] || return 1
   docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs opencode "$executable"
 }
-skills_log="$(mktemp)"
-opencode_import >"$skills_log" 2>&1 &
-skills_pid=$!
+if includes agents; then
+  skills_log="$(mktemp)"
+  opencode_import >"$skills_log" 2>&1 &
+  skills_pid=$!
+fi
 
 # Optional agents wait for someone to ask. Ask the way the Agents page does.
 optional_agents_install() {
@@ -1052,29 +1089,16 @@ sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "code
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"
 
-check "OpenCode imports skills with the installed agent (remaining wait)" 'wait "$skills_pid"'
-skills_pid=""
+if includes agents; then
+  check "OpenCode imports skills with the installed agent (remaining wait)" 'wait "$skills_pid"'
+  skills_pid=""
+fi
+fi
 
-start_audit() {
-  [ "$HAS_BROWSER" -eq 1 ] || return 0
-  audit_started=$SECONDS
-  audit_log="$(mktemp)"
-  "$@" >"$audit_log" 2>&1 &
-  audit_pid=$!
-}
-finish_audit() {
-  if [ "$HAS_BROWSER" -ne 1 ]; then
-    check "$1" '[ "$HAS_BROWSER" -eq 0 ]'
-    return
-  fi
-  local result=ok
-  wait "$audit_pid" || result=no
-  audit_pid=""
-  "$result" "$1 ($((SECONDS - audit_started))s)"
-  cat "$audit_log" >>"$UI_AUDIT_LOG"
-  rm -f "$audit_log"
-  audit_log=""
-}
+if includes providers; then
+if [[ $HAS_BROWSER == 1 && ( $part == providers || ${T3_SPLIT_AUDITS:-false} == true ) ]]; then
+  "$SCRIPT_DIR/console-audits.sh" stage "$NAME"
+fi
 
 # The bridge on T3's own pages, in a real browser, with the console routed
 # beside T3 on one origin (the audit starts that router itself): the pill
@@ -1107,45 +1131,6 @@ pi_auth_native() {
   docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs "$NAME" node /tmp/pi-auth-smoke.mjs "$executable"
 }
 check "keys saved for Pi sit beside subscriptions and the installed Pi reads them" "pi_auth_native >>\"$UI_AUDIT_LOG\" 2>&1"
-
-# Exercise the modules actually copied into this image with its exact managed
-# executables. All provider settings/skills live in each script's scratch home;
-# no credential, prompt or model request is needed.
-native_skill_controls_work() {
-  local id executable script
-  docker exec -u t3 "$NAME" bash -lc '
-    test -n "$OPENCODE_CONFIG_DIR" &&
-    test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
-    test -d "$OPENCODE_CONFIG_DIR" && test ! -L "$OPENCODE_CONFIG_DIR"
-  ' || return 1
-  docker cp scripts/skills-native-smoke.mjs "$NAME:/tmp/skills-native-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-policy-smoke.mjs "$NAME:/tmp/skills-policy-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-import-smoke.mjs "$NAME:/tmp/skills-import-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/skills-hooks-smoke.mjs "$NAME:/tmp/skills-hooks-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/opencode-auth-smoke.mjs "$NAME:/tmp/opencode-auth-smoke.mjs" >/dev/null 2>&1 || return 1
-  docker cp scripts/opencode-config-smoke.mjs "$NAME:/tmp/opencode-config-smoke.mjs" >/dev/null 2>&1 || return 1
-  for id in claude codex opencode; do
-    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
-    [ -n "$executable" ] && [ "$executable" != null ] || { printf 'No managed executable returned for %s\n' "$id"; return 1; }
-    printf 'Checking native skill controls for %s (%s)\n' "$id" "$executable"
-    if [ "$id" = codex ]; then script=skills-native-smoke.mjs; else script=skills-policy-smoke.mjs; fi
-    if [ "$id" = codex ]; then
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$executable" || return 1
-    else
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$id" "$executable" || return 1
-    fi
-    if [ "$id" != opencode ]; then
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs "$id" "$executable" || return 1
-    fi
-    if [ "$id" = codex ]; then
-      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-hooks-smoke.mjs "$executable" || return 1
-    fi
-    if [ "$id" = opencode ]; then
-      docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs "$NAME" node /tmp/opencode-auth-smoke.mjs "$executable" || return 1
-      docker exec -u t3 -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs "$NAME" node /tmp/opencode-config-smoke.mjs "$executable" || return 1
-    fi
-  done
-}
 
 native_agent_resources_work() {
   local id executable
@@ -1184,6 +1169,58 @@ native_gateways_work() {
 check "gateway settings work through the real Claude, Codex, OpenCode, Pi and Grok" "native_gateways_work >>\"$UI_AUDIT_LOG\" 2>&1"
 
 finish_audit "T3 Code's pages reach the console: the pill, Setup in Settings, the dialog"
+
+fi
+
+if includes agents; then
+# Exercise the modules actually copied into this image with its exact managed
+# executables. All provider settings/skills live in each script's scratch home;
+# no credential, prompt or model request is needed.
+native_skill_controls_work() {
+  local first status=0
+  docker exec -u t3 "$NAME" bash -lc '
+    test -n "$OPENCODE_CONFIG_DIR" &&
+    test "$OPENCODE_CONFIG_DIR" = "$(cat "${T3_RUN_DIR:-${T3CODE_HOME:-${HOME:-/home/t3}/.t3}/run}/opencode-config-dir")" &&
+    test -d "$OPENCODE_CONFIG_DIR" && test ! -L "$OPENCODE_CONFIG_DIR"
+  ' || return 1
+  docker cp scripts/skills-native-smoke.mjs "$NAME:/tmp/skills-native-smoke.mjs" >/dev/null 2>&1 || return 1
+  docker cp scripts/skills-policy-smoke.mjs "$NAME:/tmp/skills-policy-smoke.mjs" >/dev/null 2>&1 || return 1
+  docker cp scripts/skills-import-smoke.mjs "$NAME:/tmp/skills-import-smoke.mjs" >/dev/null 2>&1 || return 1
+  docker cp scripts/skills-hooks-smoke.mjs "$NAME:/tmp/skills-hooks-smoke.mjs" >/dev/null 2>&1 || return 1
+  docker cp scripts/opencode-auth-smoke.mjs "$NAME:/tmp/opencode-auth-smoke.mjs" >/dev/null 2>&1 || return 1
+  docker cp scripts/opencode-config-smoke.mjs "$NAME:/tmp/opencode-config-smoke.mjs" >/dev/null 2>&1 || return 1
+  # Each probe uses a scratch home. Keep probes for one agent in order.
+  skill_probes opencode &
+  first=$!
+  skill_probes claude codex || status=1
+  wait "$first" || status=1
+  return "$status"
+}
+
+skill_probes() {
+  local id executable script
+  for id in "$@"; do
+    executable="$(status_json | jq -r --arg id "$id" '.harnesses[] | select(.id == $id) | .executable')"
+    [ -n "$executable" ] && [ "$executable" != null ] || { printf 'No managed executable returned for %s\n' "$id"; return 1; }
+    printf 'Checking native skill controls for %s (%s)\n' "$id" "$executable"
+    if [ "$id" = codex ]; then script=skills-native-smoke.mjs; else script=skills-policy-smoke.mjs; fi
+    if [ "$id" = codex ]; then
+      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$executable" || return 1
+    else
+      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node "/tmp/$script" "$id" "$executable" || return 1
+    fi
+    if [ "$id" != opencode ]; then
+      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-import-smoke.mjs "$id" "$executable" || return 1
+    fi
+    if [ "$id" = codex ]; then
+      docker exec -u t3 -e T3_SKILLS_MODULE=/opt/t3-setup/skills.mjs "$NAME" node /tmp/skills-hooks-smoke.mjs "$executable" || return 1
+    fi
+    if [ "$id" = opencode ]; then
+      docker exec -u t3 -e T3_HARNESS_MODULE=/opt/t3-harness/index.mjs "$NAME" node /tmp/opencode-auth-smoke.mjs "$executable" || return 1
+      docker exec -u t3 -e T3_SETUP_DIR=file:///opt/t3-setup/ -e T3_NATIVE_PROCESS_MODULE=file:///opt/t3-harness/native-process.mjs "$NAME" node /tmp/opencode-config-smoke.mjs "$executable" || return 1
+    fi
+  done
+}
 
 # The remaining scratch-home probes overlap sign-in until lifecycle changes the installs.
 native_skill_controls_work >>"$skills_log" 2>&1 &
@@ -1304,7 +1341,7 @@ opencode_floor_matches_t3() {
   # bare keys and backquoted strings (\x60 keeps the backquote out of bash).
   declared="$(docker exec -i "$NAME" node --input-type=module 2>/dev/null <<NODE
 import { readFileSync } from "node:fs";
-const bundle = readFileSync("$T3_BUNDLE", "latin1");
+const bundle = readFileSync("$T3_BINARY", "latin1");
 const entry = bundle.split(/"?driver"?\s*:\s*["'\x60]opencode["'\x60]/).find(part => /^\s*,\s*"?t3CodeRange"?\s*:\s*["'\x60]>=0\.0\.46["'\x60]/.test(part));
 const broken = /"?range"?\s*:\s*["'\x60]<([0-9.]+)["'\x60]\s*,\s*"?status"?\s*:\s*["'\x60]broken["'\x60]/.exec(entry ?? "");
 process.stdout.write(broken?.[1] ?? "");
@@ -1768,6 +1805,9 @@ added_tool_uninstalls() {
 }
 check "and uninstalls, leaving nothing in the config or the list" added_tool_uninstalls
 
+fi
+
+if includes system; then
 # The client script used to be embedded in a template literal in server.mjs,
 # which quietly ate escapes on the way out: `/\s+/` reached the browser as
 # `/s+/` and split agent names on the letter s. That is not a syntax error in
@@ -1983,7 +2023,6 @@ url_is_pinned() {
 check "a T3_PUBLIC_URL in the container's settings can't be changed from the page" url_is_pinned
 check "nor can a T3_SETUP_KEY be replaced from it" \
   "docker exec $NAME sh -c \"curl -sS --max-time 10 -b /tmp/jar -H 'content-type: application/json' -d '{}' http://127.0.0.1:3774/setup-key/replace\" | jq -e '.code == \"pinned\"'"
-rm -f "$SETUP_JAR"
 
 # T3_SINGLE_PORT: one listener in front of both services, the way a hosting
 # platform or a single-upstream tunnel reaches them. Every check below goes
@@ -2334,7 +2373,15 @@ check "and a helper run as root under it steps down and works" \
   "output_has 'docker exec ${NAME}-boot t3-harness list' '^claude'"
 docker rm -f "${NAME}-boot" >/dev/null 2>&1 || true
 
+# The archive only touches a disposable home. Let it build during the live checks.
+if [[ -n ${T3_PENDING_NIGHTLY_ARCH:-} ]]; then
+  bash "$SCRIPT_DIR/wait-native.sh" "$T3_NATIVE_SMOKE_VERSION" "$T3_PENDING_NIGHTLY_ARCH"
+  gh run download "$GITHUB_RUN_ID" --name "native-$T3_NATIVE_SMOKE_VERSION-$T3_PENDING_NIGHTLY_ARCH" --dir native-nightly
+  (cd native-nightly && sha256sum -c SHA256SUMS)
+  check "a maintained Nightly stages with Setup and supervisor compatibility" t3_native_archive_stages
+fi
 finish_audit "the console has no layout defects"
+fi
 
 # Include the live browser checks when looking for setup restarts.
 setup_stayed_up() {

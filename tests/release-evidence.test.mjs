@@ -1,3 +1,4 @@
+import { imageJobs } from '../scripts/ci-images.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -115,7 +116,9 @@ test('promotion must keep the original provenance, not just some provenance', as
 });
 
 const job = (name, conclusion = 'success', status = 'completed') => ({ name, status, conclusion });
-const jobs = () => ['lint', 'versions', 'native-runtime / plan', 'native-runtime / publish', 'native-runtime / native 0.1.6 (amd64)', 'native-runtime / native 0.1.6 (arm64)', 'native-runtime / native 0.1.7-nightly.1 (amd64)', 'native-runtime / native 0.1.7-nightly.1 (arm64)', 'core (amd64)', 'core (arm64)', 'browser (amd64)', 'browser (arm64)', 'merge (core)', 'merge (browser)'].map((name) => job(name));
+const jobs = () => ['lint', 'versions', 'native-runtime / plan', 'publish-native', 'native-runtime / native 0.1.6 (amd64)', 'native-runtime / native 0.1.6 (arm64)', 'native-runtime / native 0.1.7-nightly.1 (amd64)', 'native-runtime / native 0.1.7-nightly.1 (arm64)', 'console',
+  ...imageJobs().map(job => `${job.name} (${job.platform})`),
+  ...['amd64', 'arm64'].flatMap(arch => ['0.1.6', '0.1.7-nightly.1'].map(version => `Verify native ${version} (${arch})`)), 'merge (core)', 'merge (browser)'].map((name) => job(name));
 const finished = { head_sha: SHA, head_branch: 'v0.18.0', event: 'push', repository: { full_name: REPOSITORY }, path: '.github/workflows/build.yml', status: 'completed', conclusion: 'success' };
 const running = { ...finished, status: 'in_progress', conclusion: null };
 const check = (overrides = {}) => checkRun({ run: finished, jobs: jobs(), tag: 'v0.18.0', sourceSha: SHA, ...overrides });
@@ -131,7 +134,7 @@ test('a finished run must have passed; from inside the run, every job but this o
 
 test('a failed, missing or skipped required job fails the check, and so does the wrong run', () => {
   const without = (name) => jobs().filter((entry) => entry.name !== name);
-  for (const name of ['lint', 'versions', 'native-runtime / publish', 'core (arm64)', 'browser (amd64)', 'merge (browser)']) {
+  for (const name of ['lint', 'versions', 'console files (arm64)', 'browser lifecycle (amd64)', 'Verify native 0.1.6 (arm64)', 'publish-native', 'core (arm64)', 'browser (amd64)', 'merge (browser)']) {
     assert.throws(() => check({ jobs: without(name) }), undefined, `${name} missing`);
     assert.throws(() => check({ jobs: [...without(name), job(name, 'failure')] }), undefined, `${name} failed`);
     assert.throws(() => check({ jobs: [...without(name), job(name, 'skipped')] }), undefined, `${name} skipped`);
@@ -291,4 +294,18 @@ test('the workflows stay wired to this job', () => {
   const dockerhub = readFileSync(new URL('../.github/workflows/dockerhub.yml', import.meta.url), 'utf8');
   for (const input of ['tag', 'dry_run']) assert.match(dockerhub, new RegExp(`^ {6}${input}:`, 'm'));
   assert.equal(EVIDENCE_FILES[0], 'registry-verification.json', 'the publisher reads the verification first');
+});
+
+test('tag promotion waits for the complete digest and native verification matrices', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/build.yml', import.meta.url), 'utf8');
+  const release = workflow.slice(workflow.indexOf('\n  release-checks:'), workflow.indexOf('\n  merge:'));
+  assert.match(release, /matrix: .*needs\.scope\.outputs\.checks/);
+  assert.match(release, /name: digests-\$\{\{ matrix.target \}\}-\$\{\{ matrix.platform \}\}/);
+  assert.match(release, /TEST_IMAGE=.*@\$\{digests\[0\]\}/);
+  assert.match(release, /- \*smoke\n +- \*lifecycle/);
+  assert.match(release, /docker run .*"\$TEST_IMAGE"/);
+  const merge = workflow.slice(workflow.indexOf('\n  merge:'), workflow.indexOf('\n  release-evidence:'));
+  for (const gate of ['release-checks', 'native-checks', 'publish-native', 'lint', 'console']) {
+    assert.ok(merge.includes(`needs.${gate}.result == 'success'`), gate);
+  }
 });

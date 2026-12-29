@@ -12,10 +12,9 @@ on:
       bundled:
         type: boolean
         default: false
-      publish:
-        type: boolean
-        default: false
     outputs:
+      versions:
+        value: ${{ jobs.plan.outputs.versions }}
       matrix:
         value: ${{ jobs.plan.outputs.matrix }}
       bundled:
@@ -50,9 +49,14 @@ jobs:
       bundled: ${{ steps.plan.outputs.bundled }}
       nightly: ${{ steps.plan.outputs.nightly }}
     steps:
-      - uses: actions/checkout@v4
+      - &native-checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -83,15 +87,13 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - *native-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Verify the exact published PR archive
         id: archive
-        if: github.event_name == 'pull_request' && inputs.pinned-digest != ''
+        if: github.event_name == 'pull_request' && inputs.pinned-digest != '' && (matrix.version != inputs.pr-nightly || inputs.nightly-digest != '')
         env:
           VERSION: ${{ matrix.version }}
           DIGEST: ${{ matrix.version == inputs.pr-nightly && inputs.nightly-digest || inputs.pinned-digest }}
@@ -110,11 +112,11 @@ jobs:
             T3_BUILD_NODE_IMAGE=${{ matrix.buildNodeImage }}
           cache-from: type=gha,scope=native-${{ matrix.version }}-${{ matrix.arch }}
           cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=native-{0}-{1}', matrix.version, matrix.arch) || '' }}
-      - name: Verify the archive and run native checks inline outside PRs
+      - name: Verify the archive before distributing it
         env:
           NATIVE_VERSION: ${{ matrix.version }}
           NATIVE_ARCH: ${{ matrix.nodeArch }}
-        run: bash scripts/verify-native-runtime.sh ${{ github.event_name == 'pull_request' && '--archive-only' || '' }}
+        run: bash scripts/verify-native-runtime.sh ${{ inputs.bundled && '--archive-only' || '' }}
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.version }}-${{ matrix.arch }}
@@ -126,7 +128,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.repository == 'dizys/t3code-docker' && (github.event_name == 'schedule' || inputs.publish)
+    if: github.repository == 'dizys/t3code-docker' && !inputs.bundled && (github.event_name == 'schedule' || inputs.publish)
     needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
@@ -136,24 +138,7 @@ jobs:
       group: native-runtime-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - *native-checkout
+      - uses: ./.github/actions/publish-native
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: native-*
-          path: native-artifacts
-      - uses: oras-project/setup-oras@v1
-        with:
-          url: https://github.com/oras-project/oras/releases/download/v1.3.6/oras_1.3.6_linux_amd64.tar.gz
-          checksum: 66fb0ad7206f3f6fa77ed5b552049d364ccf4b50b1684554f731f76302b52ca0
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - name: Publish both tested architectures
-        run: node scripts/publish-t3-runtime.mjs '${{ needs.plan.outputs.versions }}' native-artifacts
+          versions: ${{ needs.plan.outputs.versions }}

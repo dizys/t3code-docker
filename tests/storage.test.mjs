@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { promises as fs } from "node:fs";
 import { createStorageManager } from "../docker/harness/storage/manager.mjs";
-import { checkCachePath, measureStorage, buildsOrInstallsRunning, detectCaches } from "../docker/harness/storage/system.mjs";
+import { checkCachePath, measureStorage, buildsOrInstallsRunning, detectCaches, processSnapshot } from "../docker/harness/storage/system.mjs";
 import { pruneStaleFiles } from "../docker/harness/storage/stale.mjs";
 import { DEFAULT_POLICY, GB, readPolicy, writeStorageJson } from "../docker/harness/storage/policy.mjs";
 import { runStorageCli } from "../docker/harness/storage/cli.mjs";
@@ -121,6 +121,40 @@ test("unreadable process activity fails closed", async (t) => {
   const f = await fixture(t, { processes: async () => ({ complete: false, processes: [] }) });
   assert.equal((await f.manager.clean(["npm"])).code, "unavailable");
   assert.equal(f.calls.length, 0);
+});
+
+test("an incomplete process check starts over, and still fails closed when it stays incomplete", async () => {
+  const hidden = { complete: false, processes: [{ pid: 41, openFiles: [] }] };
+  const readable = { complete: true, processes: [{ pid: 41, openFiles: ["/workspace/opened-since.db"] }] };
+  const check = async (...results) => {
+    const waits = [], options = [];
+    const snapshot = await processSnapshot({ includeOpenFiles: true, wait: async (ms) => { waits.push(ms); },
+      read: async (input) => { options.push(input); return results[Math.min(options.length, results.length) - 1]; } });
+    return { snapshot, waits, options };
+  };
+  const brief = await check(hidden, hidden, readable);
+  assert.deepEqual(brief.snapshot, readable, "only the last full read counts");
+  assert.deepEqual(brief.options, Array(3).fill({ includeOpenFiles: true }));
+  const lasting = await check(hidden);
+  assert.equal(lasting.snapshot.complete, false);
+  assert.equal(lasting.waits.length, 3, "the check gives up after a bounded wait");
+  assert.deepEqual((await check(readable)).waits, [], "a complete check never waits");
+});
+
+test("the process check reads open files, and refuses when one cannot be read", async (t) => {
+  const proc = await fs.mkdtemp(path.join(os.tmpdir(), "t3-proc-"));
+  t.after(() => fs.rm(proc, { recursive: true, force: true }));
+  await fs.mkdir(path.join(proc, "42", "fd"), { recursive: true });
+  await fs.writeFile(path.join(proc, "42", "cmdline"), "server\0");
+  await fs.writeFile(path.join(proc, "42", "stat"), "42 (server) S 1 0");
+  await fs.symlink("/workspace/app", path.join(proc, "42", "cwd"));
+  await fs.symlink("/workspace/app/open.db", path.join(proc, "42", "fd", "3"));
+  const check = () => processSnapshot({ proc, pid: 0, includeOpenFiles: true, retryDelays: [0] });
+  const open = await check();
+  assert.equal(open.complete, true);
+  assert.deepEqual(open.processes.map((row) => [row.pid, row.cwd, row.openFiles]), [[42, "/workspace/app", ["/workspace/app/open.db"]]]);
+  await fs.writeFile(path.join(proc, "42", "fd", "4"), "not a link");
+  assert.equal((await check()).complete, false);
 });
 
 test("cleanup shares the cross-process install lock", async (t) => {

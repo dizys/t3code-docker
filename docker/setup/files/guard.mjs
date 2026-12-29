@@ -14,7 +14,9 @@ export function createMutationGuard({policy,activity,mounts=createMountService()
     const perform=async()=>{
       await policy.refresh(true);const pins=[],facts=[];
       try{
-        const use=await activity.fresh?.()||{complete:false,processes:[]};
+        // Upload chunks skip this check, so they never wait for the process list.
+        const checksUse=requests.some(request=>request.mode!=='read'&&request.inUse!==false);
+        const use=checksUse&&await activity.fresh?.()||{complete:false,processes:[]};
         for(const request of requests){
           const requested=normalizePath(request.path),classification=await policy.classify(requested),value=classification.path;
           if(request.mode==='remove'&&(value==='/'||value===policy.home||value===policy.workspace||inside(value,policy.stateDir)))fail('locked','Files cannot remove this root or an ancestor of its own state. Open a child folder instead.');

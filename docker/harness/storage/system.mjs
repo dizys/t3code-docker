@@ -235,7 +235,7 @@ export async function checkCachePath(target, { userHome, cacheHome, stateRoot, w
 
 /** Arguments stay internal; UI/status receive only a generic activity verdict.
  * Unreadable processes owned by this user make cleanup fail closed. */
-export async function processSnapshot({ pid = process.pid, uid = process.getuid?.(), proc = "/proc", includeOpenFiles = false } = {}) {
+async function readProcesses({ pid = process.pid, uid = process.getuid?.(), proc = "/proc", includeOpenFiles = false } = {}) {
   const entries = await fs.readdir(proc).catch(() => null);
   if (!entries) return { complete: false, processes: [] };
   const processes = [];
@@ -272,6 +272,21 @@ export async function processSnapshot({ pid = process.pid, uid = process.getuid?
     } catch (error) { if (owner.uid === uid && error.code !== "ENOENT" && error.code !== "ESRCH") complete = false; }
   }
   return { complete, processes };
+}
+
+/** Linux hides a process's folder and files for a moment while it switches to
+ * this user, as gosu and docker exec do before starting a command. Start over
+ * a few times before giving up. Every try reads all processes again: keeping
+ * rows from an earlier try would miss a file opened since. */
+export async function processSnapshot({ read = readProcesses, retryDelays = [50, 100, 200],
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), ...options } = {}) {
+  let snapshot = await read(options);
+  for (const delay of retryDelays) {
+    if (snapshot.complete) break;
+    await wait(delay);
+    snapshot = await read(options);
+  }
+  return snapshot;
 }
 
 export function buildsOrInstallsRunning(snapshot, cacheIds = null) {

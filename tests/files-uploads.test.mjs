@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { filesFixture } from './lib/files-fixture.mjs';
+import { createMutationGuard } from '../docker/setup/files/guard.mjs';
 import { createUploads,CHUNK_BYTES } from '../docker/setup/files/uploads.mjs';
 import { createFilesService } from '../docker/setup/files.mjs';
 
@@ -184,4 +185,14 @@ test('a burst of uploads shares one pressure cleanup and preserves Undo',async t
   assert.deepEqual((await trash.list()).items.map(row=>row.id),recent.ids);
   await trash.restore({undo:recent.undo});
   assert.equal(await fs.readFile(file,'utf8'),'recent');
+});
+
+test('upload chunks never read the process list, while finishing over a file still does',async t=>{
+  const f=await filesFixture(t);let reads=0;
+  const guard=createMutationGuard({policy:f.policy,activity:{fresh:async()=>{reads++;return {complete:false,processes:[]};}}});
+  const uploads=createUploads({policy:f.policy,guard,trash:f.trash});await fs.writeFile(path.join(f.workspace,'file.txt'),'old');
+  const {uploads:[{id}]}=await uploads.start({dest:f.workspace,items:[item('file.txt',3)]});
+  await uploads.chunk({id,offset:0},Buffer.from('ne'));await uploads.chunk({id,offset:2},Buffer.from('w'));assert.equal(reads,0);
+  await assert.rejects(uploads.finish({id,onConflict:'replace'}),{code:'in-use'});assert(reads>0);
+  assert.equal(await fs.readFile(path.join(f.workspace,'file.txt'),'utf8'),'old');
 });

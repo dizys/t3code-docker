@@ -86,6 +86,29 @@ test('temporary build cleanup frees only tagged output and preserves source and 
   t.diagnostic(JSON.stringify({before,after,removed:result.removedBytes}));
 });
 
+test('a folder that cannot be verified is kept without making the scan incomplete',async t=>{
+  const {tmp,folder,preview,clean}=await fixture(t);
+  const bare=path.join(folder,'mirror');
+  await fs.mkdir(path.join(bare,'objects'),{recursive:true});
+  await fs.writeFile(path.join(bare,'HEAD'),'ref: refs/heads/main\n');
+  const other=await createBenchmarkScratch(tmp);
+  const plan=await preview();
+  assert.equal(plan.partial,false);
+  assert.match(plan.items.find(row=>row.path===folder).reason,/verify/);
+  assert.equal((await clean(plan,[plan.items.find(row=>row.path===other).id])).count,1);
+  await fs.access(path.join(bare,'HEAD'));
+});
+
+test('a file written after the last check puts the folder back',async t=>{
+  const {tmp,folder,running}=await fixture(t);
+  let calls=0;
+  const service=createArtifactService({tmp,stateDir:path.join(tmp,'state'),workspace:path.join(tmp,'workspace'),now:()=>Date.now()+5000,
+    processes:async()=>{ if(++calls===2) await fs.writeFile(path.join(folder,'late'),'new'); return running; }});
+  const plan=await service.run('preview',{days:{benchmarks:0}});
+  assert.equal((await service.run('clean',{token:plan.token,ids:[plan.items[0].id]})).count,0);
+  assert.equal(await fs.readFile(path.join(folder,'late'),'utf8'),'new');
+});
+
 test('multiple approved folders are checked again independently',async t=>{
   const {tmp,preview,clean}=await fixture(t);
   await createBenchmarkScratch(tmp);

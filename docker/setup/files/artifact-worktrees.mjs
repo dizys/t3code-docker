@@ -2,6 +2,7 @@ import { constants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createCommandRunner } from './io.mjs';
 import { inside } from './paths.mjs';
+import { isCargoTarget } from './artifact-builds.mjs';
 import rules from './rebuildable-folders.json' with { type: 'json' };
 
 const run = createCommandRunner({
@@ -10,11 +11,11 @@ const run = createCommandRunner({
   GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1',
 });
 const options = ['core.fsmonitor=false', 'core.hooksPath=/dev/null', 'core.untrackedCache=false',
-  'core.filemode=true', 'log.showSignature=false', 'color.ui=never', 'gc.auto=0', 'maintenance.auto=false']
+  'core.filemode=true', 'core.ignorecase=false', 'log.showSignature=false', 'color.ui=never', 'gc.auto=0', 'maintenance.auto=false']
   .flatMap(value => ['-c', value]);
 
-async function git(cwd, args, input) {
-  const { stdout, stderr } = await run('git', [...options, ...args], { cwd, input, timeout: 3000 });
+async function git(cwd, args, input, timeout = 3000) {
+  const { stdout, stderr } = await run('git', [...options, ...args], { cwd, input, timeout });
   if (stderr || stdout.includes('\uFFFD')) throw new Error('Incomplete Git inspection');
   return stdout;
 }
@@ -49,17 +50,41 @@ async function defaultBranch(tree) {
   return refs.get('refs/remotes/origin/HEAD') || refs.get('refs/heads/main') || refs.get('refs/heads/master');
 }
 
+// Unrelated histories and patches too large to compare are unproven merges, not
+// failed scans. One such checkout must not make every scheduled scan incomplete.
+const unproven = error => {
+  if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' || error.killed) return null;
+  throw error;
+};
+
 async function merged(tree, head, tip) {
-  const base = (await git(tree, ['merge-base', head, tip])).trim();
+  const base = (await git(tree, ['merge-base', head, tip]).catch(error => {
+    if (error.code === 1 && !error.stderr) return '';
+    throw error;
+  })).trim();
+  if (!base) return false;
   if (base === head) return true;
   // Compare the combined branch patch with individual first-parent commits after the fork.
   const flags = ['--no-ext-diff', '--no-textconv', '--no-renames', '--binary', '--full-index'];
-  const patch = await git(tree, ['diff', ...flags, base, head, '--']);
+  const patch = await git(tree, ['diff', ...flags, base, head, '--']).catch(unproven);
   if (!patch) return false;
   const id = (await git(tree, ['patch-id', '--verbatim'], patch)).split(' ')[0];
   if (!id) return false;
-  const log = await git(tree, ['log', '--first-parent', '-256', '--format=commit %H', '-p', ...flags, base + '..' + tip, '--']);
+  const log = await git(tree, ['log', '--first-parent', '-256', '--format=commit %H', '-p', ...flags, base + '..' + tip, '--']).catch(unproven);
+  if (log === null) return false;
   return (await git(tree, ['patch-id', '--verbatim'], log)).split('\n').some(line => line.startsWith(id + ' '));
+}
+
+// Removing a worktree also removes its own refs and HEAD log. Shared branches,
+// tags, remotes and the branch's log survive, so anything else would be lost.
+async function hasPrivateCommits(tree, branch) {
+  if (await git(tree, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/worktree', 'refs/bisect', 'refs/rewritten'])) return true;
+  const log = async ref => (await git(tree, ['log', '--walk-reflogs', '--format=%H', ref, '--'])).split('\n').filter(Boolean);
+  const heads = await log('HEAD');
+  if (!heads.length) return false;
+  const kept = (await log(branch)).map(id => '^' + id);
+  return !!await git(tree, ['rev-list', '--ignore-missing', '--max-count=1', '--stdin'],
+    [...heads, ...kept, '--not', '--branches', '--tags', '--remotes', ''].join('\n'));
 }
 
 const outputs = new Set(['target', 'node_modules', '.next', '.nuxt', '.svelte-kit', '.turbo', '.parcel-cache']);
@@ -120,6 +145,7 @@ async function inspect(tree, workspace) {
     '--ignore-submodules=all', '--no-renames']);
   const revision = JSON.stringify([repo.admin, branch, head, tip]);
   const artifacts = [];
+  let manualOnly = false;
   let dirty = false, ignored = false;
   const records = status.split('\0');
   if (records.length > 2048) throw new Error('Too many changes');
@@ -128,18 +154,26 @@ async function inspect(tree, workspace) {
   for (const record of records) {
     if (!record) continue;
     if (!record.startsWith('!! ')) dirty = true;
-    else if (await rebuildable(tree, record.slice(3), tracked))
-      artifacts.push({ ...row, path: path.join(tree, record.slice(3).slice(0, -1)), revision });
+    else if (await rebuildable(tree, record.slice(3), tracked)) {
+      const output = path.join(tree, record.slice(3).slice(0, -1));
+      artifacts.push({ ...row, path: output, revision });
+      // People also keep their own files in folders with these names. Only Cargo's tag proves
+      // a target folder is build output, so a schedule can't remove the others unseen.
+      if (path.basename(output) === 'dist' ||
+          path.basename(output) === 'target' && !await isCargoTarget(path.dirname(output), output)) manualOnly = true;
+    }
     else ignored = true;
   }
   const reason = dirty ? 'This worktree has local changes.' : ignored ? 'This worktree contains other ignored files.'
-    : await merged(tree, head, tip) ? null : 'This branch is not known to be merged.';
+    : !await merged(tree, head, tip) ? 'This branch is not known to be merged.'
+    : await hasPrivateCommits(tree, branch.slice(7)) ? 'This worktree has commits that are not on any branch.' : null;
   if (reason) return [...blocked(reason), ...artifacts];
-  return [{ ...row, revision, remove: async () => {
+  return [{ ...row, revision, ...(manualOnly ? { manualOnly } : {}), remove: async () => {
     // Git's own removal check permits ignored files, which may have appeared since review.
     const [fresh] = await inspect(tree, workspace);
     if (!fresh.remove || fresh.revision !== revision) throw new Error('Worktree changed');
-    await git(repo.root, ['worktree', 'remove', '--', tree]);
+    // Stopping Git partway leaves a broken checkout, so allow for large dependency folders.
+    await git(repo.root, ['worktree', 'remove', '--', tree], undefined, 600_000);
   } }];
 }
 

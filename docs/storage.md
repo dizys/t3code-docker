@@ -76,11 +76,11 @@ to include recent folders. This does not bypass activity or ownership checks.
 The last three categories are manual only. Enable each one explicitly in Review.
 
 Age uses the newest modification anywhere in the folder and, for worktrees,
-the latest known thread activity. Setup checks running processes, open files,
-mount points and ownership. Unknown activity blocks removal. A partial result
-means the scan reached a limit or couldn't inspect some locations. Estimates
-exclude files hard-linked outside each folder and can differ from the change
-in free disk space.
+the latest known activity of its threads. Archived threads do not count. Setup
+checks running processes, open files, mount points and ownership. Unknown
+activity blocks removal. A partial result means the scan reached a limit or
+couldn't inspect some locations. Estimates exclude files hard-linked outside
+each folder and can differ from the change in free disk space.
 
 **Entire worktree** means Git will unregister the checkout and remove its
 files, including recognized build outputs. The branch stays. Setup uses local
@@ -90,6 +90,8 @@ Refresh your local default branch if a recent merge isn't recognized.
 Local changes, unknown ignored files, locks and uncertain merges protect
 the checkout. You can still review eligible build folders separately.
 Inactivity alone never permits removing a whole unmerged checkout.
+Commits that exist only in the checkout also protect it, such as work
+committed on a detached HEAD.
 
 Check the paths and total, then select **Delete permanently…** and confirm.
 These removals bypass Trash. Reviews expire after five minutes and can only
@@ -97,12 +99,15 @@ be used once. If a check fails partway through, refresh before retrying.
 Automatic tool cache cleanup never removes these folders.
 
 **Development files → Schedule** is a separate, server-wide opt-in. Choose
-1–3650 days per category. Suggested ages are 30 days for merged worktrees
-and 7 days for temporary builds, test fixtures and benchmark scratch. Setup
-checks hourly and skips incomplete scans. Scheduled removal is permanent
-and needs no further confirmation. Only whole eligible merged checkouts
-qualify for scheduled worktree removal. Individual build folders in protected
-checkouts require manual review. Clear all categories and save to turn it off.
+1–3650 days per category. Suggested ages are 30 days for merged worktrees and
+7 days for temporary builds, test fixtures and benchmark scratch. Setup checks
+hourly and skips incomplete scans. Scheduled removal is permanent and needs no
+further confirmation. Only whole eligible merged checkouts qualify for
+scheduled worktree removal. Individual build folders in protected checkouts
+require manual review. So do whole checkouts that contain an ignored `dist`
+folder or a `target` folder without Cargo's cache tag, because those folders
+can hold files a build wouldn't recreate. Clear all categories and save to
+turn it off.
 
 To create a disposable benchmark directory inside the container, run
 `scratch=$(node /opt/t3-setup/files/artifact-benchmarks.mjs create)`.

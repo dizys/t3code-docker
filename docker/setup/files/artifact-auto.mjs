@@ -60,7 +60,7 @@ export function createArtifactAuto({ stateDir, service, recordEvent = () => {}, 
     const plan = await service.run('preview', { days });
     if (plan.ok !== true || plan.partial || !Array.isArray(plan.items) ||
         typeof plan.token !== 'string' || !plan.token) return { ok:false };
-    const ids = plan.items.filter(row => Object.hasOwn(days, row.kind) && row.reason === null &&
+    const ids = plan.items.filter(row => Object.hasOwn(days, row.kind) && row.reason === null && !row.manualOnly &&
       (row.kind !== 'worktrees' || row.wholeWorktree === true)).map(row => row.id);
     if (!ids.length) return { ok:true, count:0, removedBytes:0 };
     if (ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length) return { ok:false };

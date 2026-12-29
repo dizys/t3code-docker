@@ -51,6 +51,21 @@ test('requires both Cargo markers and skips repositories and projects inside tar
   assert.deepEqual(await discover({ tmp }), { items: [], partial: false });
 });
 
+test('source whose removal from Git is only staged keeps its folder', async t => {
+  const tmp = await fixture(t), project = path.join(tmp, 'project'), target = await build(project);
+  const run = createCommandRunner({ PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
+  const git = (...args) => run('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', ...args], { cwd: project });
+  await git('init');
+  await fs.writeFile(path.join(project, '.gitignore'), 'target/\n');
+  await fs.writeFile(path.join(target, 'source.rs'), 'source');
+  await git('add', '-f', '.');
+  await git('commit', '-m', 'source in target');
+  await git('rm', '--cached', '-r', 'target');
+  assert.deepEqual(await discover({ tmp }), { items: [], partial: false });
+  await git('commit', '-m', 'stop tracking target');
+  assert.deepEqual((await discover({ tmp })).items.map(row => row.path), [target]);
+});
+
 test('does not follow links at the root, projects, target or either marker', async t => {
   const tmp = await fixture(t), outside = path.join(tmp, '../outside');
   await build(outside);

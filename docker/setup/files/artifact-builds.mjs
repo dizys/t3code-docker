@@ -11,7 +11,7 @@ async function stat(file) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 
-async function isCargoTarget(project, target) {
+export async function isCargoTarget(project, target) {
   if (!(await stat(target))?.isDirectory() || !(await stat(path.join(project, 'Cargo.toml')))?.isFile()) return false;
   if (await stat(path.join(target, '.git')) || await stat(path.join(target, 'Cargo.toml'))) return false;
   const tag = path.join(target, 'CACHEDIR.TAG');
@@ -30,6 +30,9 @@ async function safeForGit(git, project) {
       if (!marker.isFile() && !marker.isDirectory()) return false;
       const tracked = await git.command(project, ['ls-files', '-z', '--', 'target']);
       if (tracked.stdout) return false;
+      // Staged deletions leave the index, but the files are still source.
+      const staged = await git.command(project, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--', 'target']);
+      if (staged.stdout) return false;
       try {
         const { stdout } = await git.command(project, ['check-ignore', '-v', '-z', '--stdin'], 'target\0');
         const pattern = stdout.split('\0')[2];

@@ -25,9 +25,16 @@ async function removeFolder(row) {
   const pin = await pinParent(row.path);
   const stage = path.join(path.dirname(pin.pinned), '.t3-clean-' + randomUUID());
   try {
-    if (pin.path !== row.path || identity(await fs.lstat(pin.pinned, { bigint: true })) !== row.identity) stale();
+    const before = await fs.lstat(pin.pinned, { bigint: true });
+    if (pin.path !== row.path || identity(before) !== row.identity) stale();
     await renameExclusive(pin.pinned, stage);
-    if (identity(await fs.lstat(stage, { bigint: true })) !== row.identity) {
+    // Nothing can reach the old path now. Put the folder back if it changed after the last check.
+    const moved = await fs.lstat(stage, { bigint: true });
+    const renamed = new Map([[moved.dev + ':' + moved.ino, { from: before.ctimeNs, to: moved.ctimeNs }]]);
+    const same = identity(moved) === row.identity &&
+      await treeRevision(path.join(path.dirname(row.path), path.basename(stage)), { renamed })
+        .then(tree => tree.revision === row.treeRevision, () => false);
+    if (!same) {
       await renameExclusive(stage, pin.pinned);
       stale();
     }
@@ -55,9 +62,12 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
         !(await fs.lstat(file)).isDirectory()) stale();
     if (base === tmp && [stateDir,workspace].some(p => inside(file,p) || inside(p,file))) stale();
     let lastModified = 0;
-    const links = new Map();
+    const links = new Map(), heads = new Set();
     const tree = await treeRevision(file, { timeoutMs: Math.max(1, deadline - Date.now()), onEntry({stat,relative}) {
       if (relative.endsWith('/.git') && !(kind === 'worktrees' && relative === '/.git' && stat.isFile())) stale();
+      // A bare repository has no .git entry. Names arrive sorted, so HEAD comes before objects.
+      if (relative.endsWith('/HEAD') && stat.isFile()) heads.add(path.dirname(relative));
+      if (relative.endsWith('/objects') && stat.isDirectory() && heads.has(path.dirname(relative))) stale();
       if (stat.uid !== BigInt(process.getuid()) || !(stat.isFile() || stat.isDirectory() || stat.isSymbolicLink())) stale();
       lastModified = Math.max(lastModified, Number(stat.mtimeMs));
       if (!stat.isDirectory() && stat.nlink > 1n) {
@@ -68,7 +78,7 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
       }
     }});
     for (const link of links.values()) if (link.remaining) tree.bytes -= link.bytes;
-    return { ...candidate, ...tree, sourceRevision: candidate.sourceRevision ?? candidate.revision ?? '',
+    return { ...candidate, ...tree, treeRevision: tree.revision, sourceRevision: candidate.sourceRevision ?? candidate.revision ?? '',
       revision: [tree.revision, candidate.sourceRevision ?? candidate.revision].join(':'),
       lastModified, cutoff: now() - days * 86400000, wholeWorktree: kind === 'worktrees' && !!candidate.remove };
   }
@@ -108,7 +118,12 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
         if (candidate.kind !== kind || (selected && !selected.some(r => r.path === candidate.path && r.kind === kind))) continue;
         if (rows.length >= 200 || Date.now() >= deadline) { partial = true; break; }
         try { rows.push(await inspect(candidate, age, snapshot, deadline)); }
-        catch { partial = true; }
+        catch (error) {
+          // One folder that can't be verified is kept. It must not stop every scheduled cleanup.
+          if (error instanceof FilesError) rows.push({ ...candidate, bytes: 0, lastModified: now(), cutoff: 0,
+            reason: candidate.reason || 'Could not verify everything in this folder.' });
+          else partial = true;
+        }
       }
     }
     await checkActivity(rows);
@@ -127,8 +142,8 @@ export function createArtifactService({ stateDir, workspace, home = path.dirname
         row.reason ||= 'Included in another folder in this review.';
       }
     }
-    const items = rows.map(({path, kind, lastModified, bytes, reason, wholeWorktree}) =>
-      ({id:randomUUID(), path, kind, lastModified, bytes, reason:reason || null, wholeWorktree}));
+    const items = rows.map(({path, kind, lastModified, bytes, reason, wholeWorktree, manualOnly}) =>
+      ({id:randomUUID(), path, kind, lastModified, bytes, reason:reason || null, wholeWorktree, ...(manualOnly ? {manualOnly} : {})}));
     const allowed = new Map(items.flatMap((item,i) => item.reason ? [] : [[item.id, rows[i]]]));
     const { token, expiresAt } = reviews.issue('artifacts', {days, allowed});
     return { ok:true, token, expiresAt:Date.parse(expiresAt), items, partial };

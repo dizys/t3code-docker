@@ -63,6 +63,7 @@ test('passes per-kind ages and selects only eligible IDs and clean merged whole 
     item('builds'), item('fixtures'), item('benchmarks'), item('browser'),
     item('worktrees', 'dirty-output'), { ...item('worktrees', 'merged'), wholeWorktree:true },
     { ...item('worktrees', 'locked'), wholeWorktree:true, reason:'Locked' },
+    { ...item('worktrees', 'has-dist'), wholeWorktree:true, manualOnly:true },
     { ...item('builds', 'recent'), reason:'Too recent' },
   ] });
   const last = { at, count:3, removedBytes:512, ok:true };

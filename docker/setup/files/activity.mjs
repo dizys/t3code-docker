@@ -19,8 +19,10 @@ export function createThreadFacts({ t3, now = Date.now } = {}) {
       await mapLimit(snapshot.projects.slice(0,100_000),8,async project=>{if(typeof project.workspaceRoot==='string'&&path.isAbsolute(project.workspaceRoot))roots.set(project.id,await canonical(project.workspaceRoot));});
       const rows=[];
       for(const thread of snapshot.threads.slice(0,100_000)) {
-        if(thread.deletedAt || !roots.has(thread.projectId)) continue;
+        if(thread.deletedAt) continue;
+        // A worktree is in use even when its project is missing from the snapshot.
         const root=thread.worktreePath && path.isAbsolute(thread.worktreePath)?await canonical(thread.worktreePath):roots.get(thread.projectId);
+        if(!root) continue;
         const times=[thread.updatedAt,thread.latestRunStartedAt,thread.latestRunCompletedAt,thread.createdAt].map(item=>typeof item==='string'?Date.parse(item):NaN).filter(Number.isFinite);
         const active=!!thread.activeTurnId || ['starting','running','waiting','queued','preparing'].includes(thread.status) ||
           !!thread.latestRunStartedAt && !(Date.parse(thread.latestRunCompletedAt)>=Date.parse(thread.latestRunStartedAt));

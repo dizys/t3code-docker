@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { promises as fs } from "node:fs";
 import { createStorageManager } from "../docker/harness/storage/manager.mjs";
-import { checkCachePath, measureStorage, buildsOrInstallsRunning, detectCaches } from "../docker/harness/storage/system.mjs";
+import { checkCachePath, measureStorage, buildsOrInstallsRunning, detectCaches, processSnapshot } from "../docker/harness/storage/system.mjs";
 import { pruneStaleFiles } from "../docker/harness/storage/stale.mjs";
 import { DEFAULT_POLICY, GB, readPolicy, writeStorageJson } from "../docker/harness/storage/policy.mjs";
 import { runStorageCli } from "../docker/harness/storage/cli.mjs";
@@ -121,6 +121,40 @@ test("unreadable process activity fails closed", async (t) => {
   const f = await fixture(t, { processes: async () => ({ complete: false, processes: [] }) });
   assert.equal((await f.manager.clean(["npm"])).code, "unavailable");
   assert.equal(f.calls.length, 0);
+});
+
+test("a process that is briefly private is read again; one that stays private still fails closed", async (t) => {
+  const proc = await fs.mkdtemp(path.join(os.tmpdir(), "t3-proc-"));
+  t.after(() => fs.rm(proc, { recursive: true, force: true }));
+  for (const [pid, name] of [["41", "server"], ["42", "starting"]]) {
+    await fs.mkdir(path.join(proc, pid, "fd"), { recursive: true });
+    await fs.writeFile(path.join(proc, pid, "cmdline"), `${name}\0`);
+    await fs.writeFile(path.join(proc, pid, "stat"), `${pid} (${name}) S 1 0`);
+    await fs.symlink(`/workspace/${name}`, path.join(proc, pid, "cwd"));
+    await fs.symlink(`/workspace/${name}/open.db`, path.join(proc, pid, "fd", "3"));
+  }
+  const denied = () => Promise.reject(Object.assign(new Error("private"), { code: "EACCES" }));
+  const check = async (privateReads) => {
+    const waits = [], reads = { 41: 0, 42: 0 };
+    const guard = (name) => async (target, ...rest) => {
+      const [pid, entry] = path.relative(proc, target).split(path.sep);
+      if (name === "readlink" && entry === "cwd") reads[pid]++;
+      if (pid === "42" && ["cwd", "fd"].includes(entry) && waits.length < privateReads) return denied();
+      return fs[name](target, ...rest);
+    };
+    const io = { stat: fs.stat, readFile: fs.readFile, readdir: guard("readdir"), readlink: guard("readlink") };
+    const result = await processSnapshot({ proc, io, includeOpenFiles: true, wait: async (ms) => { waits.push(ms); } });
+    return { result, waits, reads };
+  };
+  const brief = await check(2);
+  assert.equal(brief.result.complete, true);
+  assert.deepEqual(brief.result.processes.map((row) => [row.pid, row.cwd, row.openFiles]), [
+    [41, "/workspace/server", ["/workspace/server/open.db"]], [42, "/workspace/starting", ["/workspace/starting/open.db"]]]);
+  assert.deepEqual(brief.reads, { 41: 1, 42: 3 }, "only the private process is read again");
+  const lasting = await check(Infinity);
+  assert.equal(lasting.result.complete, false);
+  assert.equal(lasting.waits.length, 3, "the check gives up after a bounded wait");
+  assert.deepEqual((await check(0)).waits, [], "a readable list never waits");
 });
 
 test("cleanup shares the cross-process install lock", async (t) => {

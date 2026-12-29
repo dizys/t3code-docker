@@ -234,44 +234,64 @@ export async function checkCachePath(target, { userHome, cacheHome, stateRoot, w
 }
 
 /** Arguments stay internal; UI/status receive only a generic activity verdict.
- * Unreadable processes owned by this user make cleanup fail closed. */
-export async function processSnapshot({ pid = process.pid, uid = process.getuid?.(), proc = "/proc", includeOpenFiles = false } = {}) {
-  const entries = await fs.readdir(proc).catch(() => null);
+ * Unreadable processes owned by this user make cleanup fail closed.
+ *
+ * Linux hides a process's folder and files for a moment while it switches to
+ * this user, as gosu and docker exec do before starting a command. Such a
+ * process is read again before the check counts as incomplete. */
+export async function processSnapshot({ pid = process.pid, uid = process.getuid?.(), proc = "/proc", includeOpenFiles = false,
+  io = fs, retryDelays = [50, 100, 200], wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const entries = await io.readdir(proc).catch(() => null);
   if (!entries) return { complete: false, processes: [] };
-  const processes = [];
-  let complete = true;
-  for (const name of entries) {
-    if (!/^\d+$/.test(name) || Number(name) === pid) continue;
+  const processes = new Map();
+  let truncated = false;
+  /** Whether everything needed about this process could be read. */
+  const read = async (name) => {
+    processes.delete(name);
     const directory = path.join(proc, name);
-    let owner;
-    try { owner = await fs.stat(directory); } catch { continue; }
+    let owner, readable = true;
+    const unreadable = (error) => { if (!["ENOENT", "ESRCH"].includes(error.code)) readable = false; };
+    try { owner = await io.stat(directory); } catch { return true; }
     try {
-      const raw = await fs.readFile(path.join(directory, "cmdline"));
+      const raw = await io.readFile(path.join(directory, "cmdline"));
       const args = raw.toString().split("\0").filter(Boolean);
-      if (!args.length) continue;
-      const executable = await fs.readlink(path.join(directory, "exe")).catch(() => null);
-      const cwd = await fs.readlink(path.join(directory, "cwd")).catch((error) => {
-        if (includeOpenFiles && owner.uid === uid && !["ENOENT", "ESRCH"].includes(error.code)) complete = false;
+      if (!args.length) return true;
+      const executable = await io.readlink(path.join(directory, "exe")).catch(() => null);
+      const inspect = includeOpenFiles && owner.uid === uid;
+      const cwd = await io.readlink(path.join(directory, "cwd")).catch((error) => {
+        if (inspect) unreadable(error);
         return null;
       });
       // The parent pid is the second field after the parenthesised name.
-      const parent = await fs.readFile(path.join(directory, "stat"), "utf8")
+      const parent = await io.readFile(path.join(directory, "stat"), "utf8")
         .then((stat) => Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]), () => null);
       const openFiles = [];
-      if (includeOpenFiles && owner.uid === uid) {
+      if (inspect) {
         try {
-          const descriptors = await fs.readdir(path.join(directory, "fd"));
-          if (descriptors.length > 4096) complete = false;
+          const descriptors = await io.readdir(path.join(directory, "fd"));
+          if (descriptors.length > 4096) truncated = true;
           for (const descriptor of descriptors.slice(0, 4096)) {
-            try { const file = await fs.readlink(path.join(directory, "fd", descriptor)); if (path.isAbsolute(file)) openFiles.push(file.replace(/ \(deleted\)$/, "")); }
-            catch (error) { if (!["ENOENT", "ESRCH"].includes(error.code)) complete = false; }
+            try { const file = await io.readlink(path.join(directory, "fd", descriptor)); if (path.isAbsolute(file)) openFiles.push(file.replace(/ \(deleted\)$/, "")); }
+            catch (error) { unreadable(error); }
           }
-        } catch (error) { if (!["ENOENT", "ESRCH"].includes(error.code)) complete = false; }
+        } catch (error) { unreadable(error); }
       }
-      processes.push({ pid: Number(name), parent, uid: owner.uid, args, executable, cwd, ...(includeOpenFiles ? { openFiles } : {}) });
-    } catch (error) { if (owner.uid === uid && error.code !== "ENOENT" && error.code !== "ESRCH") complete = false; }
+      processes.set(name, { pid: Number(name), parent, uid: owner.uid, args, executable, cwd, ...(includeOpenFiles ? { openFiles } : {}) });
+    } catch (error) { if (owner.uid === uid) unreadable(error); }
+    return readable;
+  };
+  const readAll = async (names) => {
+    const missed = [];
+    for (const name of names) if (!await read(name)) missed.push(name);
+    return missed;
+  };
+  let missed = await readAll(entries.filter((name) => /^\d+$/.test(name) && Number(name) !== pid));
+  for (const delay of retryDelays) {
+    if (!missed.length) break;
+    await wait(delay);
+    missed = await readAll(missed);
   }
-  return { complete, processes };
+  return { complete: !missed.length && !truncated, processes: [...processes.values()] };
 }
 
 export function buildsOrInstallsRunning(snapshot, cacheIds = null) {

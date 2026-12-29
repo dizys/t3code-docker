@@ -306,7 +306,7 @@ jobs:
           name: native-${{ env.BUNDLED }}-${{ matrix.platform }}
           path: native-bundled
       - uses: actions/download-artifact@v4
-        if: matrix.suite == 'smoke' && env.PINNED_DIGEST == ''
+        if: matrix.suite == 'smoke' && !matrix.part && env.PINNED_DIGEST == ''
         with: &nightly-artifact
           name: native-${{ env.NIGHTLY }}-${{ matrix.platform }}
           path: native-nightly
@@ -397,18 +397,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Wait for this run's exact nightly after image export
-        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/wait-native.sh "$NIGHTLY" "${{ matrix.platform }}"
-      - uses: actions/download-artifact@v4
-        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
-        with: *nightly-artifact
-      - name: Verify the nightly archive
-        if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
-        working-directory: native-nightly
-        run: sha256sum -c SHA256SUMS
       - &smoke
         name: Smoke and service checks in separate containers
         if: matrix.suite == 'smoke'
@@ -416,8 +404,13 @@ jobs:
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ env.NIGHTLY }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ env.NIGHTLY }}
           T3_SPLIT_AUDITS: 'true'
+          T3_SMOKE_PART: ${{ matrix.part || (github.event_name == 'pull_request' && 'system' || 'all') }}
+          T3_PENDING_NIGHTLY_ARCH: ${{ env.PINNED_DIGEST != '' && matrix.platform || '' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          if [[ $T3_SMOKE_PART == agents || $T3_SMOKE_PART == providers ]]; then
+            exec scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE"
+          fi
           scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
           smoke=$!
           status=0

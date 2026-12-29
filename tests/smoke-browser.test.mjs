@@ -19,7 +19,7 @@ test('each native runner covers both variants and the complete browser workload'
   execFileSync('tar', ['-xf', '-', '-C', root], { input: archive });
   await fs.writeFile(path.join(root, 'node'), `#!/bin/bash
 set -eu
-echo "$1"
+echo "$1\${T3_SKILLS_UI_THEMES:+:$T3_SKILLS_UI_THEMES}"
 test -f "$1"
 test "$T3_UI_AUDIT_SCREENSHOTS" = failures
 case "$1" in
@@ -53,6 +53,24 @@ test "$1" != "$FAIL"
       return entries;
     }).sort(), expected);
   }
+  const pr = imageMatrices('branch', 'pull_request').matrix.include;
+  assert.equal(new Set(pr.map(job => job.name + job.platform)).size, pr.length);
+  for (const platform of ['amd64', 'arm64']) {
+    const native = pr.filter(job => job.platform === platform);
+    for (const target of ['core', 'browser']) {
+      const parts = native.filter(job => job.target === target && job.suite === 'smoke');
+      assert.deepEqual(parts.map(job => job.part ?? 'system').sort(), ['agents', 'providers', 'system']);
+    }
+    assert.deepEqual(native.filter(job => job.suite === 'lifecycle'),
+      jobs.filter(job => job.platform === platform && job.suite === 'lifecycle'));
+    const audits = native.filter(job => !['smoke', 'lifecycle'].includes(job.suite));
+    assert.deepEqual(audits.flatMap(job => {
+      assert.equal(job.target, 'browser');
+      const entries = run(job.suite);
+      for (const entry of entries) assert.deepEqual(run(job.suite, entry.split(':')[0]), entries);
+      return entries;
+    }).sort(), expected.flatMap(file => file === 'skills-ui-audit.js' ? [file + ':dark', file + ':light'] : [file]).sort());
+  }
   for (const entry of expected) {
     assert.deepEqual(run('all', entry), expected);
     assert.deepEqual(run('parallel', entry), expected);
@@ -66,5 +84,20 @@ test "$1" != "$FAIL"
     assert.equal(sources.length, 1);
     assert.equal(sources[0].suite, 'publish');
     assert.equal(sources[0].runner, check.runner);
+  }
+});
+
+test('parallel skill probes join both groups and propagate either failure', async () => {
+  const source = await fs.readFile('scripts/smoke-test.sh', 'utf8');
+  const probes = source.match(/^native_skill_controls_work\(\) \{[\s\S]*?^\}/m)[0];
+  for (const fail of ['', 'opencode', 'claude codex']) {
+    const result = spawnSync('bash', ['-c', `set -eu
+NAME=test
+docker() { return 0; }
+skill_probes() { echo "$*"; [[ "$*" != "$FAIL" ]]; }
+${probes}
+native_skill_controls_work`], { encoding: 'utf8', env: { ...process.env, FAIL: fail } });
+    assert.deepEqual(result.stdout.trim().split('\n').sort(), ['claude codex', 'opencode']);
+    assert.equal(result.status, fail ? 1 : 0, result.stderr);
   }
 });

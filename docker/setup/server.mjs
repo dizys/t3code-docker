@@ -27,6 +27,8 @@ import {
 import { loadAssets, renderConsole, renderConsoleBytes, renderUnlock, contentSecurityPolicy } from "./page.mjs";
 import { DEFAULT_LOCALE, LOCALES, i18nGlobals, requestLocale } from "./i18n.mjs";
 import { parseListeners, processLabel, looksLikeDatabase } from "./ports.mjs";
+import { createArtifactAuto } from "./files/artifact-auto.mjs";
+import { createArtifactService } from "./files/artifacts.mjs";
 import { createFilesService, FILES_ROUTES, FILES_POST_ROUTES, filesFailure } from "./files.mjs";
 import { createHoldControl } from './files/hold.mjs';
 import { createLatestCache } from "./latest.mjs";
@@ -590,6 +592,15 @@ const withRegistry = async (rows) => {
 const versionsCache = createTtlCache({ ttlMs: 0 });
 const infoCache = createTtlCache({ ttlMs: 6 * 60 * 60 * 1000 });
 
+let artifactServices;
+function artifacts() {
+  if (!artifactServices) {
+    const service = createArtifactService({ stateDir: STATE_DIR, home: CONTEXT_HOME, workspace: WORKSPACE,
+      processes: harnessModule.processSnapshot, t3: t3Api });
+    artifactServices = { service, auto: createArtifactAuto({ stateDir: STATE_DIR, service, recordEvent }) };
+  }
+  return artifactServices;
+}
 let storagePromise = null;
 const loadStorage = () => {
   if (!storagePromise) storagePromise = (async () => {
@@ -2398,7 +2409,7 @@ const cancelLifecycle = (target, rawId) => {
 
 const PLUGIN_ROUTES = ["/context/plugins", "/context/plugins/read", "/context/plugins/source", "/context/plugins/plan", "/context/plugins/apply", "/context/plugins/job", "/context/plugins/discard"];
 const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATEWAY_ROUTES, "/login", "/logout", "/hello", "/status", "/pair", "/revoke", "/devices/rename", "/ports",
-  "/storage/versions/prune", "/storage/versions", "/storage/refresh", "/storage/clean/preview", "/storage/clean", "/storage/policy", "/storage",
+  "/storage/artifacts/auto", "/storage/artifacts/preview", "/storage/artifacts/clean", "/storage/versions/prune", "/storage/versions", "/storage/refresh", "/storage/clean/preview", "/storage/clean", "/storage/policy", "/storage",
   "/public-url/clear", "/public-url", "/setup-key/reveal", "/setup-key/replace", "/connect/unlink", "/connect/preferences", "/t3/restart",
   "/t3/updates/check", "/t3/update", "/ports/expose", "/ports/unexpose",
   "/auto-update", "/auto-update/policy",
@@ -2895,6 +2906,10 @@ const server = createServer(async (req, res) => {
     if (route.startsWith("/storage")) {
       const storage = await loadStorage();
       if (req.method === "GET" && route === "/storage") return sendJson(res, 200, await storage.status());
+      if (req.method === "GET" && route === "/storage/artifacts/auto") {
+        const result = await artifacts().auto.status();
+        return sendJson(res, storageHttpStatus(result), result);
+      }
       if (req.method === "GET" && route === "/storage/versions") {
         const params = new URL(req.url, "http://localhost").searchParams;
         if ([...params.keys()].some((key) => key !== "includePrevious") || params.getAll("includePrevious").length > 1
@@ -2907,11 +2922,21 @@ const server = createServer(async (req, res) => {
         void storage.refresh();
         return sendJson(res, 202, { ok: true, storage: storage.snapshot() });
       }
-      if (req.method === "POST" && ["/storage/clean", "/storage/clean/preview", "/storage/policy", "/storage/versions/prune"].includes(route)) {
+      if (req.method === "POST" && ["/storage/artifacts/auto", "/storage/artifacts/preview", "/storage/artifacts/clean", "/storage/clean", "/storage/clean/preview", "/storage/policy", "/storage/versions/prune"].includes(route)) {
         let input;
         try { input = JSON.parse((await readBody(req)) || "{}"); }
         catch { return sendJson(res, 400, { ok: false, error: "Use a valid storage request." }); }
         if (!input || typeof input !== "object" || Array.isArray(input)) return sendJson(res, 400, { ok: false, error: "Use a valid storage request." });
+        if (route.startsWith("/storage/artifacts/")) {
+          const { service, auto } = artifacts();
+          const result = route === "/storage/artifacts/auto"
+            ? await auto.save(input) : await service.run(route.split("/").at(-1), input);
+          if (result.count) {
+            recordEvent("storage.cleaned", "Removed " + result.count + " reviewed folders");
+            void storage.refresh();
+          }
+          return sendJson(res, storageHttpStatus(result), result);
+        }
         if (route === "/storage/policy") {
           if (Object.hasOwn(input, "policy") && (Object.keys(input).some((key) => !["policy", "revision"].includes(key))
             || !/^[a-f0-9]{64}$/.test(String(input.revision || "")))) return sendJson(res, 400, { ok: false, error: "Use a current storage preferences review." });
@@ -3496,6 +3521,11 @@ server.listen(PORT, "0.0.0.0", () => {
   // Start the storage inventory when enabled. Delay the first release lookup
   // while startup downloads run and serve the saved release cache in the meantime.
   void loadStorage().then((storage) => {
+    setInterval(() => {
+      void artifacts().auto.tick().then(result => {
+        if (result?.count) return storage.refresh();
+      }).catch(() => console.warn("[setup] Scheduled development cleanup could not finish."));
+    }, 60 * 60 * 1000).unref();
     if (storage.backgroundScansEnabled !== false) return storage.refresh();
   }).catch(() => {});
   void latestCache.load();

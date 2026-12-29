@@ -39,6 +39,7 @@ export const CONSOLE_SCRIPTS = [
   "client/storage-review.js",
   "client/storage-preferences.js",
   "client/storage-unreadable.js",
+  "client/storage-artifacts.js",
   "client/storage.js",
   "client/skill-model.js",
   "client/skill-inspector.js",

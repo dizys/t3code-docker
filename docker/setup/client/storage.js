@@ -6,6 +6,30 @@ const T3StorageUI = (() => {
   const { html, raw, icon, cx } = Kit;
   const disabled = (value) => value ? raw(' disabled') : '';
 
+  const breakdown = ({ disk, volumeBytes, partial, loading, dataRows, cacheRows }) => {
+    if (loading) return '';
+    const home = Number.isFinite(volumeBytes) && volumeBytes >= 0 ? volumeBytes : null;
+    const used = disk?.usedBytes;
+    const rows = [...dataRows, ...cacheRows];
+    const hasKnownGaps = rows.some((row) => row.incomplete);
+    const incomplete = partial || hasKnownGaps;
+    // Only home was measured against this filesystem. Other locations can overlap or live on separate mounts.
+    const remainder = !incomplete && home !== null && Number.isFinite(used) && used >= home ? used - home : null;
+    const largest = rows.filter((row) => row.bytes > 0).sort((a, b) => b.bytes - a.bytes).slice(0, 4);
+    return html`<div class="tc-storage-breakdown" data-key="storage-breakdown">
+      <dl class="tc-storage-allocation">
+        <div><dt>${t('Home folder')}</dt><dd>${home === null ? t('Not measured') : (incomplete ? '≥ ' : '') + M.formatBytes(home)}</dd></div>
+        <div><dt>${t('Shared or unattributed usage')}</dt><dd>${remainder === null ? tc('status', 'Unknown') : '≈ ' + M.formatBytes(remainder)}</dd></div>
+      </dl>
+      ${largest.length ? html`<div class="tc-storage-ranking">
+        <strong id="storage-largest">${t('Largest measured categories')}</strong>
+        <ul aria-labelledby="storage-largest">${largest.map((row) => html`
+          <li><span>${row.label}</span><span class="tc-storage-scale" aria-hidden="true"><span style="width:${row.bytes / largest[0].bytes * 100}%"></span></span><span>${partial && !hasKnownGaps ? '≥ ' : ''}${row.size}</span></li>`)}</ul>
+        <span class="tc-muted">${t('Sizes may overlap or include other disks. Bars compare each size with the largest.')}</span>
+      </div>` : ''}
+    </div>`;
+  };
+
   const create = ({ api, getStatus, reload, render }) => {
     let expanded = false, requesting = false, pending = null, error = null;
     let lastToast = null;
@@ -51,6 +75,7 @@ const T3StorageUI = (() => {
     const cleanup = T3StorageReview.create({ api, run, view, isBusy: busy });
     const gaps = T3StorageUnreadable.create({ view });
     const settings = T3StoragePreferences.create({ api, view, reload, saved: () => toast(t('Maintenance preferences saved')) });
+    const artifacts = (automatic = false) => { lastToast?.close(); T3StorageArtifacts.open({ api, reload, automatic }); };
     const preferences = () => { lastToast?.close(); settings.open(); };
     const clean = (id) => { lastToast?.close(); if (id === 'operation') cleanup.inspect(view().operation); else cleanup.open(id === 'all' ? view().cacheRows.map((row) => row.id) : [id]); };
     const cacheMark = (row) => row.icon && T3C.agentMarks[row.icon] ? raw(T3C.agentMark(row.icon)) : icon(T3C.icons[row.icon] ? row.icon : 'hard-drive');
@@ -144,6 +169,7 @@ const T3StorageUI = (() => {
           ${disk ? html`<div class="tc-progress tc-storage-meter" role="meter" aria-label="${t('Disk used')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${disk.usedPercent}" aria-valuetext="${t('{percent}% used', { percent: disk.usedPercent })}" style="--value:${disk.usedPercent}%;--storage-tone:var(--${disk.tone === 'danger' ? 'danger' : disk.tone === 'warn' ? 'warn' : 'info'})"><span></span></div>` : ''}
           ${disk && (disk.tone === 'warn' || disk.tone === 'danger') ? html`<p class="tc-storage-disk-warning" data-tone="${disk.tone}">${icon('circle-alert', 'tc-icon--sm')}${t('{title}. Review caches and older tool versions below.', { title: disk.title })}</p>` : ''}
           <div class="tc-storage-disk-meta"><span>${t('Shared with the host and other containers')}</span><span>${checked}</span></div>
+          ${breakdown(current)}
         </div></div>`, refreshControl)}
         ${current.progress || requesting || pending ? html`<div class="tc-group tc-storage-active" role="status"><span class="tc-spinner" aria-hidden="true"></span><div><strong>${current.progress || t('Starting cleanup…')}</strong><span>${cacheOperation?.state === 'running' ? t('{done} of {total} caches complete', { done: completed, total: cacheOperation.ids.length }) : t('The reviewed selection is being checked.')}</span></div>${cacheOperation?.state === 'running' ? html`<button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.clean" data-id="operation" data-key="storage-operation">${tc('button', 'Details')}</button>` : ''}</div>` : ''}
         ${statusError ? html`<div class="tc-storage-notice tc-storage-notice--danger" role="alert">${icon('triangle-alert')}<div><strong>${t('Storage needs attention')}</strong><p>${statusError}</p><button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.refresh"${disabled(current.refreshing || running)}>${t('Check again')}</button></div></div>` : ''}
@@ -162,7 +188,8 @@ const T3StorageUI = (() => {
         <div class="tc-storage-secondary">${part('storage-maintenance-title', t('Maintenance'), html`<div class="tc-group"><div class="tc-list">
           <div class="tc-row tc-row--compact"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('clock')}</span><div class="tc-row-main"><div class="tc-row-title"><span class="tc-row-name">${t('Automatic cache cleanup')}</span><span class="tc-badge">${current.policy.automatic ? tc('status', 'On') : tc('status', 'Off')}</span></div><span class="tc-status-text">${current.policy.automatic ? tn(current.policy.automaticCaches?.length || 0, 'Runs after 10 quiet minutes for {count} selected cache.', 'Runs after 10 quiet minutes for {count} selected caches.') : t('Clean caches manually, or choose what can run in the background.')}</span></div><div class="tc-row-actions"><button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.preferences" data-key="storage-preferences">${t('Configure')}</button></div></div>
           <div class="tc-row tc-row--compact" data-key="storage-versions"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('history')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Older tool versions')}</span><span class="tc-status-text">${current.policy.retainManagedVersions ? t('Trimmed after verified updates. Current, previous and required versions stay.') : t('Kept until you review them. Current and required versions are protected.')}</span></div><div class="tc-row-actions"><button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.versions" data-key="storage-review"${disabled(running)}>${tc('button', 'Review')}</button></div></div>
-        </div></div>`)}
+          <div class="tc-row tc-row--compact" data-key="storage-artifacts"><span class="tc-tile tc-tile--icon" aria-hidden="true">${icon('eraser')}</span><div class="tc-row-main"><span class="tc-row-name">${t('Development files')}</span><span class="tc-status-text">${t('Review builds, worktrees, browser caches and Rust tools.')}</span></div><div class="tc-row-actions"><button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.schedule" aria-label="${t('Automatic development cleanup')}">${tc('button', 'Schedule')}</button><button class="tc-btn tc-btn--sm" type="button" data-cmd="storage.artifacts" aria-label="${t('Review {name}', { name: t('Development files') })}"${disabled(running)}>${tc('button', 'Review')}</button></div></div>
+        </div><div class="tc-card-foot">${icon('folder-open', 'tc-icon--sm')}<a href="#files">${t('Review project cleanup in Files')}</a></div></div>`)}
         ${part('storage-folders-title', t('Container data'), html`<div class="tc-group"><button class="tc-storage-disclosure" type="button" data-cmd="storage.details" data-key="storage-details" aria-expanded="${String(expanded)}" aria-controls="storage-data"><span>${t('Folder sizes')}</span><span class="tc-small tc-muted">${expanded ? t('Hide details') : t('Show details')}</span>${icon('chevron-down')}</button>
           <div id="storage-data" class="tc-storage-data"${expanded ? '' : raw(' hidden')}>
             ${current.dataRows.map((row) => html`<div class="tc-storage-data-row" data-key="storage-data-${row.id}"><div><span class="tc-row-name">${row.label}</span><span class="tc-storage-path tc-mono" title="${row.path}">${row.path}</span></div><span class="tc-storage-size">${row.size}</span>${['workspace','history','backups'].includes(row.id)?html`<a class="tc-btn tc-btn--ghost tc-btn--sm" href="${row.id==='workspace'?'#files':'#files/path/'+row.path.split('/').map(encodeURIComponent).join('/')}" aria-label="${t('Open {name} in Files', { name: row.label })}">${icon('folder-open')}${t('Open in Files')}</a>`:''}</div>`)}
@@ -177,7 +204,7 @@ const T3StorageUI = (() => {
       const current = view();
       return html`<button class="tc-btn tc-btn--primary tc-btn--sm" type="button" data-cmd="storage.clean" data-id="all" data-key="storage-clean-all"${disabled(busy() || current.loading || current.refreshing || !current.cacheRows.length)}>${t('Review cleanup')}${icon('arrow-right', 'tc-icon--sm')}</button>`;
     };
-    return { content, actions, observe, clean, refresh, preferences, reviewVersions, unreadable: () => { lastToast?.close(); gaps.open(); },
+    return { content, actions, observe, clean, refresh, preferences, artifacts, reviewVersions, unreadable: () => { lastToast?.close(); gaps.open(); },
       toggle: () => { expanded = !expanded; render(); },
       isBusy: () => busy() || view().refreshing,
     };

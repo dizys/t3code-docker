@@ -145,6 +145,7 @@ test('optional thread facts use supported RPC roots, cache once and fail closed 
   let calls=0;
   const facts=createThreadFacts({t3:{first:async(tag,payload)=>{calls++;assert.equal(tag,'orchestration.subscribeShell');assert.deepEqual(payload,{});return {kind:'snapshot',snapshot:{projects:[{id:'p',workspaceRoot:'/work'}],threads:[{projectId:'p',updatedAt:'2026-10-24T20:00:00Z'},{projectId:'p',worktreePath:'/other'}]}};}}});
   assert.equal(facts.forPath('/work'),null);await facts.settled();assert.equal(facts.forPath('/work').count,1);assert.equal(calls,1);
+  const orphan=createThreadFacts({t3:{first:async()=>({projects:[],threads:[{projectId:'gone',worktreePath:'/other',status:'running'},{projectId:'gone'}]})}});assert.deepEqual((await orphan.settled()).map(row=>[row.root,row.active]),[['/other',true]]);
   const unavailable=createThreadFacts({t3:{first:async()=>{throw new Error('unsupported');}}});await unavailable.settled();assert.equal(unavailable.forPath('/work'),null);
 });
 

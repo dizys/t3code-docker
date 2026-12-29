@@ -27,6 +27,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       images: ${{ steps.images.outputs.matrix }}
+      checks: ${{ steps.images.outputs.checks }}
       bundled: ${{ steps.runtime.outputs.version }}
       nightly: ${{ steps.runtime.outputs.nightly }}
       pinned-digest: ${{ steps.runtime.outputs.pinnedDigest }}
@@ -49,9 +50,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/pr-runtime.mjs plan
       - id: images
-        run: |
-          matrix=$(node scripts/ci-images.mjs)
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+        run: node scripts/ci-images.mjs >> "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-latest
@@ -149,17 +148,17 @@ jobs:
       pinned-digest: ${{ needs.scope.outputs.pinned-digest }}
       nightly-digest: ${{ needs.scope.outputs.nightly-digest }}
 
-  pr-native-checks:
+  native-checks:
     name: Verify native ${{ matrix.version }} (${{ matrix.arch }})
-    needs: pr-native
+    needs: [pr-native, native-runtime]
     # Still verify the other archives if one platform fails to build.
     if: >-
-      !cancelled() && (needs.pr-native.result == 'success' || needs.pr-native.outputs.matrix != '')
+      !cancelled() && (needs.pr-native.outputs.matrix != '' || needs.native-runtime.outputs.matrix != '')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.pr-native.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.pr-native.outputs.matrix || needs.native-runtime.outputs.matrix) }}
     steps:
       - *checkout
       - uses: actions/setup-node@v4
@@ -176,9 +175,7 @@ jobs:
         run: bash scripts/verify-native-runtime.sh
 
   native-runtime:
-    needs: [scope, lint, console]
-    # Keep the workflow and lint check present on every PR. A skipped whole
-    # workflow can leave required checks pending indefinitely.
+    needs: scope
     if: github.event_name != 'pull_request' && needs.scope.outputs.full == 'true'
     permissions:
       contents: read
@@ -186,7 +183,26 @@ jobs:
     uses: ./.github/workflows/native-runtime.yml
     with:
       bundled: true
-      publish: ${{ github.event_name == 'push' && github.repository == 'dizys/t3code-docker' }}
+
+  publish-native:
+    needs: [lint, console, native-runtime, native-checks]
+    if: >-
+      !cancelled() && github.repository == 'dizys/t3code-docker' &&
+      (github.event_name == 'push' || github.event_name == 'schedule') &&
+      needs.lint.result == 'success' && needs.console.result == 'success' &&
+      needs.native-runtime.result == 'success' && needs.native-checks.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: native-runtime-publish
+      cancel-in-progress: false
+    steps:
+      - *checkout
+      - uses: ./.github/actions/publish-native
+        with:
+          versions: ${{ needs.native-runtime.outputs.versions }}
 
   # Reports drift rather than failing the build: a pin that is one patch behind
   # should not block a merge, but it should be visible in the run.
@@ -242,8 +258,9 @@ jobs:
       - *checkout
       # Docker builds and agent lifecycle installs need the same runner disk.
       # These host SDKs are unused: all product tools run inside the image.
-      - name: Free unused hosted-runner SDKs
-        if: (matrix.suite == 'smoke' || matrix.suite == 'lifecycle') && runner.environment == 'github-hosted' && runner.os == 'Linux'
+      - &disk
+        name: Free unused hosted-runner SDKs
+        if: (matrix.suite == 'smoke' || matrix.suite == 'lifecycle' || matrix.suite == 'publish') && runner.environment == 'github-hosted' && runner.os == 'Linux'
         run: |
           set -euo pipefail
           df -h /
@@ -255,7 +272,8 @@ jobs:
           df -h /
           df -i /
 
-      - name: Lowercase the image path
+      - &slug
+        name: Lowercase the image path
         id: image
         run: echo "slug=$(printf '%s' '${{ env.IMAGE }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
@@ -306,7 +324,7 @@ jobs:
 
       - name: Run layout suites in the browser build without exporting the image
         id: layouts
-        if: matrix.suite != 'smoke' && matrix.suite != 'lifecycle'
+        if: matrix.suite != 'smoke' && matrix.suite != 'lifecycle' && matrix.suite != 'publish'
         run: |
           scripts/console-audits.sh archive > layouts.tar
           cat >> Dockerfile <<'EOF'
@@ -317,7 +335,8 @@ jobs:
           RUN bash /tmp/t3-console-audits/scripts/console-audits.sh serve "$SUITE"
           EOF
           echo 'target=layouts' >> "$GITHUB_OUTPUT"
-      - name: Log in to the registry
+      - &login
+        name: Log in to the registry
         if: github.ref_type == 'tag'
         uses: docker/login-action@v3
         with:
@@ -350,13 +369,12 @@ jobs:
             IMAGE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('{0}@{1}', github.ref_name, github.sha) }}
             IMAGE_VARIANT=${{ matrix.target }}
           cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.platform }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
+          cache-to: ${{ github.event_name != 'pull_request' && (matrix.suite == 'smoke' || matrix.suite == 'publish') && format('type=gha,mode=min,scope={0}-{1}', matrix.target, matrix.platform) || '' }}
 
       # buildx pushes an index when it attaches provenance, so the digest above
       # refers to that index. Its platform member is the artifact the checks and
       # the promoted manifest must agree on.
       - name: Resolve the platform digest
-        id: platform
         if: github.ref_type == 'tag'
         env:
           INDEX_DIGEST: ${{ steps.build.outputs.digest }}
@@ -369,8 +387,15 @@ jobs:
             '.manifests[] | select((.platform.os // "") == "linux" and (.platform.architecture // "") == $arch) | .digest' | head -1)"
           [[ -n "$digest" && "$digest" != null ]] \
             || { echo "no linux/$ARCH member in $INDEX_DIGEST" >&2; exit 1; }
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@$digest" >> "$GITHUB_ENV"
+          printf '%s\n' "$digest" "$INDEX_DIGEST" > digests.txt
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'publish'
+        with:
+          name: digests-${{ matrix.target }}-${{ matrix.platform }}
+          path: digests.txt
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Wait for this run's exact nightly after image export
         if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
@@ -384,13 +409,13 @@ jobs:
         if: env.PINNED_DIGEST != '' && matrix.suite == 'smoke'
         working-directory: native-nightly
         run: sha256sum -c SHA256SUMS
-      - name: Smoke and service checks in separate containers
+      - &smoke
+        name: Smoke and service checks in separate containers
         if: matrix.suite == 'smoke'
         env:
           T3_NATIVE_SMOKE_ARCHIVE: ${{ github.workspace }}/native-nightly/t3-${{ env.NIGHTLY }}-linux-${{ matrix.platform == 'amd64' && 'x64' || 'arm64' }}.tar.gz
           T3_NATIVE_SMOKE_VERSION: ${{ env.NIGHTLY }}
-          T3_SPLIT_AUDITS: ${{ github.event_name == 'pull_request' }}
-          T3_PARALLEL_AUDITS: ${{ github.event_name != 'pull_request' && matrix.target == 'browser' }}
+          T3_SPLIT_AUDITS: 'true'
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           scripts/smoke-test.sh --variant "$VARIANT" "$TEST_IMAGE" &
@@ -404,76 +429,12 @@ jobs:
           wait "$smoke" || status=1
           exit "$status"
 
-      - name: Harness lifecycle E2E (native amd64)
-        if: matrix.suite == 'lifecycle' || (github.event_name != 'pull_request' && matrix.platform == 'amd64')
+      - &lifecycle
+        name: Harness lifecycle E2E (native amd64)
+        if: matrix.suite == 'lifecycle'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/test-toolchain-e2e.sh --variant "$VARIANT" "$TEST_IMAGE"
-
-      - name: Measure the tested artifact (native amd64, release only)
-        if: github.ref_type == 'tag' && matrix.platform == 'amd64'
-        env:
-          VARIANT: ${{ matrix.target }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/evidence
-          docker pull "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" >/dev/null
-          docker tag "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" "t3code:${VARIANT}"
-          scripts/measure-image.sh --no-build --json "$VARIANT" \
-            > "/tmp/evidence/measure-${VARIANT}.json"
-
-      - name: Report artifact size
-        if: github.ref_type == 'tag' && matrix.platform == 'amd64'
-        env:
-          VARIANT: ${{ matrix.target }}
-        run: |
-          set -euo pipefail
-          jq -r '
-            .[0] |
-            "### Size: `\(.target)`\n\n" +
-            "| Artifact | Compressed | Unpacked | Startup |\n| --- | ---: | ---: | ---: |\n" +
-            "| `\(.target)` | \(.compressed_bytes) B | \(.unpacked_bytes) B | \(.startup_seconds) s |"' \
-            "/tmp/evidence/measure-${VARIANT}.json" >> "$GITHUB_STEP_SUMMARY"
-
-      # Written only after the checks above passed, so a failed run leaves
-      # nothing for `merge` to promote.
-      - name: Record the tested digest
-        if: github.ref_type == 'tag'
-        env:
-          VARIANT: ${{ matrix.target }}
-          PLATFORM: linux/${{ matrix.platform }}
-          INDEX_DIGEST: ${{ steps.build.outputs.digest }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
-          # Both architectures are smoke-tested on their own native runner. The
-          # measurement is amd64-only, so only that record carries a size.
-          TESTED: "true"
-          MEASURED: ${{ matrix.platform == 'amd64' }}
-        run: |
-          mkdir -p /tmp/evidence
-          size="$(cat "/tmp/evidence/measure-${VARIANT}.json" 2>/dev/null || echo null)"
-          [ "$MEASURED" = "true" ] && size="$(printf '%s' "$size" | jq -c '.[0] // null' 2>/dev/null || echo null)" || size=null
-          jq -cn \
-            --arg target "$VARIANT" --arg platform "$PLATFORM" \
-            --arg digest "$PLATFORM_DIGEST" --arg indexDigest "$INDEX_DIGEST" \
-            --arg sourceSha "$GITHUB_SHA" \
-            --arg ref "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" \
-            --arg indexRef "${REGISTRY}/${{ steps.image.outputs.slug }}@${INDEX_DIGEST}" \
-            --arg runUrl "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
-            --argjson tested "$TESTED" \
-            --argjson size "$size" \
-            '{target:$target, platform:$platform, digest:$digest, indexDigest:$indexDigest,
-              ref:$ref, indexRef:$indexRef, tested:$tested, size:$size,
-              sourceSha:$sourceSha, runUrl:$runUrl}' \
-            > "/tmp/evidence/build-${VARIANT}-${{ matrix.platform }}.json"
-
-      - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
-        with:
-          name: build-evidence-${{ matrix.target }}-${{ matrix.platform }}
-          path: /tmp/evidence/build-*.json
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Disk usage after failure
         if: failure()
@@ -501,13 +462,131 @@ jobs:
     strategy: *image-strategy
     steps: *image-steps
 
+  release-checks:
+    name: ${{ matrix.name }} (${{ matrix.platform }})
+    needs: [scope, native-runtime, build]
+    if: github.ref_type == 'tag' && !cancelled() && needs.build.result == 'success' && needs.native-runtime.result == 'success'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.scope.outputs.checks) }}
+    env:
+      NIGHTLY: ${{ needs.native-runtime.outputs.nightly }}
+      VARIANT: ${{ matrix.target }}
+    steps:
+      - *checkout
+      - *disk
+      - *slug
+      - *login
+      - uses: actions/download-artifact@v4
+        with:
+          name: digests-${{ matrix.target }}-${{ matrix.platform }}
+      - name: Select the exact platform image
+        id: platform
+        run: |
+          mapfile -t digests < digests.txt
+          [[ ${digests[0]} =~ ^sha256:[a-f0-9]{64}$ && ${digests[1]} =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
+          echo "digest=${digests[0]}" >> "$GITHUB_OUTPUT"
+          echo "index=${digests[1]}" >> "$GITHUB_OUTPUT"
+          echo "TEST_IMAGE=${REGISTRY}/${{ steps.image.outputs.slug }}@${digests[0]}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        if: matrix.suite == 'smoke'
+        with: *nightly-artifact
+      - name: Verify the nightly archive
+        if: matrix.suite == 'smoke'
+        working-directory: native-nightly
+        run: sha256sum -c SHA256SUMS
+      - *smoke
+      - *lifecycle
+      - name: Audit the release image
+        if: matrix.suite != 'smoke' && matrix.suite != 'lifecycle'
+        shell: bash
+        run: |
+          scripts/console-audits.sh archive | docker run --rm -i --entrypoint bash "$TEST_IMAGE" -ec '
+            mkdir -p /tmp/t3-console-audits
+            tar -xf - -C /tmp/t3-console-audits
+            exec bash /tmp/t3-console-audits/scripts/console-audits.sh serve "$1"
+          ' bash "${{ matrix.suite }}"
+      - name: Measure the tested artifact (native amd64, release only)
+        if: matrix.suite == 'smoke' && matrix.platform == 'amd64'
+        env:
+          VARIANT: ${{ matrix.target }}
+          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/evidence
+          docker pull "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" >/dev/null
+          docker tag "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" "t3code:${VARIANT}"
+          scripts/measure-image.sh --no-build --json "$VARIANT" \
+            > "/tmp/evidence/measure-${VARIANT}.json"
+
+      - name: Report artifact size
+        if: matrix.suite == 'smoke' && matrix.platform == 'amd64'
+        env:
+          VARIANT: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          jq -r '
+            .[0] |
+            "### Size: `\(.target)`\n\n" +
+            "| Artifact | Compressed | Unpacked | Startup |\n| --- | ---: | ---: | ---: |\n" +
+            "| `\(.target)` | \(.compressed_bytes) B | \(.unpacked_bytes) B | \(.startup_seconds) s |"' \
+            "/tmp/evidence/measure-${VARIANT}.json" >> "$GITHUB_STEP_SUMMARY"
+
+      # Written only after the checks above passed, so a failed run leaves
+      # nothing for `merge` to promote.
+      - name: Record the tested digest
+        if: matrix.suite == 'smoke'
+        env:
+          VARIANT: ${{ matrix.target }}
+          PLATFORM: linux/${{ matrix.platform }}
+          INDEX_DIGEST: ${{ steps.platform.outputs.index }}
+          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
+          # Both architectures are smoke-tested on their own native runner. The
+          # measurement is amd64-only, so only that record carries a size.
+          TESTED: "true"
+          MEASURED: ${{ matrix.platform == 'amd64' }}
+        run: |
+          mkdir -p /tmp/evidence
+          size="$(cat "/tmp/evidence/measure-${VARIANT}.json" 2>/dev/null || echo null)"
+          [ "$MEASURED" = "true" ] && size="$(printf '%s' "$size" | jq -c '.[0] // null' 2>/dev/null || echo null)" || size=null
+          jq -cn \
+            --arg target "$VARIANT" --arg platform "$PLATFORM" \
+            --arg digest "$PLATFORM_DIGEST" --arg indexDigest "$INDEX_DIGEST" \
+            --arg sourceSha "$GITHUB_SHA" \
+            --arg ref "${REGISTRY}/${{ steps.image.outputs.slug }}@${PLATFORM_DIGEST}" \
+            --arg indexRef "${REGISTRY}/${{ steps.image.outputs.slug }}@${INDEX_DIGEST}" \
+            --arg runUrl "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
+            --argjson tested "$TESTED" \
+            --argjson size "$size" \
+            '{target:$target, platform:$platform, digest:$digest, indexDigest:$indexDigest,
+              ref:$ref, indexRef:$indexRef, tested:$tested, size:$size,
+              sourceSha:$sourceSha, runUrl:$runUrl}' \
+            > "/tmp/evidence/build-${VARIANT}-${{ matrix.platform }}.json"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'smoke'
+        with:
+          name: build-evidence-${{ matrix.target }}-${{ matrix.platform }}
+          path: /tmp/evidence/build-*.json
+          if-no-files-found: error
+          retention-days: 7
+
   # Promote the tested digests into the release tags. No image is rebuilt: the
   # manifest list is assembled from the digests the build jobs pushed, and
   # `verify-promoted-manifest.sh` asserts each release tag maps exactly those.
   merge:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && !cancelled() && needs.build.result == 'success'
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.release-checks.result == 'success' && needs.native-checks.result == 'success' &&
+      needs.lint.result == 'success' && needs.console.result == 'success' &&
+      (github.repository != 'dizys/t3code-docker' || needs.publish-native.result == 'success')
     runs-on: ubuntu-latest
-    needs: build
+    needs: [release-checks, native-checks, lint, console, publish-native]
     permissions:
       contents: read
       packages: write

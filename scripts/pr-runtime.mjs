@@ -12,7 +12,8 @@ export async function plan(version, { lookup = distributionIndex, resolve = pack
   const { version: nightly } = await resolve("nightly");
   if (!exactVersion(nightly) || !nightly.includes("-nightly.")) return;
   const next = await lookup(distributionTag(nightly), { allowMissing: true });
-  if (next?.version !== nightly) return;
+  // Only smoke tests need the nightly archive, after the image is built.
+  if (next?.version !== nightly) return { version, nightly, pinnedDigest: pinned.digest };
   return { version, nightly, pinnedDigest: pinned.digest, nightlyDigest: next.digest };
 }
 

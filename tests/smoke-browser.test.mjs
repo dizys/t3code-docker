@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { imageJobs } from '../scripts/ci-images.mjs';
+import { imageJobs, imageMatrices } from '../scripts/ci-images.mjs';
 
 const expected = [
   'auto-update', 'console-editor', 'context', 'credentials', 'files', 'files-change',
@@ -38,7 +38,7 @@ test "$1" != "$FAIL"
   };
   assert.deepEqual(run('all'), expected);
   assert.deepEqual(run('parallel'), expected);
-  const jobs = imageJobs('pull_request');
+  const jobs = imageJobs();
   for (const [platform, runner] of [['amd64', 'ubuntu-latest'], ['arm64', 'ubuntu-24.04-arm']]) {
     const native = jobs.filter(job => job.platform === platform);
     assert.ok(native.every(job => job.runner === runner));
@@ -57,7 +57,14 @@ test "$1" != "$FAIL"
     assert.deepEqual(run('all', entry), expected);
     assert.deepEqual(run('parallel', entry), expected);
   }
-  for (const event of ['push', 'schedule', 'workflow_dispatch']) {
-    assert.deepEqual(imageJobs(event), jobs.filter(job => job.suite === 'smoke'));
+  assert.deepEqual(imageMatrices('branch').matrix.include, jobs);
+  const { matrix, checks } = imageMatrices('tag');
+  assert.deepEqual(checks.include, jobs);
+  assert.equal(matrix.include.length, 4);
+  for (const check of checks.include) {
+    const sources = matrix.include.filter(job => job.platform === check.platform && job.target === check.target);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].suite, 'publish');
+    assert.equal(sources[0].runner, check.runner);
   }
 });

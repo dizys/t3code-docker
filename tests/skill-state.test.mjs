@@ -170,3 +170,17 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     await assert.rejects(call(result), /did not confirm|could not save|unexpected action/);
   }
 });
+
+test("a settings file created between stat and lstat is a write conflict", async (t) => {
+  const { home } = await fixture(t);
+  const file = path.join(home, "settings.json");
+  const io = {
+    ...fs,
+    async lstat(name) {
+      await fs.writeFile(name, "{}\n", { flag: "wx" });
+      return fs.lstat(name);
+    },
+  };
+  await assert.rejects(configSnapshot(file, io, true), { code: "conflict" });
+  assert.equal((await configSnapshot(file, fs, true)).exists, true);
+});

@@ -1001,10 +1001,12 @@ html.dark .t3-setup-scrim { background: color-mix(in srgb, var(--background, #0a
     if(!item || nativePaletteRequest!==item.id)return;
     nativePaletteRequest=null;
     const dialog=document.querySelector('[data-command-palette="true"]'),started=Date.now();
+    let frames=0;
     const open=()=>{
       // T3 closes its own palette and navigates through its router. Wait for
       // that closing surface to release focus before mounting the Setup pane.
-      if(dialog?.isConnected){if(Date.now()-started<2000)requestAnimationFrame(open);return;}
+      // A stalled page uses up time without drawing, so give up only after both.
+      if(dialog?.isConnected){if(++frames<120||Date.now()-started<10000)requestAnimationFrame(open);return;}
       const current=availableNativeItems().find(current=>current.id===item.id);
       if(!isSettingsPath(location.pathname) || !current)return;
       const route=current.hash||current.route||'overview';

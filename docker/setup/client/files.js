@@ -69,6 +69,7 @@ const T3FilesUI = (() => {
     };
     const navigate=value=>go(value===roots.workspace&&places?.projects?.workspaceIsRepo?'files/path/'+F.encode(value):F.route(value,roots));
     const clearPreview=()=>{previewController?.abort();previewController=null;if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;preview=null;reveal=false;archiveInfo=null;archivePending=false;archiveEpoch++;};
+    const clearDetails=()=>{current.panelPath=null;details=null;if(sheet)sheet.close('removed');else clearPreview();};
     const stop=()=>{clearTimeout(timer);timer=null;clearTimeout(jobsTimer);jobsTimer=null;request?.abort();request=null;searchController?.abort();clearTimeout(searchTimer);epoch++;};
     const refreshPlaces=async signal=>{
       const response=await api('/files/places',{signal});if(!response.ok||!response.data)return;
@@ -98,7 +99,7 @@ const T3FilesUI = (() => {
         if(response.status!==304&&!Array.isArray(where.place==='trash'?response.data?.items:onRoot()?response.data?.projects:response.data?.entries)){error={code:'failed',message:t('The service returned an incomplete folder listing. Try again.')};return;}
         if(response.status!==304&&response.data?.path&&response.data.path!==where.path&&where.place!=='trash'){navigate(response.data.path);return;}
         error=null;if(response.status!==304){data=response.data;if(where.place==='trash'&&Array.isArray(data.items)){data.originalItems=data.items;data.items=F.groupTrash(data.items);}if(data?.projects)sortProjects(data.projects,current.sort);const valid=new Set(rows().map(rowPath));if(focusPath&&!valid.has(focusPath))focusPath=null;for(const name of current.selection)if(!valid.has(name)&&rename?.path!==name)current.selection.delete(name);
-          if(current.view!=='sizes'&&current.panelPath&&!valid.has(current.panelPath)&&current.panelPath!==where.path){current.panelPath=null;details=null;clearPreview();}
+          if(current.view!=='sizes'&&current.panelPath&&!valid.has(current.panelPath)&&current.panelPath!==where.path)clearDetails();
           if(!current.panelPath&&onRoot()&&!TABLET.matches&&rows().length){current.panelPath=rows()[0].path;current.selection.add(current.panelPath);}
 
           if(current.view==='sizes')void openSizes(true);
@@ -297,7 +298,9 @@ const T3FilesUI = (() => {
       ${details.kind==='folder'?html`<div class="tc-fd-sec"><div class="tc-fd-big"><strong>${Number.isFinite(details.bytes)?(details.partial?'≥ ':'')+bytes(details.bytes):unknownSize(details.path,true)}</strong>${Number.isFinite(details.files)?html`<span>${tn(details.files,'{count} file','{count} files')}</span>`:''}</div>${compositionBar(details.composition,details.path)}${parts?html`<div class="tc-fd-keys">${parts.map(part=>html`<span class="tc-key"><i data-part="${part.part}"></i>${part.label}</span><span></span><b>${bytes(part.bytes)}</b>`)}</div>`:html`<p class="tc-hint">${details.partial?t('Some files could not be measured.'):sizing(details.path)?t('Composition appears when measurement finishes.'):t('Measure this folder to see its composition.')}</p>`}</div>
       ${places?.capabilities?.space&&parts?.some(part=>part.part==='rebuild'&&part.bytes>0)&&!details.managed?html`<div class="tc-fd-sec">${button(t('Free {size}…',{size:bytes(parts.find(part=>part.part==='rebuild').bytes)}),'clean',{glyph:'eraser',path:details.path})}</div>`:''}${current.view==='sizes'?largestPanel():''}${current.view!=='sizes'&&details.largestFolders?.length?html`<div class="tc-fd-sec"><div class="tc-fd-label">${t('Largest folders')}<span class="tc-spacer"></span>${button(t('Sizes view'),'sizes-for',{path:details.path,cls:'tc-btn--link'})}</div><div class="tc-fd-list">${details.largestFolders.map(row=>html`<button type="button" class="tc-fd-item" data-cmd="files.open" data-path="${details.path+'/'+row.path}">${icon('folder')}<span><span>${row.path}</span></span>${bar(row,details.bytes)}<b>${bytes(row.bytes)}</b></button>`)}</div></div>`:''}
       ${git||details.threads||details.running?.length?html`<div class="tc-fd-sec"><span class="tc-fd-label">${t('{git} and activity',{git:'Git'})}</span><dl class="tc-fd-facts">${git?html`<dt>${tc('column','Branch')}</dt><dd>${git.loading?t('Reading…'):!git.available&&git.available!==undefined?t('{git} status unavailable',{git:'Git'}):html`<code>${git.branch}</code>${git.upstream?html`<span class="tc-muted">${t('→ {upstream}',{upstream:git.upstream})}</span>`:''}`}</dd>${git.available||git.available===undefined?html`<dt>${tc('column','Changes')}</dt><dd>${F.joinParts(t('{count} not committed',{count:F.rawNumber(git.changed||0)}),git.ahead?t('{count} to push',{count:F.rawNumber(git.ahead)}):'')}</dd>${git.lastCommit?html`<dt>${t('Last commit')}</dt><dd>${git.lastCommit.subject}</dd>`:''}`:''}`:''}${details.threads?html`<dt>T3 Code</dt><dd>${F.joinParts(tn(details.threads.count,'{count} thread','{count} threads'),details.threads.lastActiveAt?t('active {time}',{time:M.relTime(details.threads.lastActiveAt,Date.now())}):'')}</dd>`:''}${details.running?.some(row=>row.port)?html`<dt>${tc('status','Running')}</dt><dd>${details.running.filter(row=>row.port).map(row=>html`<a href="#ports">${t('{name} on port {port}',{name:row.label,port:row.port})}</a>`)}</dd>`:''}</dl></div>`:''}`:html`<div class="tc-fd-sec"><div class="tc-fd-label">${F.joinParts(bytes(details.bytes),details.type,Number.isFinite(details.lines)?tn(details.lines,'{count} line','{count} lines'):'')}</div>${previewMarkup()}</div>`}
-      ${details.kind!=='folder'?html`<div class="tc-fd-sec">${detailFacts()}</div>`:''}<div class="tc-fd-foot">${details.trashed?button(tc('button','Restore'),'restore',{glyph:'undo-2',path:current.panelPath,cls:'tc-btn--primary'}):details.kind==='folder'||details.target?.kind==='folder'?button(tc('button','Open'),'open',{glyph:'folder-open',path:details.target?.path||details.path,cls:'tc-btn--primary'}):details.kind!=='special'?button(tc('button','Download'),'download',{glyph:'download',path:details.path,cls:'tc-btn--primary'}):''}${!details.trashed&&places?.capabilities?.archives&&details.kind==='folder'?button(t('Download…'),'download',{glyph:'download',path:details.path}):''}${!details.trashed&&places?.capabilities?.archives&&details.name?.toLowerCase().endsWith('.zip')?button(t('Extract…'),'extract',{glyph:'folder-open',path:details.path,attrs:writeAttrs()}):''}${!details.trashed&&places?.capabilities?.change&&!writeReason()&&details.editable?button(tc('button','Edit'),'edit',{glyph:'pencil',path:details.path}):''}${!details.trashed&&places?.capabilities?.change&&!writeReason()?iconButton(t('Move to Trash'),'trash','trash-2',details.path):''}${iconButton(t('Copy path'),'copy-path','copy',details.path)}</div>`;
+      ${details.kind!=='folder'?html`<div class="tc-fd-sec">${detailFacts()}</div>`:''}
+      ${sheet?.trashError?html`<div class="tc-files-review-error" role="alert"><p>${sheet.trashError}</p></div>`:''}
+      <div class="tc-fd-foot">${details.trashed?button(tc('button','Restore'),'restore',{glyph:'undo-2',path:current.panelPath,cls:'tc-btn--primary'}):details.kind==='folder'||details.target?.kind==='folder'?button(tc('button','Open'),'open',{glyph:'folder-open',path:details.target?.path||details.path,cls:'tc-btn--primary'}):details.kind!=='special'?button(tc('button','Download'),'download',{glyph:'download',path:details.path,cls:'tc-btn--primary'}):''}${!details.trashed&&places?.capabilities?.archives&&details.kind==='folder'?button(t('Download…'),'download',{glyph:'download',path:details.path}):''}${!details.trashed&&places?.capabilities?.archives&&details.name?.toLowerCase().endsWith('.zip')?button(t('Extract…'),'extract',{glyph:'folder-open',path:details.path,attrs:writeAttrs()}):''}${!details.trashed&&places?.capabilities?.change&&!writeReason()&&details.editable?button(tc('button','Edit'),'edit',{glyph:'pencil',path:details.path}):''}${!details.trashed&&places?.capabilities?.change&&!writeReason()?iconButton(t('Move to Trash'),'trash','trash-2',details.path):''}${iconButton(t('Copy path'),'copy-path','copy',details.path)}</div>`;
     };
     const detailPanel=()=>!current?.panelOpen||TABLET.matches?'':html`<aside class="tc-group tc-fd" aria-label="${t('Details')}" data-key="files-details">${detailsBody()}</aside>`;
     // Keep the legacy English plurals generated by the original count helper.
@@ -513,7 +516,19 @@ const T3FilesUI = (() => {
       }finally{for(const value of paths)if(pending.get(value)?.id===id)pending.delete(value);paint();}
     };
     const focusName=()=>requestAnimationFrame(()=>{const field=document.getElementById('files-rename-name');if(field){field.focus();const extension=rename?.kind==='new'?-1:rename?.value.lastIndexOf('.');field.setSelectionRange(0,extension>0?extension:field.value.length);}});
-    const beginRename=async row=>{if(!row||where.place==='trash'||writeReason()||pending.has(rowPath(row)))return;if(rename){focusName();return;}rename={path:rowPath(row),value:row.name,original:row.name,kind:'rename',pending:false,error:''};current.selection=new Set([rowPath(row)]);paint();focusName();};
+    const beginRename=row=>{
+      if(!row||where.place==='trash'||writeReason()||pending.has(rowPath(row)))return;
+      if(sheet){sheet.close('rename');current.view='list';}
+      if(!rename){
+        rename={path:rowPath(row),value:row.name,original:row.name,kind:'rename',pending:false,error:''};
+        current.selection=new Set([rowPath(row)]);
+      }
+      paint();
+      // Kit keeps the list inert until both the menu and sheet finish closing.
+      if(!Kit.top()?.closed)return focusName();
+      const draft=rename;
+      const off=Kit.onModalChange(open=>{if(!open){off();if(rename===draft)focusName();}});
+    };
     const beginFolder=()=>{if(where.place==='trash'||writeReason())return;if(rename){focusName();return;}let value='New folder',index=2;const names=new Set(rows().map(row=>row.name));while(names.has(value))value='New folder '+index++;rename={path:where.path+'/.t3-new-folder-draft',value,original:value,kind:'new',pending:false,error:''};paint();focusName();};
     const saveRename=async()=>{
       const draft=rename;if(!draft||draft.pending)return;draft.pending=true;draft.error='';paint();
@@ -527,7 +542,17 @@ const T3FilesUI = (() => {
     };
     const trashRows=async selected=>{
       selected=selected.filter(Boolean);if(!selected.length||writeReason())return;if(where.place==='trash'){await dialogs.empty(selected);return;}
-      const paths=selected.map(rowPath),response=await mutate('to-trash',{paths},{quiet:true});if(response.data?.code==='no-trash-here'&&places?.capabilities?.space){if(await Kit.confirm({title:t('There’s no Trash on this filesystem'),body:t('Download these items first, or open a separate review to delete them permanently.'),confirm:t('Review permanent deletion'),tone:'danger'}))space.remove(selected);return;}if(!response.ok){Kit.toast(t('Couldn’t move these items to Trash'),{tone:'danger',detail:response.error});return;}if(response.ok){current.selection.clear();if(paths.includes(current.panelPath)){current.panelPath=null;details=null;clearPreview();sheet?.close('folder');sheet=null;}const ids=response.data.ids,undo=response.data.undo;Kit.toast(tn(paths.length,'Moved {count} item to Trash','Moved {count} items to Trash'),{detail:t('Kept for 7 days'),duration:10000,actions:[{label:tc('button','Undo'),run:async()=>{await mutate('trash/restore',{ids,undo});}},{label:t('Show Trash'),run:()=>go('files/trash')}]});paint();}
+      const paths=selected.map(rowPath),response=await mutate('to-trash',{paths},{quiet:true});
+      if(response.data?.code==='no-trash-here'&&places?.capabilities?.space){if(await Kit.confirm({title:t('There’s no Trash on this filesystem'),body:t('Download these items first, or open a separate review to delete them permanently.'),confirm:t('Review permanent deletion'),tone:'danger'}))space.remove(selected);return;}
+      if(!response.ok){
+        const message=t('Couldn’t move these items to Trash');
+        if(sheet&&paths.includes(current.panelPath)){sheet.trashError=response.error||message;sheet.render();}
+        else Kit.toast(message,{tone:'danger',detail:response.error});
+        return;
+      }
+      current.selection.clear();if(paths.includes(current.panelPath))clearDetails();
+      const {ids,undo}=response.data;
+      Kit.toast(tn(paths.length,'Moved {count} item to Trash','Moved {count} items to Trash'),{detail:t('Kept for 7 days'),duration:10000,actions:[{label:tc('button','Undo'),run:async()=>{await mutate('trash/restore',{ids,undo});}},{label:t('Show Trash'),run:()=>go('files/trash')}]});paint();
     };
     const restoreRows=async selected=>{const ids=selected.filter(Boolean).flatMap(row=>row.ids||[row.id]);if(!ids.length)return;const result=await mutate('trash/restore',{ids});if(result.ok){current.selection.clear();sheet?.close('folder');sheet=null;details=null;Kit.toast(tn(result.data.restored?.length||ids.length,'Restored {count} item','Restored {count} items'));}};
     const duplicate=async selected=>{selected=selected.filter(Boolean);if(!selected.length||writeReason())return;const response=await mutate('move',{paths:selected.map(rowPath),dest:where.path,copy:true,duplicate:true});if(response.ok&&!response.data.job)Kit.toast(tn(selected.length,'Duplicated {count} item','Duplicated {count} items'));};

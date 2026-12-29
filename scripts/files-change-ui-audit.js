@@ -92,6 +92,25 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
   }
 
   try{await visit('files/projects/acme-web/apps/web');await target.locator('[data-path$="next.config.mjs"][data-files-row]').waitFor();await fits();
+  if(width<1024){
+   const file=target.locator('[data-files-row][data-path$="/README.md"]'),sheet=target.getByRole('dialog',{name:'File details'});
+   // While the menu and sheet fade out, the file list is still inert.
+   await page.emulateMedia({reducedMotion:'no-preference'});
+   await file.click();await sheet.getByRole('button',{name:'Actions for README.md'}).click();
+   await target.getByRole('menuitem',{name:'Rename',exact:true}).click();
+   const field=target.locator('#files-rename-name');
+   await sheet.waitFor({state:'detached'});await target.locator('#files-rename-name:focus').waitFor();
+   assert.deepEqual(await field.evaluate(el=>[el.value,el.selectionStart,el.selectionEnd]),['README.md',0,6],'Rename selects only the name before the extension');
+   await page.keyboard.press('Escape');await field.waitFor({state:'detached'});
+   await page.emulateMedia({reducedMotion:'reduce'});
+   // A failed move leaves the sheet open for another try. Undo is outside it.
+   const trash=sheet.getByRole('button',{name:'Move to Trash',exact:true});
+   await page.route('**/files/to-trash',route=>route.fulfill({status:403,json:{ok:false,error:'Permission denied'}}),{times:1});
+   await file.click();await trash.click();await sheet.getByRole('alert').filter({hasText:'Permission denied'}).waitFor();
+   await trash.click();await file.waitFor({state:'detached'});
+   assert.equal(await sheet.count(),0,'moving the file to Trash closes its details');
+   await target.getByRole('button',{name:'Undo',exact:true}).click();await file.waitFor();
+  }
   // Only a real file drag exposes the upload target, and leaving clears it.
   const drag=await target.evaluateHandle(()=>{const value=new DataTransfer();value.items.add(new File(['fixture'],'drag-only.txt'));return value;});
   const grid=target.locator('#files-browser [role="grid"]').first();

@@ -50,6 +50,8 @@ const T3GatewayEditor = (() => {
         // Fixed at opening: a window that reloaded mustn't save what it read before that.
         revision: ctx.revision(), stale: false,
         provider: null, listOpen: false, option: 0, asAddress: false,
+        // `held`: the key was entered for another destination, so it waits for a press. `choice` counts destinations chosen.
+        held: false, choice: 0,
         managementKey: '', limitsOpen: limits, refusedKeys: new Set(), replacingLimits: limits, allowPrivate: false,
       };
       if (replaceKey) view.keySource = 'type';
@@ -60,7 +62,7 @@ const T3GatewayEditor = (() => {
       // ---- one field for a provider's name or an address --------------------------
       const searching = () => !editing && S.cardOf(view.preset) === 'custom';
       /** Typed, but neither a provider nor an address yet. */
-      const unresolved = () => searching() && !view.asAddress && S.isWord(view.url);
+      const unresolved = () => searching() && !view.asAddress && !S.isAddress(view.url) && (S.isWord(view.url) || matches().rows.length > 0);
       /** One word can name a container on this network. Two can't. */
       const couldBeHost = () => S.isWord(view.url) && !/\s/.test(view.url.trim());
       const matches = () => S.findProviders(directory.providers, view.url);
@@ -69,7 +71,7 @@ const T3GatewayEditor = (() => {
         if (!searching() || !view.listOpen || view.asAddress || !view.url.trim() || S.isAddress(view.url)) return null;
         const { rows, more } = matches();
         if (!rows.length && !S.isWord(view.url)) return null;
-        return { rows, more, options: [...rows.map(row => row.provider), ...(couldBeHost() ? [null] : [])] };
+        return { rows, more, options: [...rows.map(row => row.provider), ...(/\s/.test(view.url.trim()) ? [] : [null])] };
       };
       /** Enter takes the first match for a word. Something with a dot may be an address, so only in full. */
       const firstOption = () => {
@@ -77,8 +79,10 @@ const T3GatewayEditor = (() => {
         if (!rows.length) return couldBeHost() && directory.state === 'ready' ? 0 : -1;
         return S.isWord(view.url) || S.exactProvider(directory.providers, view.url) === rows[0].provider ? 0 : -1;
       };
+      /** A key entered for one place never follows to another on its own, not even from a test or an add already under way. */
+      const newDestination = () => { view.choice++; view.held = keyed(); };
       const chooseProvider = (provider, { focus = true } = {}) => {
-        view.listOpen = false; view.asAddress = false; view.provider = provider;
+        view.listOpen = false; view.asAddress = false; view.provider = provider; newDestination();
         view.url = provider.url ?? ''; view.urlTouched = false; view.allowPrivate = false;
         view.preset = provider.url ? S.presetAt(provider.url) : 'custom'; view.presetTouched = true;
         view.result = null; view.tested = ''; view.errors = {}; view.error = null; paint();
@@ -88,7 +92,7 @@ const T3GatewayEditor = (() => {
         Kit.announce(provider.url ? t('Address filled in for {name}.', { name: provider.name }) : t('{site} has no address for {name}.', { site: 'models.dev', name: provider.name }));
       };
       const useAsAddress = () => { view.listOpen = false; view.asAddress = true; view.provider = null; view.errors = {}; paint(); testWhenReady(); };
-      const chooseOption = index => { const found = listing(); if (!found || index < 0 || index >= found.options.length) return false; const provider = found.options[index]; if (provider) chooseProvider(provider); else useAsAddress(); return true; };
+      const chooseOption = index => { const found = listing(); if (!found || !Number.isInteger(index) || index < 0 || index >= found.options.length) return false; const provider = found.options[index]; if (provider) chooseProvider(provider); else useAsAddress(); return true; };
       const askForProvider = () => { view.errors = { url: t('Choose a provider from the list, or enter a full address.') }; paint(); };
 
       const suggested = () => {
@@ -133,7 +137,7 @@ const T3GatewayEditor = (() => {
       const pickPreset = id => {
         if (S.cardOf(view.preset) === id) return;
         const previous = S.presetOf(view.preset), next = S.presetOf(id), searched = unresolved();
-        view.preset = id; view.presetTouched = true; view.provider = null; view.listOpen = false; view.asAddress = false;
+        view.preset = id; view.presetTouched = true; view.provider = null; view.listOpen = false; view.asAddress = false; newDestination();
         // Only replace an address that came from the last preset.
         if (!view.urlTouched || searched || view.url === (previous?.url ?? '')) { view.url = next.url; view.urlTouched = false; view.allowPrivate = false; }
         else view.asAddress = true;
@@ -145,6 +149,7 @@ const T3GatewayEditor = (() => {
         if (view.testing) return view.testing;
         if (unresolved()) { view.listOpen = true; view.option = firstOption(); askForProvider(); view.layer.panel.querySelector('#gw-url')?.focus({ preventScroll: true }); return Promise.resolve(null); }
         const asked = signature();
+        view.held = false;
         view.busy = 'test'; view.result = null; view.errors = {}; view.error = null; paint();
         view.testing = ctx.api('/gateways/test', { body: { url: view.url, ...keyNow(), ...(view.allowPrivate ? { allowPrivateHost: true } : {}), ...(view.id ? { id: view.id } : {}) } }).then(response => {
           view.busy = null; view.testing = null;
@@ -174,7 +179,7 @@ const T3GatewayEditor = (() => {
       };
       /** Test once there's enough to test. An address alone would only report that it needs a key. */
       const testWhenReady = () => {
-        if (view.busy || !view.url.trim() || !untested() || unresolved()) return;
+        if (view.busy || view.held || !view.url.trim() || !untested() || unresolved()) return;
         if (!keyed() && (view.provider || presetNow()?.id !== 'custom')) return;
         void runTest();
       };
@@ -219,15 +224,16 @@ const T3GatewayEditor = (() => {
       };
       const save = async ({ anyway = false } = {}) => {
         if (!canSubmit()) return;
-        const nameOnly = editing && !connectionChanged();
+        const nameOnly = editing && !connectionChanged(), { choice } = view;
         if (!nameOnly && !anyway) {
           let result = view.testing ? await view.testing : untested() ? await runTest() : view.result;
+          if (view.choice !== choice) return;
           // Waiting on a test of something since changed: the changed version decides.
           if (!result && active === view && !view.error && !Object.keys(view.errors).length && untested()) result = await runTest();
           if (!result?.ok) return;
         }
         // Anything could have changed while that test ran.
-        if (active !== view || !canSubmit()) return;
+        if (active !== view || view.choice !== choice || !canSubmit()) return;
         view.busy = 'save'; view.error = null; paint();
         const response = editing
           ? await ctx.api('/gateways/save', { body: { id: view.id, revision: view.revision, gateway: { url: view.url, name: nameNow(), preset: view.preset }, ...keyNow(), ...limitsNow(), ...(view.allowPrivate ? { allowPrivateHost: true } : {}) } })
@@ -242,7 +248,7 @@ const T3GatewayEditor = (() => {
         if (response.data.limitsStopped) Kit.toast(t('Limits stopped for {name}', { name }), { detail: t('Its management key was checked at the old address. Set it up again to bring them back.') });
       };
       const useSuggestion = url => { view.url = url; view.urlTouched = true; view.allowPrivate = false; view.result = null; paint(); void runTest(); };
-      const pickSavedKey = button => Kit.menu(button, { label: t('Saved keys'), head: t('Saved in the Vault'), items: ctx.keys().map(entry => ({ label: entry.id, icon: 'key-round', run: () => { view.keySource = 'vault'; view.credentialId = entry.id; view.key = ''; view.result = null; paint(); testWhenReady(); } })) });
+      const pickSavedKey = button => Kit.menu(button, { label: t('Saved keys'), head: t('Saved in the Vault'), items: ctx.keys().map(entry => ({ label: entry.id, icon: 'key-round', run: () => { view.keySource = 'vault'; view.held = false; view.credentialId = entry.id; view.key = ''; view.result = null; paint(); testWhenReady(); } })) });
 
       // ---- the form --------------------------------------------------------------
       const field = (id, label, input, hint, error) => html`<div class="tc-form-field" data-key="gw-field-${id}"><label class="tc-label" for="gw-${id}">${label}</label>${input}${error ? html`<p class="tc-hint tc-hint--err" role="alert">${error}</p>` : hint ? html`<p class="tc-hint">${hint}</p>` : ''}</div>`;
@@ -255,9 +261,9 @@ const T3GatewayEditor = (() => {
         const note = found.rows.length ? '' : directory.state === 'loading' ? html`<div class="tc-combobox-note" role="status"><span class="tc-spinner" aria-hidden="true"></span>${t('Loading providers…')}</div>`
           : html`<div class="tc-combobox-note" role="status">${directory.state === 'failed' ? t('The provider list didn’t load. Paste the address instead.') : t('No provider matches “{query}”. Paste its address instead.', { query: view.url.trim() })}</div>`;
         const foot = found.more ? tn(found.more, '{count} more match. Keep typing.', '{count} more matches. Keep typing.') : t('Names and addresses from {site}, not checked by Setup.', { site: 'models.dev' });
-        return html`<div class="tc-gw-suggest" data-key="gw-suggest">${note}<ul class="tc-listbox" id="gw-providers" role="listbox" aria-label="${t('Providers')}">${found.options.map((provider, index) => provider
+        return html`<div class="tc-gw-suggest" data-key="gw-suggest">${note}${!found.options.length ? '' : html`<ul class="tc-listbox" id="gw-providers" role="listbox" aria-label="${t('Providers')}">${found.options.map((provider, index) => provider
           ? option(index, 'gw-provider-' + provider.id, html`<span class="tc-truncate">${marked(found.rows[index])}</span><span class="${'tc-option-meta' + (provider.url ? ' tc-mono' : '')}">${provider.url ? found.rows[index].host : t('No address listed')}</span>`)
-          : option(index, 'gw-provider-address', html`<span class="tc-truncate">${t('Use “{text}” as an address', { text: view.url.trim() })}</span>`))}</ul>${found.rows.length ? html`<p class="tc-gw-suggest-foot">${foot}</p>` : ''}</div>`;
+          : option(index, 'gw-provider-address', html`<span class="tc-truncate">${t('Use “{text}” as an address', { text: view.url.trim() })}</span>`))}</ul>`}${found.rows.length ? html`<p class="tc-gw-suggest-foot">${foot}</p>` : ''}</div>`;
       };
       const providerHint = () => {
         const provider = view.provider;
@@ -269,7 +275,7 @@ const T3GatewayEditor = (() => {
       };
       const searchField = () => {
         const found = listing();
-        return html`<div class="tc-form-field tc-gw-search" data-key="gw-field-url"><label class="tc-label" for="gw-url">${t('Provider or address')}</label><div class="tc-gw-search-box"><input class="tc-input" id="gw-url" data-gw-field="url" data-key="gw-url" type="text" role="combobox" aria-autocomplete="list" aria-expanded="${String(Boolean(found))}" aria-controls="gw-providers"${found && view.option >= 0 ? html` aria-activedescendant="gw-option-${view.option}"` : ''} aria-describedby="gw-url-hint" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="${t('Name or https://…')}"${view.errors.url ? raw(' aria-invalid="true"') : ''}${disabled(view.busy === 'save')}>${found ? providerList(found) : ''}</div>${view.errors.url ? html`<p class="tc-hint tc-hint--err" id="gw-url-hint" role="alert">${view.errors.url}</p>` : html`<p class="tc-hint" id="gw-url-hint">${view.result?.notes?.[0] || providerHint() || t('Agents reach it from inside this container.')}</p>`}</div>`;
+        return html`<div class="tc-form-field tc-gw-search" data-key="gw-field-url"><label class="tc-label" for="gw-url">${t('Provider or address')}</label><div class="tc-gw-search-box"><input class="tc-input" id="gw-url" data-gw-field="url" data-key="gw-url" type="text" role="combobox" aria-autocomplete="list" aria-expanded="${String(Boolean(found?.options.length))}" aria-controls="gw-providers"${found && view.option >= 0 ? html` aria-activedescendant="gw-option-${view.option}"` : ''} aria-describedby="gw-url-hint" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="${t('Name or https://…')}"${view.errors.url ? raw(' aria-invalid="true"') : ''}${disabled(view.busy === 'save')}>${found ? providerList(found) : ''}</div>${view.errors.url ? html`<p class="tc-hint tc-hint--err" id="gw-url-hint" role="alert">${view.errors.url}</p>` : html`<p class="tc-hint" id="gw-url-hint">${view.result?.notes?.[0] || providerHint() || t('Agents reach it from inside this container.')}</p>`}</div>`;
       };
       const addressField = () => searching() ? searchField() : field('url', tc('field', 'Address'),
         html`<input class="tc-input tc-input--mono" id="gw-url" data-gw-field="url" data-key="gw-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="http://gateway:8317"${view.errors.url ? raw(' aria-invalid="true"') : ''}${disabled(view.busy === 'save')}>`,
@@ -381,6 +387,7 @@ const T3GatewayEditor = (() => {
           if (view.provider?.url || S.isWord(view.url)) view.provider = null;
           if (searching()) { view.preset = 'custom'; view.listOpen = true; view.option = firstOption(); }
         }
+        if (name === 'url' || name === 'key') view.held = false;
         if (name === 'name') view.nameTouched = true;
         if (name === 'managementKey') { delete view.errors.managementKey; delete view.errors.managementHint; }
         if ((name === 'url' || name === 'key') && view.result && untested()) { view.result = null; view.errors = {}; view.error = null; }
@@ -400,7 +407,7 @@ const T3GatewayEditor = (() => {
         }
         if (event.target.id === 'gw-url' || event.target.id === 'gw-key') testWhenReady();
         if (event.target.matches('[data-gw-private]')) {
-          view.allowPrivate = event.target.checked;
+          view.allowPrivate = event.target.checked; view.held = false;
           view.result = null; view.tested = ''; view.errors = {};
           paint(); testWhenReady(); return;
         }
@@ -427,13 +434,14 @@ const T3GatewayEditor = (() => {
           const found = listing();
           if (!found) return;
           event.preventDefault();
+          if (!found.options.length) { paint(); return; }
           const count = found.options.length, step = event.key === 'ArrowDown' ? 1 : -1;
           view.option = !wasOpen ? Math.max(0, firstOption()) : view.option < 0 ? (step > 0 ? 0 : count - 1) : (view.option + step + count) % count;
           paint();
           panel.querySelector('#gw-option-' + view.option)?.scrollIntoView({ block: 'nearest' });
         } else if (event.key === 'Enter' && chooseOption(view.option)) event.preventDefault();
       });
-      panel.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void save(); } });
+      panel.addEventListener('keydown', event => { if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void save(); } });
       panel.addEventListener('submit', event => { event.preventDefault(); void save(); });
       panel.addEventListener('click', event => {
         const option = event.target.closest('[data-gw-option]');

@@ -6,6 +6,7 @@
 // filled in, and only in the shape agents build on: a bare host or one ending
 // in /v1. The rest stay findable, with their docs to copy an address from.
 
+import { isIP } from 'node:net';
 import { isPrivate, parseAddress } from './address.mjs';
 
 /** The length a gateway's name may have, since a provider's name becomes one. */
@@ -16,7 +17,9 @@ const publicHttps = value => {
   if (typeof value !== 'string' || value.length > MAX_URL || /[\s${}]/.test(value)) return null;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && !isPrivate(url.hostname) ? url : null;
+    const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    // A company is found at a name. A bare IP has no place here, however it's written.
+    return url.protocol === 'https:' && !url.username && !url.password && !isIP(host) && !isPrivate(host) ? url : null;
   } catch { return null; }
 };
 

@@ -17,7 +17,7 @@ test('only a public https address agents can build on is ever filled in', () => 
   assert.equal(hostedAddress('https://api.example.com/v1/'), 'https://api.example.com');
   assert.equal(hostedAddress('https://api.example.com'), 'https://api.example.com');
   for (const bad of [null, 5, '', 'http://api.example.com/v1', 'http://127.0.0.1:1234/v1', 'https://127.0.0.1/v1', 'https://10.0.0.4/v1', 'https://169.254.169.254/v1', 'https://localhost/v1',
-    'https://proxy/v1', 'https://nas.local/v1', 'https://user:pass@api.example.com/v1', 'https://${HOST}/v1', 'https://api.example.com/v3', 'https://api.example.com/v1/solar', 'https://api.example.com/v1?key=x', 'javascript:alert(1)']) assert.equal(hostedAddress(bad), null, String(bad));
+    'https://proxy/v1', 'https://localhost./v1', 'https://proxy.internal./v1', 'https://[::ffff:192.168.1.1]/v1', 'https://8.8.8.8/v1', 'https://my_proxy/v1', 'https://nas.local/v1', 'https://user:pass@api.example.com/v1', 'https://${HOST}/v1', 'https://api.example.com/v3', 'https://api.example.com/v1/solar', 'https://api.example.com/v1?key=x', 'javascript:alert(1)']) assert.equal(hostedAddress(bad), null, String(bad));
 });
 
 test('a list with names only, from an older image or offline, is not a list yet', () => {

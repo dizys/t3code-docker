@@ -15,7 +15,8 @@ const BARE_ENDPOINT = /\/(?:chat\/completions|messages|responses)$/i;
 // that counts those toward locking this server out.
 const MANAGEMENT = /\/(?:v\d+\/management(?:\/.*)?|management\.html)$/i;
 
-const stripBrackets = host => host.replace(/^\[|\]$/g, '');
+// A trailing dot is the same host, so `localhost.` must not read as a public name.
+const stripBrackets = host => host.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
 const ipv6 = host => isIP(host) === 6 ? new URL(`http://[${host}]/`).hostname.slice(1, -1) : null;
 
 export function isLoopback(hostname) {
@@ -44,10 +45,10 @@ export function isMetadataIp(ip) {
   return canonical === 'fd00:ec2::254';
 }
 
-/** A Compose service name or LAN host: no dot, no colon, just letters, digits and dashes. */
+/** A Compose service name or LAN host, `my_proxy` included: anything with no dot and no colon. */
 export function isSingleLabel(hostname) {
   const host = stripBrackets(String(hostname ?? '').toLowerCase());
-  return /^[a-z0-9-]+$/i.test(host);
+  return /^[^.:]+$/.test(host);
 }
 
 /** Addresses that need an explicit "Private host" tick before a key goes near them. */
@@ -82,7 +83,7 @@ export function isPrivate(hostname) {
   const host = stripBrackets(String(hostname ?? '').toLowerCase());
   if (isLoopback(host) || isBlockedIp(host)) return true;
   // A single label is a Compose service name or a LAN host.
-  if (/^[a-z0-9-]+$/.test(host) || /\.(?:local|internal|lan|home|test|ts\.net)$/.test(host)) return true;
+  if (isSingleLabel(host) || /\.(?:local|internal|lan|home|test|ts\.net)$/.test(host)) return true;
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
   if (ipv4) {
     const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
@@ -91,6 +92,9 @@ export function isPrivate(hostname) {
   // IPv6 unique local addresses. The colon matters: fd-proxy.example.com is a public name.
   return /^f[cd][0-9a-f]{2}:/.test(host);
 }
+
+/** The host as typed. `1234` is a single word here, and only becomes 0.0.4.210 once parsed. */
+const typedHost = text => text.replace(SCHEME, '').split(/[/:?#]/)[0];
 
 const assumedScheme = text => {
   const host = text.split(/[/:]/)[0];
@@ -127,7 +131,7 @@ export function parseAddress(input, options = {}) {
     return { ok: false, code: 'metadata-host', hostname, host: parsed.host,
       error: `“${hostname}” is a cloud metadata address. A gateway can never use it.` };
   }
-  if (!allowPrivateHost && needsPrivateConfirm(hostname)) {
+  if (!allowPrivateHost && (needsPrivateConfirm(hostname) || isSingleLabel(typedHost(text)))) {
     return { ok: false, code: 'private-host', hostname, host: parsed.host,
       error: `“${hostname}” looks like a private host. Confirm that you trust this address with your credentials.` };
   }

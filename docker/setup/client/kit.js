@@ -317,6 +317,8 @@ const Kit = (() => {
     const layer = top();
     if (!layer) return;
     if (layer.closed) { e.preventDefault(); e.stopPropagation(); return; }
+    // Escape and Tab belong to an input method while it is composing.
+    if (e.isComposing) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();

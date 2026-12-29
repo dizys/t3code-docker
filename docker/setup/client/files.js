@@ -533,8 +533,16 @@ const T3FilesUI = (() => {
     const beginFolder=()=>{if(where.place==='trash'||writeReason())return;if(rename){focusName();return;}let value='New folder',index=2;const names=new Set(rows().map(row=>row.name));while(names.has(value))value='New folder '+index++;rename={path:where.path+'/.t3-new-folder-draft',value,original:value,kind:'new',pending:false,error:''};paint();focusName();};
     const saveRename=async()=>{
       const draft=rename;if(!draft||draft.pending)return;draft.pending=true;draft.error='';paint();
+      const selected=[...current.selection].join('\n'),shown=current.panelPath;
       const response=await mutate(draft.kind==='new'?'mkdir':'rename',draft.kind==='new'?{parent:where.path,name:draft.value}:{path:draft.path,name:draft.value},{quiet:true,refresh:false});if(rename!==draft)return;draft.pending=false;
-      if(response.ok){rename=null;current.selection=new Set([response.data.path]);current.panelPath=response.data.path;await reload();Kit.announce(draft.kind==='new'?t('Folder created'):t('Renamed to {name}',{name:draft.value}));}else{draft.error=response.error||t('The name could not be saved. Check the folder and try again.');paint();focusName();}
+      if(response.ok){
+        rename=null;const saved=response.data.path;
+        // Whatever was picked while the name was being saved stays picked.
+        if([...current.selection].join('\n')===selected){current.selection=new Set([saved]);if([null,shown].includes(current.panelPath))current.panelPath=saved;}
+        else if(current.selection.delete(draft.path))current.selection.add(saved);
+        if(current.panelPath===draft.path)current.panelPath=saved;
+        await reload();Kit.announce(draft.kind==='new'?t('Folder created'):t('Renamed to {name}',{name:draft.value}));
+      }else{draft.error=response.error||t('The name could not be saved. Check the folder and try again.');paint();focusName();}
     };
     const newFile=async()=>{
       if(where.place==='trash'||writeReason())return;const folder=where.path;

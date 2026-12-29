@@ -39,6 +39,21 @@ const variants=[['desktop',1440,900],['compact',1280,800],['tablet',834,1112],['
   try{
    await visit('files');await target.locator('[data-cmd="files.clean"]').first().click();await target.locator('[data-clean-item]').first().waitFor();assert(await target.locator('[data-clean-project]').first().evaluate(el=>el.indeterminate));assert.equal(await target.locator('[data-clean-item]:disabled').count(),1);await fits();await shot('clean');
    const first=target.locator('[data-clean-item]:not([disabled])').first(),id=await first.getAttribute('data-clean-item');await first.uncheck();await mutate();await target.locator('[data-clean-start]').click();await target.locator('[data-clean-review]').waitFor();await fits();await shot('clean-stale');await target.locator('[data-clean-review]').click();await target.locator('[data-clean-start]:not([disabled])').waitFor();assert.equal(await target.locator('[data-clean-item='+JSON.stringify(id)+']').isChecked(),false);
+   // Only an individual choice can include a possible checkout. The project
+   // box can still clear that choice, even when there are no ordinary folders.
+   const folder=name=>target.locator('.tc-files-clean-item').filter({hasText:name}).locator('[data-clean-item]');
+   const mixed=target.locator('[data-clean-project="/workspace/ml-experiments"]'),env=folder('.venv'),cache=folder('__pycache__');
+   await target.locator('[data-clean-expand="/workspace/ml-experiments"]').click();
+   assert.equal(await env.isChecked(),false);assert(await cache.isChecked());
+   assert.match(await target.locator('.tc-files-clean-item').filter({hasText:'.venv'}).innerText(),/May contain a Git repository\. Commits and edits that exist only there would be lost\./);
+   await mixed.click();assert.equal(await cache.isChecked(),false);
+   await mixed.click();assert(await cache.isChecked());assert.equal(await env.isChecked(),false);
+   await env.check();await mixed.click();assert.equal(await env.isChecked(),false);assert.equal(await cache.isChecked(),false);
+   const all=target.locator('[data-clean-project="/workspace/infra"]'),module=folder('.terraform');
+   await target.locator('[data-clean-expand="/workspace/infra"]').click();
+   assert(await all.isDisabled());assert.equal(await module.isChecked(),false);
+   await module.check();assert(await all.isChecked());await all.click();assert.equal(await module.isChecked(),false);assert(await all.isDisabled());
+   await fits();checks++;
    // Observe the request at the fixture boundary, including delayed transport;
    // neither the Setup mount prefix nor a fixed sleep determines submission.
    let release,entered;

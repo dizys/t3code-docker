@@ -1475,6 +1475,7 @@
   "Manual only": "Manual only",
   "Matches the shared server": "Matches the shared server",
   "Matching tools": "Matching tools",
+  "May contain a Git repository. Commits and edits that exist only there would be lost.": "May contain a Git repository. Commits and edits that exist only there would be lost.",
   "Measure again": "Measure again",
   "Measure storage again": "Measure storage again",
   "Measure this folder again to include newer build output.": "Measure this folder again to include newer build output.",

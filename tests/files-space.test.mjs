@@ -17,6 +17,31 @@ test('cleanup reviews only verified build output, and a newly tracked file inval
  await f.git.command(project,['add','-f','node_modules/keep-until-reviewed']);await assert.rejects(f.cleanup.clean({token:preview.token,ids:[preview.projects[0].items[0].id]}),{code:'stale'});assert.equal(await fs.readFile(path.join(candidate,'keep-until-reviewed'),'utf8'),'output');
  const next=await f.cleanup.cleanPreview({path:project});assert.equal(next.projects.length,0);assert.match(next.kept[0].reason,/Git tracks/);
 });
+test('a nested Git checkout invalidates an earlier cleanup review and needs an explicit choice',async t=>{
+ const f=await setup(t),project=path.join(f.workspace,'shop'),vendor=path.join(project,'vendor'),dependency=path.join(vendor,'acme','tax');
+ await fs.mkdir(dependency,{recursive:true});await fs.mkdir(path.join(project,'node_modules'));
+ await f.git.command(project,['init','-q']);await fs.writeFile(path.join(project,'.gitignore'),'vendor/\nnode_modules/\n');
+ await fs.writeFile(path.join(dependency,'rate.php'),'local edit');f.values.set(vendor,8192);
+ const before=await f.cleanup.cleanPreview({path:project}),item=before.projects[0].items.find(row=>row.path==='vendor');
+ await f.git.command(dependency,['init','-q']);await f.git.command(dependency,['add','rate.php']);
+ const after=await f.cleanup.cleanPreview({path:project}),items=after.projects[0].items,vendorItem=items.find(row=>row.path==='vendor');
+ assert.equal(item.checked,true);assert.equal(vendorItem.checkout,true);assert.equal(vendorItem.checked,false);
+ assert.equal(items.find(row=>row.path==='node_modules').checked,true);
+ await assert.rejects(f.cleanup.clean({token:before.token,ids:[item.id]}),{code:'stale'});
+ assert.equal(await fs.readFile(path.join(dependency,'rate.php'),'utf8'),'local edit');
+ const action=await f.cleanup.clean({token:after.token,ids:[vendorItem.id]}),job=await f.jobs.settled(action.job);
+ assert.equal(job.state,'done',job.error);await assert.rejects(fs.stat(vendor),{code:'ENOENT'});
+});
+test('an unreadable folder leaves only its own cleanup candidate unchecked',{skip:process.getuid?.()===0},async t=>{
+ const f=await setup(t),project=path.join(f.workspace,'shop'),closed=path.join(project,'build','closed');
+ await fs.mkdir(closed,{recursive:true});await fs.mkdir(path.join(project,'node_modules'));
+ await f.git.command(project,['init','-q']);await fs.writeFile(path.join(project,'.gitignore'),'build/\nnode_modules/\n');
+ await fs.chmod(closed,0);
+ const review=await f.cleanup.cleanPreview({path:project}).finally(()=>fs.chmod(closed,0o700));
+ const items=review.projects[0].items,build=items.find(row=>row.path==='build');
+ assert.equal(build.checkout,true);assert.equal(build.checked,false);
+ assert.equal(items.find(row=>row.path==='node_modules').checked,true);
+});
 test('in-use and unknown activity remain unchecked; successful cleanup consumes its review and isolates removals',async t=>{
  const f=await setup(t),project=path.join(f.workspace,'project'),candidate=path.join(project,'node_modules');await fs.mkdir(candidate,{recursive:true});await fs.writeFile(path.join(project,'package.json'),'{}');f.values.set(candidate,8192);
  f.setProcesses({complete:false,processes:[]});let preview=await f.cleanup.cleanPreview({path:project});assert.equal(preview.projects[0].items[0].checked,false);await assert.rejects(f.cleanup.clean({token:preview.token,ids:[preview.projects[0].items[0].id]}),{code:'in-use'});

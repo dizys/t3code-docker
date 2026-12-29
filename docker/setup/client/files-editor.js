@@ -54,16 +54,20 @@ const T3FilesEditor=(()=>{
     };
     const schedule=view=>{clearTimeout(view.timer);if(alive(view))view.timer=setTimeout(()=>void poll(view),5000);};
     const apply=(view,data)=>{view.read=true;view.text=data.text.replace(/\r\n/g,'\n');view.saved=view.text;view.etag=data.etag;view.eol=data.eol||'lf';view.secret=data.secret||view.secret;view.phase='ready';view.exists=true;view.error='';view.conflict=null;rebuild(view);};
+    // The user may type or save a new version while a read is in flight. Never load over that.
+    const unchangedSince=view=>{const {path,text,etag}=view;return ()=>alive(view)&&!busy()&&view.path===path&&view.text===text&&view.etag===etag;};
     const load=async view=>{
-      const controller=new AbortController();view.controller?.abort();view.controller=controller;
+      const controller=new AbortController(),unchanged=unchangedSince(view);view.controller?.abort();view.controller=controller;
       const response=await api('/files/read?'+new URLSearchParams({path:view.path,edit:'1'}),{signal:controller.signal});if(!alive(view))return;
+      if(!unchanged()){schedule(view);return;}
       if(!response.ok||response.data?.kind!=='text'||typeof response.data.text!=='string'||response.data.truncated){view.phase='error';view.error=response.error||t('This is a binary, unsupported or oversized file. Download it instead.');}else apply(view,response.data);
       paint(view);schedule(view);
     };
     const poll=async view=>{
       if(!alive(view))return;if(document.hidden||dirty()||busy()||!view.read){schedule(view);return;}
+      const unchanged=unchangedSince(view);
       const response=await api('/files/read?'+new URLSearchParams({path:view.path,edit:'1'}),{headers:{'If-None-Match':view.etag},signal:view.controller?.signal});
-      if(alive(view)&&response.ok&&response.status!==304&&response.data?.kind==='text'&&typeof response.data.text==='string'){apply(view,response.data);view.notice=t('Reloaded: the file changed on disk');paint(view);}schedule(view);
+      if(unchanged()&&response.ok&&response.status!==304&&response.data?.kind==='text'&&typeof response.data.text==='string'){apply(view,response.data);view.notice=t('Reloaded: the file changed on disk');paint(view);}schedule(view);
     };
     const save=async(view,mode='save')=>{
       if(!alive(view)||busy()||!view.read)return;

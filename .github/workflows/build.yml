@@ -160,7 +160,14 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.pr-native.outputs.matrix || needs.native-runtime.outputs.matrix) }}
     steps:
-      - *checkout
+      - &build-checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -255,7 +262,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.scope.outputs.images) }}
     steps: &image-steps
-      - *checkout
+      - *build-checkout
       # Docker builds and agent lifecycle installs need the same runner disk.
       # These host SDKs are unused: all product tools run inside the image.
       - &disk
@@ -471,7 +478,7 @@ jobs:
       NIGHTLY: ${{ needs.native-runtime.outputs.nightly }}
       VARIANT: ${{ matrix.target }}
     steps:
-      - *checkout
+      - *build-checkout
       - *disk
       - *slug
       - *login

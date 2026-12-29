@@ -49,9 +49,14 @@ jobs:
       bundled: ${{ steps.plan.outputs.bundled }}
       nightly: ${{ steps.plan.outputs.nightly }}
     steps:
-      - uses: actions/checkout@v4
+      - &native-checkout
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -82,9 +87,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - *native-checkout
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -135,9 +138,7 @@ jobs:
       group: native-runtime-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - *native-checkout
       - uses: ./.github/actions/publish-native
         with:
           versions: ${{ needs.plan.outputs.versions }}

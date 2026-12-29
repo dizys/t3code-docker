@@ -73,7 +73,9 @@ const T3FilesEditor=(()=>{
       if(!alive(view)||busy()||!view.read)return;
       if(mode==='overwrite'&&!await Kit.confirm({title:t('Overwrite the version on disk?'),body:t('Your edit will replace the current text. You can save a copy to keep both versions.'),confirm:t('Overwrite theirs'),tone:'danger'}))return;
       view.phase='saving';view.error='';paint(view);
-      const text=(view.bom?'\ufeff':'')+(view.eol==='crlf'?view.text.replace(/\n/g,'\r\n'):view.text),response=await request('write',{path:view.path,text,etag:view.etag,mode:view.exists?mode:'create'},{quiet:true,refresh:false});if(!alive(view))return;
+      const body=view.eol==='crlf'?view.text.replace(/\n/g,'\r\n'):view.text;
+      const text=(view.bom?'\ufeff':'')+body;
+      const response=await request('write',{path:view.path,text,etag:view.etag,mode:view.exists?mode:'create'},{quiet:true,refresh:false});if(!alive(view))return;
       view.phase='ready';
       if(response.ok&&typeof response.data?.etag==='string'){
         view.path=response.data.path||view.path;view.saved=view.text;view.etag=response.data.etag;view.exists=true;view.conflict=null;view.notice=mode==='copy'?t('Saved as {name}',{name:F.basename(view.path)}):tc('status','Saved');await refresh();Kit.announce(view.notice);

@@ -11,6 +11,7 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
  try{const cases=(process.env.T3_FILES_UI_THEMES?.split(',')||['light','dark']).flatMap(theme=>variants.filter(([variant])=>!subset||subset.includes(variant)).map(variant=>[theme,...variant]));
  await runCases(cases,async([theme,variant,width,height],scope)=>{
   const context=await scope.context(browser, {viewport:{width,height},colorScheme:theme,reducedMotion:'reduce'}),page=await context.newPage(),fixture=createFilesFixtures(),errors=[],mutations=[];let hold=null,lostFinish=false,extraJobs=[];
+  await page.clock.install();
   await context.addInitScript(()=>{
    const moved=event=>{const el=event.target===document?window:event.target;window.__fileMenuMove={type:event.type,target:el===window?'window':el.id||el.className||el.tagName,offset:el===window?[scrollX,scrollY]:[el.scrollLeft,el.scrollTop]};};
    addEventListener('scroll',moved,true);addEventListener('resize',moved);
@@ -99,9 +100,20 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
   assert.equal(await target.locator('.tc-files-drop').count(),0,'leaving a file drag clears its target');await drag.dispose();
   // Native textarea draft survives a refresh; conflict comparison never drops it.
   if(width<1024){await target.locator('[data-path$="next.config.mjs"][data-files-row]').click();await target.getByRole('button',{name:'Edit',exact:true}).click();}else await target.locator('[data-path$="next.config.mjs"][data-files-row]').dblclick();await target.locator('[data-files-editor-text]').waitFor();
-  const edit=target.locator('[data-files-editor-text]');await edit.fill('// My edit\nexport default { strict: true };');
+  const edit=target.locator('[data-files-editor-text]'),draft='// My edit\nexport default { strict: true };';
   await fixture.respond('POST',new URL('http://fixture/files/write'),{path:'/workspace/acme-web/apps/web/next.config.mjs',text:'// Outside edit\nexport default {};',mode:'overwrite'});
-  await target.locator('[data-editor-save]').click();await target.getByText('next.config.mjs changed on disk while you were editing',{exact:true}).waitFor();assert.equal(await edit.inputValue(),'// My edit\nexport default { strict: true };');await fits();await shot('editor-conflict');
+  // Start typing after the editor checks for changes but before the read returns.
+  const gate=Promise.withResolvers();
+  hold={route:'/files/read',promise:gate.promise};
+  const [poll]=await Promise.all([
+   page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/files/read')&&req.headers()['if-none-match']),
+   page.clock.fastForward(5200),
+  ]);
+  try{await edit.fill(draft);}finally{gate.resolve();hold=null;}
+  const response=await poll.response();
+  assert.equal(response.status(),200);await response.finished();await settle();
+  assert.equal(await edit.inputValue(),draft,'a late file refresh must keep the new draft');
+  await target.locator('[data-editor-save]').click();await target.getByText('next.config.mjs changed on disk while you were editing',{exact:true}).waitFor();assert.equal(await edit.inputValue(),draft);await fits();await shot('editor-conflict');
   await target.locator('[data-editor-compare]').click();await target.locator('.tc-files-compare .tc-dv-line code').first().waitFor();
   assert.match(await target.locator('.tc-files-compare').innerText(),/Outside edit/);await settle();
   const comparison=await target.locator('.tc-files-compare .tc-dv-line').first().evaluate(el=>{
@@ -109,8 +121,17 @@ const variants=[['desktop',1440,1000],['compact',1280,800],['small-desktop',1100
    return {visible:line.height>0&&line.top>=pane.top&&line.bottom<=pane.bottom,line:line.toJSON(),pane:pane.toJSON()};
   });
   assert(comparison.visible,'comparison lines stay visible in the scroll pane: '+JSON.stringify(comparison));
-  await shot('editor-compare');await target.locator('[data-editor-compare-close]').click();assert.equal(await edit.inputValue(),'// My edit\nexport default { strict: true };');
-  await target.locator('[data-editor-copy]').click();await target.getByText('next.config (copy).mjs',{exact:true}).first().waitFor();await target.locator('[data-editor-close]').click();if(width<1024)await target.getByRole('button',{name:'Close details',exact:true}).click();
+  await shot('editor-compare');await target.locator('[data-editor-compare-close]').click();assert.equal(await edit.inputValue(),draft);
+  await target.locator('[data-editor-copy]').click();await target.getByText('next.config (copy).mjs',{exact:true}).first().waitFor();
+  // Discard drops the old edit, but not what the user types before the file is read.
+  const discard=async()=>{await target.locator('[data-editor-discard]').click();await target.getByRole('alertdialog').getByRole('button',{name:'Discard changes',exact:true}).click();};
+  const reading=Promise.withResolvers();await edit.fill(draft+'\n// Old');hold={route:'/files/read',promise:reading.promise};
+  const [read]=await Promise.all([page.waitForRequest(req=>new URL(req.url()).pathname.endsWith('/files/read')),discard()]);
+  try{await edit.fill(draft+'\n// New');}finally{reading.resolve();hold=null;}
+  await (await read.response()).finished();await settle();
+  assert.equal(await edit.inputValue(),draft+'\n// New','a late Discard must keep new typing');assert.equal(await target.locator('[data-editor-save]').isEnabled(),true);
+  await discard();await target.locator('[data-editor-save]:disabled').waitFor();assert.equal(await edit.inputValue(),draft,'Discard loads the saved text');
+  await target.locator('[data-editor-close]').click();if(width<1024)await target.getByRole('button',{name:'Close details',exact:true}).click();
   // New folder and collision errors keep their field and typed draft.
   if(width<640){await target.getByRole('button',{name:'View options',exact:true}).click();await target.getByRole('menuitem',{name:'New folder',exact:true}).click();}else await target.locator('[data-cmd="files.new-folder"]').click();
   const rename=target.locator('#files-rename-name');await rename.fill('public');await page.keyboard.press('Enter');await target.locator('#files-rename-error').waitFor();assert.equal(await rename.inputValue(),'public');await fits();await shot('rename-error');

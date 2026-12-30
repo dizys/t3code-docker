@@ -39,8 +39,9 @@ export function createSupervision({ scan, domain, node = "/usr/local/bin/node", 
       catch (error) { if (error.code === "ENOENT") return { up: false, unprepared: true, observedAt: Date.now() }; }
       // A lost scan request leaves a prepared service unregistered, and s6 does
       // not rescan by itself. Ask again; its down file keeps it from starting,
-      // and a later observation must still confirm it.
-      await control("s6-svscanctl", ["-a", scan]).catch(() => {});
+      // and a later observation must still confirm it. A stuck supervisor must
+      // not hold up every status check.
+      await control("s6-svscanctl", ["-a", scan], { timeout: 2000 }).catch(() => {});
       return { up: false, unavailable: true, observedAt: Date.now() };
     }
   };

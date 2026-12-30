@@ -228,9 +228,10 @@ test('a lost scan request during a start is sent again before the service starts
   let now = 10000, scans = 0, registered = false, up = false;
   const config = customDefinition({ name: 'Boot', mode: 'executable', executable: '/bin/true', cwd: '/tmp', enabled: true });
   store.put({ id: 'boot', kind: 'service', revision: 1, enabled: true, config, receipt: {} });
-  const run = async (file, args) => {
+  const timeouts = [];
+  const run = async (file, args, options) => {
     const name = path.basename(file), failed = Object.assign(new Error('Command failed'), { cmd: file, code: 111 });
-    if (name === 's6-svscanctl') { if (++scans === 1) throw failed; registered = true; }
+    if (name === 's6-svscanctl') { timeouts.push(options.timeout); if (++scans === 1) throw failed; registered = true; }
     else if (!registered) throw failed;
     else if (name === 's6-svc') up = args[0] === '-u';
     return { stdout: args.includes('up,pid,exitcode,signal') ? `${up} 7 0 NA\n` : `${up}\n` };
@@ -242,6 +243,7 @@ test('a lost scan request during a start is sent again before the service starts
   await controller.reconcile(); assert.equal(up, false);
   for (let i = 0; i < 4 && !up; i++) { now += 61000; await controller.reconcile(); }
   assert.equal(up, true); assert.equal(store.get('boot').restart.exhausted, undefined);
+  assert.equal(timeouts[1], 2000, 'a stuck supervisor cannot hold up status checks');
 });
 
 test('a restart during configuration recovery resumes the saved previous configuration', async t => {

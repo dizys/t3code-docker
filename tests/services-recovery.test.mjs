@@ -9,6 +9,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openStore, ServiceError } from '../docker/services/store.mjs';
 import { createController } from '../docker/services/controller.mjs';
+import { createSupervision } from '../docker/services/supervision.mjs';
 import { createNetwork } from '../docker/services/network.mjs';
 import { createServicesAPI } from '../docker/services/client.mjs';
 import { customDefinition, systemDefinition } from '../docker/services/definition.mjs';
@@ -222,6 +223,27 @@ test('an unexpected start error is retried within the restart limit, while a rev
   assert.equal(starts, 1); assert.equal(store.get('boot').restart.reason, 'Review this.');
 });
 
+test('a lost scan request during a start is sent again before the service starts', async t => {
+  const { store, root } = await fixture(t);
+  let now = 10000, scans = 0, registered = false, up = false;
+  const config = customDefinition({ name: 'Boot', mode: 'executable', executable: '/bin/true', cwd: '/tmp', enabled: true });
+  store.put({ id: 'boot', kind: 'service', revision: 1, enabled: true, config, receipt: {} });
+  const run = async (file, args) => {
+    const name = path.basename(file), failed = Object.assign(new Error('Command failed'), { cmd: file, code: 111 });
+    if (name === 's6-svscanctl') { if (++scans === 1) throw failed; registered = true; }
+    else if (!registered) throw failed;
+    else if (name === 's6-svc') up = args[0] === '-u';
+    return { stdout: args.includes('up,pid,exitcode,signal') ? `${up} 7 0 NA\n` : `${up}\n` };
+  };
+  const supervisor = createSupervision({ scan: path.join(root, 'scan'), domain: 'user', run });
+  const controller = createController({ store, supervisor, now: () => now, boot: 'boot', tools: { resolve: async () => ({ receipt: {} }) } });
+  t.after(() => controller.close());
+  t.mock.method(console, 'error', () => {});
+  await controller.reconcile(); assert.equal(up, false);
+  for (let i = 0; i < 4 && !up; i++) { now += 61000; await controller.reconcile(); }
+  assert.equal(up, true); assert.equal(store.get('boot').restart.exhausted, undefined);
+});
+
 test('a restart during configuration recovery resumes the saved previous configuration', async t => {
   const { store } = await fixture(t);
   const config = customDefinition({ name: 'Original', mode: 'executable', executable: '/bin/true', cwd: '/tmp', enabled: false });
@@ -358,7 +380,6 @@ test('unavailable observations back off instead of hammering the supervisor', as
   assert.equal(store.get('flaky').restart.unavailable, 0, 'the count resets once the scan reports again');
 });
 test('a missing scan directory reads as down, not unavailable', async t => {
-  const { createSupervision } = await import('../docker/services/supervision.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 't3-supervision-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const supervision = createSupervision({ scan: root, domain: 'user' });
@@ -373,7 +394,6 @@ test('a missing scan directory reads as down, not unavailable', async t => {
 });
 
 test('supervisor permission errors remain unavailable and cannot acknowledge a stop', async () => {
-  const { createSupervision } = await import('../docker/services/supervision.mjs');
   for (const code of ['EACCES', 'EIO', 'ENOTDIR']) {
     const supervision = createSupervision({ scan: '/fixture', domain: 'user', run: async () => { throw new Error('s6 not available'); }, io: { access: async () => { throw Object.assign(new Error(code), { code }); } } });
     assert.equal((await supervision.observe('preview')).unavailable, true, code);

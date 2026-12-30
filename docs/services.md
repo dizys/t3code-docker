@@ -333,7 +333,9 @@ says whether recovery actually passed. Application data changes cannot be
 rolled back with configuration. Keep another working access path when changing
 an SSH listener or connector that you depend on.
 
-Restarts back off and allow at most five retries within five minutes. Disable or
+Restarts back off and allow at most five retries within five minutes. A start
+that fails unexpectedly, such as while the container is still starting, is
+retried the same way and noted in the container log. Disable or
 Stop for now overrides a queued restart. Supervision stops and collects the
 owned process tree before a replacement starts. Set the container's stop grace
 to at least 45 seconds when using the maximum 30-second service grace; the

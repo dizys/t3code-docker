@@ -432,6 +432,19 @@ export function createController({ store, supervisor, tools, secrets = async () 
           if (restart.nextAt) store.put({ ...resource, restart: { ...restart, nextAt: null, reason: undefined } });
         } catch (error) {
           if (error.code === 'network-unchecked') { retryNetworking(resource, error.message); continue; }
+          // A ServiceError is an answer that needs review. Anything else, such as
+          // a command that failed while the container was starting, may pass
+          // next time, so it follows the restart policy's delays and limit.
+          if (!(error instanceof ServiceError)) {
+            // Only the program or system call is named, never arguments or output.
+            const source = path.basename(String(error?.cmd || error?.syscall || error?.name || 'error').split(' ')[0]);
+            console.error(`[services] ${resource.id} could not start: ${source} ${error?.code ?? error?.signal ?? ''}`.trimEnd());
+            const failures = [...(restart.failures || []).filter(at => now() - at < 5 * 60_000), now()];
+            if (failures.length <= 5) {
+              store.put({ ...resource, restart: { ...restart, failures, reason: 'The service could not be started. Trying again shortly.', nextAt: now() + Math.min(60000, 1000 * 2 ** failures.length) + Math.floor(Math.random() * 500) } });
+              continue;
+            }
+          }
           store.put({ ...resource, restart: { ...restart, exhausted: true, code: error.code, reason: error instanceof ServiceError ? error.message : "Service recovery needs attention." } });
           store.setMeta("observation:" + resource.id, { ...status, state: error.code === "tool-unavailable" ? "tool-unavailable" : "failed", reason: error instanceof ServiceError ? error.message : "Service recovery needs attention.", at: now() });
         }

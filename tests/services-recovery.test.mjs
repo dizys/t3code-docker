@@ -193,6 +193,35 @@ test('restart budget is bounded and temporary stop takes precedence over an expi
   await controller.reconcile(); assert.equal(starts, 0); assert.equal(store.meta('observation:crash').state, 'stopped');
 });
 
+test('an unexpected start error is retried within the restart limit, while a review error is not', async t => {
+  const { store } = await fixture(t);
+  let now = 10000, starts = 0, failing = Infinity, failure;
+  const config = customDefinition({ name: 'Boot', mode: 'executable', executable: '/bin/true', cwd: '/tmp', enabled: true });
+  const reset = () => store.put({ id: 'boot', kind: 'service', revision: 1, enabled: true, config, receipt: {} });
+  const supervisor = { observe: async () => ({ up: false }), stop: async () => {}, start: async () => { starts++; if (starts <= failing) throw failure; } };
+  const controller = createController({ store, supervisor, now: () => now, boot: 'boot', tools: { resolve: async () => ({ receipt: {} }) } });
+  t.after(() => controller.close());
+  const logged = t.mock.method(console, 'error', () => {});
+  failure = Object.assign(new Error('Command failed'), { cmd: '/usr/bin/s6-svc -u /secret/path', code: 111, stderr: 'secret output' });
+
+  reset(); failing = 1; await controller.reconcile();
+  assert.equal(store.get('boot').restart.exhausted, undefined); assert.equal(starts, 1);
+  await controller.reconcile(); assert.equal(starts, 1, 'the retry waits for its delay');
+  assert.equal(store.meta('observation:boot').state, 'restarting');
+  now += 5000; await controller.reconcile();
+  assert.equal(starts, 2); assert.equal(store.get('boot').restart.nextAt, null);
+  assert.deepEqual(logged.mock.calls.map(call => call.arguments), [['[services] boot could not start: s6-svc 111']]);
+
+  reset(); starts = 0; failing = Infinity; now += 600000;
+  for (let i = 0; i < 20; i++) { await controller.reconcile(); now += 30000; }
+  assert.equal(starts, 6); assert.equal(store.get('boot').restart.exhausted, true);
+  assert.equal(store.meta('observation:boot').state, 'failed');
+
+  reset(); starts = 0; failure = new ServiceError('network-conflict', 'Review this.');
+  for (let i = 0; i < 3; i++) { await controller.reconcile(); now += 60000; }
+  assert.equal(starts, 1); assert.equal(store.get('boot').restart.reason, 'Review this.');
+});
+
 test('a restart during configuration recovery resumes the saved previous configuration', async t => {
   const { store } = await fixture(t);
   const config = customDefinition({ name: 'Original', mode: 'executable', executable: '/bin/true', cwd: '/tmp', enabled: false });

@@ -151,11 +151,14 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
   const load = async (provider) => {
     const scanned = await scanSkillFiles(provider, { home, env, io, limits });
     let coverage = "files", nativeError = null, config = null;
+    // Settings that changed while being read are a conflict, not a missing
+    // feature. Rows keep that so a refused change can say which one it was.
+    let settingsChanged = false;
     if (provider === "codex") {
       const settings = codexConfigPath(home, env);
       let before;
       try { before = await configSnapshot(settings, io); }
-      catch (error) { scanned.warnings.push(summaryError(error)); }
+      catch (error) { settingsChanged = error.code === "conflict"; scanned.warnings.push(summaryError(error)); }
       try {
         const harness = await getHarness(provider);
         if (!harness?.runnable || !harness.executable) throw new Error("A managed Codex executable is not available.");
@@ -184,21 +187,21 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
         try {
           const after = await configSnapshot(settings, io);
           if (before === after) config = after;
-          else scanned.warnings.push("Codex settings changed during discovery. Refresh before changing availability.");
-        } catch (error) { scanned.warnings.push(summaryError(error)); }
+          else { settingsChanged = true; scanned.warnings.push("Codex settings changed during discovery. Refresh before changing availability."); }
+        } catch (error) { settingsChanged = error.code === "conflict"; scanned.warnings.push(summaryError(error)); }
       }
     }
     if (["claude", "opencode"].includes(provider)) {
       try {
         const result = await policies.inspect(provider, scanned.skills);
         scanned.skills = result.skills; coverage = "policy";
-      } catch (error) { nativeError = summaryError(error); }
+      } catch (error) { settingsChanged = error.code === "conflict"; nativeError = summaryError(error); }
     }
     if (["grok", "muse", "pi"].includes(provider)) {
       try {
         const result = await additionalPolicies.inspect(provider, scanned.skills);
         scanned.skills = result.skills; coverage = "settings";
-      } catch (error) { nativeError = summaryError(error); }
+      } catch (error) { settingsChanged = error.code === "conflict"; nativeError = summaryError(error); }
     }
     const policy = await fileManager.policyFor(provider);
     if (placementProviders.includes(provider)) {
@@ -216,12 +219,14 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
     }
     return { ok: true, provider, canCreate: policy.canCreate, creationTargets: policy.creationTargets, providers: skillProviders(), skills: scanned.skills.map((row) => {
       if (["user-policy", "placement"].includes(row.stateAuthority)) return { ...row, ...policy.capabilities(row) };
+      const unchecked = "Refresh after checking native settings before changing availability.";
       const reason = provider !== "codex" ? nativeError || "Native policy controls are currently supported for Claude Code and OpenCode; native availability controls for Codex."
         : !row.native ? "Codex has not verified this skill's availability."
           : row.scope !== "user" || row.source === "Plugin" ? "System, admin and plugin availability is managed through its source."
             : row.error || !row.resolvedPath ? "This skill's local file is unavailable."
-              : !config ? "Refresh after checking native settings before changing availability." : null;
+              : !config ? unchecked : null;
       return { ...row, ...policy.capabilities(row), canToggle: !reason, stateReadOnlyReason: reason,
+        ...(settingsChanged && [nativeError, unchecked].includes(reason) ? { stateReadOnlyCode: "conflict" } : {}),
         stateRevision: !reason ? stateRevision(config, row) : null };
     }).sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path)),
       roots: scanned.roots, coverage, nativeError, warnings: scanned.warnings, scannedAt: Date.now(), adapter,
@@ -247,7 +252,7 @@ export function createSkillsService({ home, env = process.env, io = fs, nativeCo
       const fresh = await load(provider);
       const row = fresh.skills.find((skill) => skill.id === id);
       if (!row) throw problem("missing", "This skill is no longer in the provider inventory. Refresh the list.");
-      if (!row.canToggle) throw problem("unsupported", row.stateReadOnlyReason);
+      if (!row.canToggle) throw problem(row.stateReadOnlyCode || "unsupported", row.stateReadOnlyReason);
       if (revision !== row.stateRevision) throw problem("conflict", "Codex settings or this skill changed. Review the refreshed inventory before trying again.");
       const harness = await getHarness(provider);
       if (!harness?.runnable || !harness.executable) throw problem("unsupported", "A managed Codex executable is not available.");

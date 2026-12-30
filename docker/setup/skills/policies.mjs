@@ -118,7 +118,7 @@ export function createSkillPolicies({ home, env, io, getHarness, invalidate, ins
       invalidate();
       const inventory = await skillsFor(), row = inventory.skills.find((entry) => entry.id === id);
       if (!row) throw fail("missing", "This skill is no longer in the provider inventory. Refresh the list.");
-      if (!row.canSetState) throw fail("unsupported", row.stateReadOnlyReason || "Native policy controls are unavailable.");
+      if (!row.canSetState) throw fail(row.stateReadOnlyCode || "unsupported", row.stateReadOnlyReason || "Native policy controls are unavailable.");
       if (!revision || revision !== row.stateRevision) throw fail("conflict", "Native settings or this skill changed. Review the refreshed inventory before trying again.");
       if (!row.stateOptions.some((option) => option.value === state)) throw fail("invalid", "Unknown native skill policy state.");
       const currentFile = await fileFor(provider);

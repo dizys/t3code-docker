@@ -18,8 +18,9 @@ cleanup() {
       date -u +%FT%TZ; stat -c "resolv.conf changed %y" /etc/resolv.conf; cat /etc/resolv.conf
       name="$(jq -r .dnsName /tmp/tailscale-fixture-peer.json)"
       for server in 100.100.100.100 127.0.0.54 127.0.0.11; do echo "== $server"; dig +tries=1 +time=2 +noall +comments +answer "$name" "@$server"; done
-      node -e "const { DatabaseSync } = require(\"node:sqlite\"); const row = new DatabaseSync(\"/var/lib/t3code/services/state.sqlite\", { readOnly: true }).prepare(\"SELECT value FROM meta WHERE id=?\").get(\"observation:tailscale\"); const { at, state, run, exit, networking } = JSON.parse(row.value); console.log(JSON.stringify({ at, state, run, exit, networking }))"
+      node -e "const { DatabaseSync } = require(\"node:sqlite\"); const row = new DatabaseSync(\"/var/lib/t3code/services/state.sqlite\", { readOnly: true }).prepare(\"SELECT value FROM meta WHERE id=?\").get(\"observation:tailscale\"); const { at, state, reason, run, exit, networking } = JSON.parse(row.value); console.log(JSON.stringify({ at, state, reason, run, exit, networking }))"
       tail -n 60 /var/lib/t3code/services/logs/tailscale/*.jsonl' >&2 || true
+    docker logs "${NAME}-client" 2>&1 | grep -F '[services]' >&2 || true
   fi
   docker rm -f "${NAME}-client" "${NAME}-peer" "${NAME}-control" "${NAME}-web" "${NAME}-router" >/dev/null 2>&1 || true
   docker volume rm "${NAME}-client-home" "${NAME}-client-system" "${NAME}-peer-home" "${NAME}-peer-system" "${NAME}-control" >/dev/null 2>&1 || true

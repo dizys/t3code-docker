@@ -36,10 +36,11 @@ export async function directoryEntries(value, { limit = 20_000, skipFiles = fals
       try { name = decode.decode(item.name); } catch { invalidNames++; continue; }
       if (internalName(name)) continue;
       if (scanned++ >= limit) { overflow = true; break; }
-      if (!skipFiles || !item.isFile) names.push(name);
+      if (filterName && !filterName(name)) continue;
+      if (skipFiles && item.isFile?.()) continue;
+      names.push(name);
     }
-    const candidates = filterName ? names.filter(filterName) : names;
-    const facts=await mapLimit(candidates,16,async name=>{
+    const facts=await mapLimit(names,16,async name=>{
       try {
         const entry={name,path:path.join(value,name),stat:await fs.lstat(path.join(pinned,name))};
         return !onEntry||await onEntry(entry)?entry:null;

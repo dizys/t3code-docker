@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
+import { mapLimit } from './io.mjs';
 import { walk } from './walk.mjs';
 import { directoryEntries } from './listing.mjs';
 import { glob, fail } from './paths.mjs';
@@ -42,15 +43,20 @@ export function createSearchService({ policy, sizes, git, rebuildable: rebuildab
     const base=q.endsWith('/')?expanded:path.dirname(expanded),prefix=q.endsWith('/')?'':path.basename(expanded).toLocaleLowerCase();
     const resolved=await fs.realpath(base);
     const filterName=prefix ? name=>name.toLocaleLowerCase().startsWith(prefix) : undefined;
-    const {rows,overflow}=await directoryEntries(resolved,{filterName,skipFiles:true});
+    const {rows,overflow}=await directoryEntries(resolved,{filterName,skipFiles:!prefix});
     const folders=rows.filter(row=>row.stat?.isDirectory()||row.stat?.isSymbolicLink()).sort((a,b)=>a.name.localeCompare(b.name));
-    const matches=[];
-    for(const row of folders){
-      if(matches.length>=20)break;
-      if(!await fs.stat(row.path).then(stat=>stat.isDirectory(),()=>false))continue;
-      matches.push({path:row.path,display:policy.display(row.path)+'/',bytes:sizes.facts(row.path)?.bytes??null,tags:(await policy.classify(row.path)).tags});
+    const matches=[], limit=20;
+    // Broken links can leave slots open. Never inspect targets beyond the last possible match.
+    for(let start=0;start<folders.length && matches.length<limit;){
+      const batch=folders.slice(start,start+limit-matches.length);
+      start+=batch.length;
+      const results=await mapLimit(batch,8,async row=>{
+        if(!await fs.stat(row.path).then(stat=>stat.isDirectory(),()=>false))return null;
+        return {path:row.path,display:policy.display(row.path)+'/',bytes:sizes.facts(row.path)?.bytes??null,tags:(await policy.classify(row.path)).tags};
+      });
+      matches.push(...results.filter(Boolean));
     }
-    return {ok:true,base:resolved,matches,truncated:overflow||folders.length>20};
+    return {ok:true,base:resolved,matches,truncated:overflow||folders.length>limit};
   };
   const largest=async value=>{
     const absolute=await fs.realpath(value),stat=await fs.lstat(absolute);

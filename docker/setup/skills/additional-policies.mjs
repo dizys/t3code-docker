@@ -70,7 +70,7 @@ export function createAdditionalSkillPolicies({ home, env, io, invalidate, onNat
     if (!optionsFor(provider).some(option => option.value === state)) throw fail('invalid', 'Unknown native skill state.');
     const inventory = await skillsFor(), row = inventory.skills.find(row => row.id === id);
     if (!row) throw fail('missing', 'This skill is no longer in the inventory.');
-    if (!row.canSetState) throw fail('unsupported', row.stateReadOnlyReason);
+    if (!row.canSetState) throw fail(row.stateReadOnlyCode || 'unsupported', row.stateReadOnlyReason);
     if (!revision || row.stateRevision !== revision) throw fail('conflict', 'Native settings or this skill changed. Refresh before trying again.');
     const file = fileFor(provider), before = await readConfig(io, file);
     if (stateRevision(before.revision, row) !== revision || await io.realpath(row.path).catch(() => null) !== row.resolvedPath) throw fail('conflict', 'Native settings or the skill link changed. Refresh before trying again.');

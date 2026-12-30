@@ -4,6 +4,7 @@ import path from "node:path";
 import { createPolicyFixture } from "../docker/setup/files/artifact-fixtures.mjs";
 import * as fs from "node:fs/promises";
 import { createSkillsService } from "../docker/setup/skills.mjs";
+import { agentResourcePaths } from "../docker/setup/agent-resources.mjs";
 import { parseSettings, userPolicy } from "../docker/setup/skills/policies.mjs";
 import { inspectClaudeSkills, inspectOpenCodeSkills } from "../docker/setup/skills/native.mjs";
 
@@ -166,4 +167,32 @@ test("repeated native configuration source changes disable controls after one bo
   const result = await service.list("opencode");
   assert.equal(calls, 2); assert.equal(result.coverage, "files"); assert.match(result.nativeError, /changed during discovery/);
   assert.ok(!result.skills[0].canSetState); assert.equal(await fs.readFile(f.config, "utf8"), '{"permission":"ask"}');
+});
+
+for (const provider of ["codex", "claude", "opencode", "grok", "muse", "pi"]) test(`${provider} reports settings that change while being read as a conflict`, async (t) => {
+  const f = await fixture(t, "claude", 2, null), root = agentResourcePaths(f.home, {})[provider];
+  const name = ["codex", "grok"].includes(provider) ? "config.toml" : provider === "opencode" ? "opencode.jsonc" : "settings.json";
+  const file = path.join(root, "skills/review/SKILL.md"), config = path.join(root, name), content = name === "config.toml" ? "" : "{}";
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, "---\nname: review\ndescription: Review changes\n---\nFixture.\n"); await fs.writeFile(config, content);
+  let changing = false, writes = 0;
+  const io = { ...fs, open: async (target, ...rest) => {
+    const handle = await fs.open(target, ...rest);
+    // Another writer replaces the file after it was opened, as every settings writer does.
+    if (changing && target === config) { await fs.writeFile(config + ".next", content + "\n".repeat(++writes)); await fs.rename(config + ".next", config); }
+    return handle;
+  } };
+  const service = createSkillsService({ ...f.options, io,
+    nativeCodex: async () => ({ skills: [{ path: file, scope: "user", name: "review", description: "Review changes", enabled: true }], errors: [] }),
+    nativeCodexWrite: () => assert.fail("a stale change reached the native writer"),
+    inspectOpenCode: async () => ({ major: 2, version: "2.7.0", skills: [{ path: file, id: "review", name: "review" }], agent: { permissions: [] } }) });
+  const row = (await service.list(provider)).skills.find((entry) => entry.path === file);
+  assert.equal(Boolean(row.canSetState || row.canToggle), true);
+  const change = () => service.setState(provider, row.id, row.stateRevision, false, row.stateOptions?.at(-1).value);
+  changing = true;
+  await assert.rejects(change(), { code: "conflict" });
+  assert.ok(writes > 0);
+  // Settings that cannot be used at all are still unsupported.
+  changing = false; await fs.rm(config); await fs.mkdir(config);
+  await assert.rejects(change(), { code: "unsupported" });
 });

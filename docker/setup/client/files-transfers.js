@@ -73,12 +73,30 @@ const T3FilesTransfers=(()=>{
       }catch(error){if(!signal.aborted){row.phase='failed';row.error=error.message||t('The upload was interrupted.');}}
       finally{row.sent=row.received;changed();}
     };
+    const pending=row=>row.file&&row.phase!=='done'&&row.phase!=='cancelled';
+    const relativePath=item=>item.relative||(item.file||item).webkitRelativePath||(item.file||item).name;
+    const uploadKey=(relative,file)=>file.size+':'+file.lastModified+':'+relative;
+    const uploadIndex=(items,dest)=>{
+      const index=new Map();
+      if(!rows.size)return index;
+      // Avoid indexing unrelated paths when adding files to a large queue.
+      const paths=new Set(items.map(relativePath));
+      for(const row of rows.values())if(row.dest===dest&&paths.has(row.relative)&&pending(row)){
+        const key=uploadKey(row.relative,row.file);
+        if(!index.has(key))index.set(key,row);
+      }
+      return index;
+    };
     const enqueue=async(items,{dest=context().path}={})=>{
-      if(workRows().filter(row=>row.file&&!['done','cancelled'].includes(row.phase)).length+items.length>20_000){Kit.toast(t('This selection has too many files'),{tone:'danger',detail:t('Upload folders in smaller groups of up to 20,000 files.')});return;}
-      for(const item of items){const file=item.directory?{name:F.basename(item.relative),size:0,lastModified:0}:item.file||item,relative=item.relative||file.webkitRelativePath||file.name;if(!relative||file.size<0)continue;
-        const duplicate=workRows().find(row=>row.file&&row.dest===dest&&row.relative===relative&&row.file.size===file.size&&row.file.lastModified===file.lastModified&&!['done','cancelled'].includes(row.phase));
+      if(rows.size+items.length>20_000&&workRows().filter(pending).length+items.length>20_000){Kit.toast(t('This selection has too many files'),{tone:'danger',detail:t('Upload folders in smaller groups of up to 20,000 files.')});return;}
+      const index=items.length>8?uploadIndex(items,dest):null;
+      for(const item of items){const file=item.directory?{name:F.basename(item.relative),size:0,lastModified:0}:item.file||item,relative=relativePath(item);if(!relative||file.size<0)continue;
+        const key=index&&uploadKey(relative,file);
+        const duplicate=index?index.get(key):workRows().find(row=>row.dest===dest&&row.relative===relative&&pending(row)&&row.file.size===file.size&&row.file.lastModified===file.lastModified);
         if(duplicate){duplicate.file=file;duplicate.phase='queued';duplicate.failedAt=null;duplicate.error='';continue;}
-        const id='local_'+Kit.randomUUID();rows.set(id,{id,file,directory:item.directory===true,dest,relative,label:relative,total:file.size,received:0,phase:'queued',samples:[],retries:0});
+        const id='local_'+Kit.randomUUID(),row={id,file,directory:item.directory===true,dest,relative,label:relative,total:file.size,received:0,phase:'queued',samples:[],retries:0};
+        rows.set(id,row);
+        index?.set(key,row);
       }
       folded=false;pump();onActive();
     };

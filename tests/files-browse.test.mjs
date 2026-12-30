@@ -38,13 +38,34 @@ test('folder suggestions match names before reading metadata without widening th
   await fs.mkdir(path.join(workspace,'other'));
   await fs.symlink(external,path.join(workspace,'École'));
   await fs.writeFile(path.join(workspace,'éclair'),'');
-  const limited=await directoryEntries(workspace,{limit:2,filterName:()=>false});
+  const limited=await directoryEntries(workspace,{limit:2,skipFiles:true,filterName:()=>false});
   assert.equal(limited.overflow,true);
   assert.deepEqual(limited.rows,[]);
   const lstat=t.mock.method(fs,'lstat');
   const result=await service.handle('/files/suggest',{query:query({q:workspace+'/é'})});
   assert.deepEqual(result.matches.map(row=>row.path),[path.join(workspace,'École')]);
   assert(!lstat.mock.calls.some(call=>path.basename(call.arguments[0])==='other'));
+  lstat.mock.resetCalls();
+  const all=await service.handle('/files/suggest',{query:query({q:workspace+'/'})});
+  assert.deepEqual(all.matches.map(row=>row.path).sort(),[path.join(workspace,'other'),path.join(workspace,'École')]);
+  // Bun returns raw names without a file type.
+  assert.equal(lstat.mock.calls.some(call=>path.basename(call.arguments[0])==='éclair'),!!process.versions.bun);
+});
+
+test('folder suggestions fill gaps from broken links in order and stop after 20 matches',async t=>{
+  const {workspace,service}=await fixture(t);
+  const names=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'));
+  const broken=new Set(['01','19','20']);
+  for(const name of names){
+    const file=path.join(workspace,name);
+    if(broken.has(name))await fs.symlink('missing',file);
+    else await fs.mkdir(file);
+  }
+  const stat=t.mock.method(fs,'stat');
+  const result=await service.handle('/files/suggest',{query:query({q:workspace+'/'})});
+  assert.equal(result.truncated,true);
+  assert.deepEqual(result.matches.map(row=>path.basename(row.path)),names.filter(name=>!broken.has(name)).slice(0,20));
+  assert(!stat.mock.calls.some(call=>call.arguments[0]===path.join(workspace,'23')));
 });
 
 test('listing has stable etags, natural sorting, hidden counts and explicit 500 / 20,000 paging',async t=>{

@@ -6,7 +6,9 @@ Environment variables (all optional except where noted):
 | --- | --- | --- |
 | `T3_PUBLIC_URL` | — | The address pairing links point at. Optional: without it, the one saved on the setup page or the hosting platform's is used. Setting it here fixes it. See [The public URL](remote-access.md#the-public-url). |
 | `T3CODE_PORT` | `3773` | Server port inside the container |
-| `T3CODE_HOST` | `0.0.0.0` | Bind interface inside the container |
+| `T3CODE_HOST` | `0.0.0.0` | Server bind address inside the container. [Single-port Tailscale HTTPS](#single-port-tailscale-https) changes the wildcard default to `127.0.0.1`. |
+| `T3CODE_TAILSCALE_SERVE` | `0` | Set to `1` to request native Tailscale HTTPS and [grant Tailscale operator access](remote-access.md#publish-t3-code-itself-over-tailscale-https) to processes running as `t3`. |
+| `T3_ALLOW_DIRECT_BIND` | `0` | Set to `1` to keep `0.0.0.0` even with native Tailscale HTTPS and `T3_SINGLE_PORT`. |
 | `T3CODE_HOME` | `/home/t3/.t3` | State directory (`userdata/state.sqlite`) |
 | `T3_WORKSPACE` | `/workspace` | Absolute workspace directory, scanned for projects and used for New project, browsing and repository cloning defaults |
 | `T3_STORAGE_SCAN_INTERVAL_MINUTES` | `60` | Minutes between background storage inventory scans. Set a whole number from 0 to 35791. Use `0` to skip the startup scan, scheduled scans and automatic folder sizing in Files. See [Storage measurements](storage.md#storage-measurements). |
@@ -36,6 +38,24 @@ Volumes:
 - `/var/lib/t3code/services`: optional service payloads, operation records and
   protected SSH/tailnet identities. Mount a named volume before installing a
   system service. The provided Compose file already does this.
+
+### Single-port Tailscale HTTPS
+
+With [Tailscale](services.md#full-container-networking-with-tailscale) connected,
+set `T3CODE_TAILSCALE_SERVE=1` and `T3_SINGLE_PORT=8080`. The
+[Compose override](../compose.tailscale.yaml) passes these settings through.
+Replace the two port mappings in `compose.yaml` with `127.0.0.1:8080:8080`
+for a proxy on the host. Setting `T3_SINGLE_PORT` alone does not publish it.
+
+In this combination the launcher replaces `0.0.0.0` with `127.0.0.1`, even
+when set explicitly. This keeps T3 Code from advertising Docker bridge and
+direct tailnet HTTP addresses that clients may be unable to reach. LAN and
+public proxies should use the router on port 8080. Docker port forwarding
+directly to T3 Code on 3773 will no longer work.
+
+To keep direct access as well, set `T3_ALLOW_DIRECT_BIND=1`. Unreachable
+addresses may appear again. Other bind addresses are preserved. Without
+`T3_SINGLE_PORT`, the quickstart's direct ports 3773 and 3774 work as before.
 
 ### VS Code Remote-SSH
 

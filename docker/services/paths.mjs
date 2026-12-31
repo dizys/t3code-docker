@@ -1,6 +1,7 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
 export const IMAGE_ROOT = path.dirname(new URL(import.meta.url).pathname);
+export const TAILSCALE_CLI = "/run/t3code-services/tailscale";
 export const SYSTEM_ROOT = "/var/lib/t3code/services";
 export function paths(domain, env = process.env) {
   if (domain === "system") return { root: SYSTEM_ROOT, scan: "/run/t3code-services/system", socket: "/run/t3code-services/system.sock", home: "/home/t3" };

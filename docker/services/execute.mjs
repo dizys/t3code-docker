@@ -35,12 +35,23 @@ try {
   const run = { ...attempt, startedAt: Date.now(), receipt: resource.receipt };
   const out = logWriter(p.root, id, runId, "stdout", masks), err = logWriter(p.root, id, runId, "stderr", masks);
   child = spawn(command.executable, command.argv, { cwd: resource.config.cwd || "/", env: command.env, stdio: ["ignore", "pipe", "pipe"] });
-  child.once("spawn", () => store.setMeta("run:" + id, { ...run, payloadPid: child.pid }));
   child.stdout.on("data", out.write); child.stderr.on("data", err.write);
   let stopping = false;
   const stop = () => { if (!stopping) { stopping = true; child.kill("SIGTERM"); } };
   process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("SIGHUP", stop);
-  const code = await new Promise(resolve => { child.once("error", () => resolve(126)); child.once("close", (status, signal) => resolve(status ?? (signal ? 128 : 1))); });
+  const exited = new Promise(resolve => { child.once("error", () => resolve(126)); child.once("close", (status, signal) => resolve(status ?? (signal ? 128 : 1))); });
+  // The controller treats payloadPid as readiness for process-only health checks.
+  let startupFailed = false;
+  if (child.pid && command.onStart) {
+    try { await command.onStart(child); }
+    catch {
+      startupFailed = true;
+      err.write(Buffer.from("Could not prepare the managed CLI for t3.\n"));
+      child.kill("SIGTERM");
+    }
+  }
+  if (child.pid && !startupFailed) store.setMeta("run:" + id, { ...run, payloadPid: child.pid });
+  const status = await exited, code = startupFailed ? 126 : status;
   out.end(); err.end();
   store.setMeta("exit:" + id, { ...run, exitCode: code, stopped: stopping, endedAt: Date.now() });
   store.close(); process.exitCode = code;

@@ -51,6 +51,11 @@ fi
 : "${T3_SETUP_ENABLED:=1}"
 : "${T3_SETUP_PORT:=3774}"
 : "${T3_SINGLE_PORT:=}"
+if [[ $T3CODE_HOST == 0.0.0.0 && ${T3CODE_TAILSCALE_SERVE:-} == 1 &&
+      $T3_SINGLE_PORT =~ [^[:space:]] && ${T3_ALLOW_DIRECT_BIND:-} != 1 ]]; then
+  T3CODE_HOST=127.0.0.1
+  log "Tailscale Serve binds T3 Code to loopback. Use the single-port router or set T3_ALLOW_DIRECT_BIND=1 for direct access."
+fi
 # Where docker/run-t3.sh keeps T3 Code's pid and takes restart requests from
 # the setup page. Runtime only: nothing here outlives the container.
 : "${T3_RUN_DIR:=${T3CODE_HOME}/run}"

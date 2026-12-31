@@ -119,6 +119,15 @@ installs every managed agent and the toolchains. The quick-start examples above
 use the image default: Claude Code, Codex, OpenCode and the toolchains. Use
 `T3_PREINSTALL=none` to install everything on demand.
 
+### Upgrading an existing deployment
+
+SSH, Tailscale and Cloudflare Tunnel require persistent storage at
+`/var/lib/t3code/services`. If your deployment lacks this mount, add the
+`t3-services` named volume shown above or append `./services:/var/lib/t3code/services`
+to the T3 service’s `volumes` list. Keep your existing mounts and recreate the
+container with `docker compose up -d`. Core T3 and custom services work without
+the extra mount.
+
 ## Images
 
 | Tag | Image | Download |

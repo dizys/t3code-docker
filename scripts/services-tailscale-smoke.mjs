@@ -81,7 +81,15 @@ const exercise = async () => {
   assert.ok(ipv6, 'the disposable tailnet supplies IPv6'); assert.equal(await tcp(ipv6, 9088), 'tcp-roundtrip'); assert.equal(await udp(ipv6, true), 'udp-roundtrip');
   await ordinary();
 };
-if (phase === 'exercise') { await exercise(); console.log(JSON.stringify({ ok: true, phase, arch: process.arch, checks: ['unprivileged applications', 'IPv4/IPv6 TCP and UDP', 'HTTP and certificate-verified HTTPS', 'MagicDNS full and short names', 'Docker and public DNS'] })); process.exit(0); }
+if (phase === 'exercise') {
+  await exercise();
+  const serve = (...args) => exec('tailscale', ['serve', ...args], { timeout: 10000 });
+  await serve('--bg', '--tcp=29189', 'tcp://127.0.0.1:29189');
+  try {
+    assert.equal(JSON.parse((await serve('status', '--json')).stdout).TCP['29189'].TCPForward, '127.0.0.1:29189');
+  } finally { await serve('--tcp=29189', 'off'); }
+  console.log(JSON.stringify({ ok: true, phase, arch: process.arch, checks: ['unprivileged applications', 'managed CLI Serve as t3', 'IPv4/IPv6 TCP and UDP', 'HTTP and certificate-verified HTTPS', 'MagicDNS full and short names', 'Docker and public DNS'] })); process.exit(0);
+}
 if (phase === 'ordinary') { await ordinary(); assert.doesNotMatch(await fs.readFile('/etc/resolv.conf', 'utf8'), /Managed by t3code/); console.log(JSON.stringify({ ok: true, phase, arch: process.arch })); process.exit(0); }
 await until('system service controller', async () => !(await snapshot()).error);
 await until('user service controller', async () => !(await call('user', 'snapshot')).error);
@@ -89,7 +97,7 @@ if (phase === 'install-peer' || phase === 'install-client') {
   assert.equal((await snapshot()).requirements.tailscale.ready, true);
   await apply('system', { action: 'install', id: 'tailscale', expectedRevision: 0, configuration: { hostname: phase === 'install-client' ? 'container-client' : 'fixture-peer', enabled: phase === 'install-client', networkMode: phase === 'install-client' ? 'kernel' : 'userspace' } });
 } else if (phase === 'connect') {
-  await cli(['up', '--login-server=http://control:8080', '--auth-key=file:/run/tailscale-fixture-authkey', '--hostname=container-client', '--accept-dns=false', '--accept-routes=false', '--timeout=45s']);
+  await cli(['up', '--login-server=http://control:8080', '--auth-key=file:/run/tailscale-fixture-authkey', '--hostname=container-client', '--operator=t3', '--accept-dns=false', '--accept-routes=false', '--timeout=45s']);
   await connected(); await fs.rm('/run/tailscale-fixture-authkey', { force: true });
 } else if (phase === 'peer') {
   const artifact = (await tail()).artifact;
@@ -115,6 +123,10 @@ if (phase === 'install-peer' || phase === 'install-client') {
   const originalDNS = baselineDNS(); assert.ok(originalDNS); assert.doesNotMatch(originalDNS, /Managed by t3code/);
   await fs.writeFile(receipt, JSON.stringify({ identity, originalDNS, runId: resource.observation.run.runId, custom: previous?.custom, connection: previous?.connection }), { mode: 0o600 });
   await fs.writeFile('/tmp/tailscale-fixture-client.json', JSON.stringify(identity), { mode: 0o644 });
+} else if (phase === 'operator-off') {
+  await connected();
+  assert.ok(!JSON.parse((await cli(['debug', 'prefs'])).stdout).OperatorUser);
+  await assert.rejects(fs.access('/run/t3code-services/tailscale'));
 } else if (phase === 'publish') {
   const data = JSON.parse(await fs.readFile(receipt, 'utf8')), script = '/home/t3/tailscale-fixture-listener.mjs';
   await fs.writeFile(script, "import net from 'node:net'; net.createServer(socket => socket.pipe(socket)).listen(9188, '0.0.0.0');\n", { mode: 0o644 }); await fs.chown(script, 1000, 1000);

@@ -92,7 +92,16 @@ if (phase === 'prepare') {
   const tail = await saved('system', 'tailscale');
   const { stdout: tailCli } = await exec(process.execPath, [fileURLToPath(new URL('./services-tailscale-cli-smoke.mjs', import.meta.url)), tail.artifact.path + '/tailscale'], { timeout: 30000 });
   process.stdout.write(tailCli);
+  const asT3 = (...args) => exec('/usr/sbin/gosu', ['t3', 'tailscale', ...args], { timeout: 10000 });
+  const unavailable = () => assert.rejects(asT3('version'), error => error.code === 127 && error.stderr.includes('Setup'));
+  await unavailable();
+  await edit('system', 'tailscale', 'enable');
+  await unavailable();
+  const prefs = await exec(tail.artifact.path + '/tailscale', ['--socket=/run/t3code-services/tailscale.sock', 'debug', 'prefs']);
+  assert.ok(!JSON.parse(prefs.stdout).OperatorUser);
+  await edit('system', 'tailscale', 'disable');
   await edit('system', 'tailscale', 'uninstall');
+  await unavailable();
   for (const item of tail.artifact.components) await assert.rejects(fs.access(item.path));
   const token = 'services-test-canary-'.replaceAll('-', '_').repeat(6);
   await apply('system', { action: 'install', id: 'cloudflared', expectedRevision: 0, configuration: { token, enabled: false } });

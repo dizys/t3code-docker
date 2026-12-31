@@ -6,6 +6,13 @@ services:
   t3code:
     environment:
       T3_TAILSCALE_NETWORKING: "1"
+      # For native HTTPS, set T3CODE_TAILSCALE_SERVE=1. If you also set
+      # T3_SINGLE_PORT=8080, publish
+      # 127.0.0.1:8080:8080 in place of the two ports in compose.yaml.
+      # T3 Code then listens on loopback behind the router. Set
+      # T3_ALLOW_DIRECT_BIND=1 only if you also need direct access to 3773.
+      T3CODE_TAILSCALE_SERVE: ${T3CODE_TAILSCALE_SERVE:-0}
+      T3_ALLOW_DIRECT_BIND: ${T3_ALLOW_DIRECT_BIND:-0}
     cap_add:
       - NET_ADMIN
     devices:

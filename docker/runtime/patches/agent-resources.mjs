@@ -34,8 +34,13 @@ export function patchAgentResources(source) {
   // Newer releases sync skills separately. Only the filtered bridge may supply MCP servers.
   const rawMcp = /mcp_config\.json["'`]/;
   if (rawMcp.test(auth)) {
-    const previous = call === synced ? '  ["GEMINI.md"],' : '  ["config", "skills.json"],';
-    change(files[0], `${previous}\n  ["config", "mcp_config.json"],\n] as const;`, `${previous}\n] as const;`);
+    const declaration = "const antigravityUserConfigFiles = [\n";
+    const current = next[files[0]];
+    const start = current.indexOf(declaration);
+    const end = start < 0 ? -1 : current.indexOf("\n] as const;", start) + 1;
+    const entry = '  ["config", "mcp_config.json"],\n';
+    if (start < 0 || end <= start || current.slice(start, end).split(entry).length !== 2) throw mismatch(files[0]);
+    next[files[0]] = current.slice(0, start) + current.slice(start, end).replace(entry, "") + current.slice(end);
   }
   if (rawMcp.test(next[files[0]])) throw mismatch(files[0]);
   change(files[1], 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";', 'import * as CursorAgentSdk from "./CursorAgentSdk.ts";\nimport { withCursorGlobalInstructions } from "./globalInstructions.ts";');

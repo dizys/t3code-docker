@@ -82,7 +82,7 @@ const json = (fs, file) => JSON.parse(fs.files.get(file));
 test("provider mapping covers the managed harnesses and their T3 driver kinds", () => {
   assert.deepEqual(
     PROVIDERS.map((provider) => provider.id),
-    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi"],
+    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro"],
   );
   assert.equal(driverFor("claude"), "claudeAgent");
   assert.equal(driverFor("cursor"), "cursor");
@@ -539,6 +539,9 @@ test("launchers keep managed execution and route native T3 updates to the manage
     grok: [() => true, ["update"]],
     cursor: [() => true, ["update"]],
     muse: [() => true, null],
+    copilot: [() => true, ["update"]],
+    fx: [() => true, null],
+    kiro: [() => true, null],
     pi: [() => true, ["update", "--self"]],
   };
   assert.deepEqual(Object.keys(LAUNCHERS).sort(), PROVIDERS.map((p) => p.id).sort(), "one for every managed agent");

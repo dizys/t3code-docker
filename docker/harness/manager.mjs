@@ -152,9 +152,13 @@ export function createHarnessManager(options = {}) {
    */
   async function useVerified(entry, target, verify, op = NO_OP, previous = {}) {
     const before = await globalVersion(entry.miseTool);
+    const archive = entry.archive;
+    const options = archive
+      ? `url=${archive.url(target, ctx.arch === "arm64" ? "aarch64" : "x86_64")},checksum=sha256:${archive[ctx.arch]}`
+      : entry.miseOptions ?? null;
     op.phase("installing");
     try {
-      await mise.use(ctx, entry.miseTool, target, entry.miseOptions ?? null, { signal: op.signal });
+      await mise.use(ctx, entry.miseTool, target, options, { signal: op.signal });
     } catch (error) {
       // Cancelled part way through a download or an unpack: mise may have
       // left a partial install of a release nobody asked to keep. Remove it,
@@ -453,8 +457,11 @@ export function createHarnessManager(options = {}) {
     if (!requested || requested === "latest") op.phase("resolving");
     const target = requested && requested !== "latest"
       ? requested
-      : await resolveLatest(latestSpec(entry), { signal: op.signal, anyAge, fresh });
+      : entry.archive?.version ?? await resolveLatest(latestSpec(entry), { signal: op.signal, anyAge, fresh });
     assertVersion(target);
+    if (entry.archive && target !== entry.archive.version) {
+      throw operationError("invalid-version", `This image supports ${entry.name} ${entry.archive.version} only.`);
+    }
     if (meetsMinimum(target, entry.minimumVersion) === false) {
       throw operationError("version-below-minimum", `${entry.name} ${target} is below the required ${entry.minimumVersion}`);
     }
@@ -1122,7 +1129,7 @@ export function createHarnessManager(options = {}) {
     let entry = getHarness(id);
     if (!entry) throw new Error(`unknown harness: ${id}`);
     entry = await installationForRequest(entry, null);
-    return resolveLatest(latestSpec(entry), { anyAge: true, fresh });
+    return entry.archive?.version ?? resolveLatest(latestSpec(entry), { anyAge: true, fresh });
   }
 
   async function latestToolchain(id) {
@@ -1179,6 +1186,10 @@ export function createHarnessManager(options = {}) {
     const entry = getHarness(id);
     if (!entry) throw new Error(`unknown harness: ${id}`);
     const installations = harnessInstallations(entry);
+    if (entry.archive) {
+      const { version } = entry.archive;
+      return { latest: version, releases: [{ version, releasedAt: null, prerelease: false, waiting: false }] };
+    }
     if (installations.length === 1) return releaseList(releaseTool(entry), { minimumVersion: entry.minimumVersion });
     const active = await installationForRequest(entry, null);
     const results = await Promise.allSettled(installations.map((installation) => releaseList(releaseTool(installation), installation)));

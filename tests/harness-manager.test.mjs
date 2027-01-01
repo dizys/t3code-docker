@@ -412,7 +412,7 @@ function byId(harnesses, id) {
 test("catalogue exposes the managed harnesses", () => {
   assert.deepEqual(
     CATALOGUE.map((entry) => entry.id),
-    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi"],
+    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro"],
   );
   for (const entry of CATALOGUE) {
     assert.ok(entry.miseTool, `${entry.id} has a mise tool`);
@@ -506,6 +506,26 @@ test("Muse treats saved credentials as unverified and ignores inherited API keys
   assert.equal(await detectAuth(ctx, entry, facts), null, "an unreadable file is unknown");
 });
 
+test("Copilot, fx and Kiro report their native sign-in state", async () => {
+  const copilot = getHarness("copilot");
+  const never = { run: async () => { throw new Error("must not run"); } };
+  const facts = { executable: "/mise/agent", runnable: true };
+  assert.equal(await detectAuth({ home: HOME, env: { GH_TOKEN: "test" }, ...never }, copilot, facts), true);
+  assert.equal(await detectAuth({ home: HOME, env: {}, ...never }, copilot, facts), null);
+
+  const probe = (stdout, code = 0) => async () => ({ code, stdout, stderr: "", error: null });
+  const fx = { home: HOME, env: {}, timeouts: { probe: 1000 } };
+  assert.equal(await detectAuth({ ...fx, run: probe('{"auth":"missing"}') }, getHarness("fx"), facts), false);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"auth":"AI_GATEWAY_API_KEY"}') }, getHarness("fx"), facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe("not json") }, getHarness("fx"), facts), null);
+
+  const kiro = getHarness("kiro");
+  assert.equal(await detectAuth({ ...fx, run: probe('{"account":null}', 1) }, kiro, facts), false);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"accountType":"ApiKey","email":null}') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"account":{"email":"a@b"}}') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe("not json") }, kiro, facts), null);
+});
+
 test("OpenCode reads 1.x from auth.json and 2.x from auth list", async () => {
   const fs = new MemoryFs();
   const entry = getHarness("opencode");
@@ -570,7 +590,7 @@ test("status on a fresh home reports nothing managed and no side effects", async
   const before = fs.snapshot();
   const { harnesses, degraded } = await manager.status();
   assert.deepEqual(degraded, []);
-  assert.equal(harnesses.length, 7);
+  assert.equal(harnesses.length, 10);
   for (const harness of harnesses) {
     assert.equal(harness.configured, false, `${harness.id} not configured`);
     assert.equal(harness.installed, false, `${harness.id} not installed`);
@@ -1446,7 +1466,7 @@ test("status degrades instead of throwing when mise is unavailable", async () =>
     host: "test-host",
   });
   const { harnesses, degraded } = await manager.status();
-  assert.equal(harnesses.length, 7);
+  assert.equal(harnesses.length, 10);
   assert.equal(degraded.length, 1);
   assert.equal(degraded[0].what, "mise");
   for (const harness of harnesses) assert.equal(harness.runnable, false);
@@ -2692,4 +2712,28 @@ for (const phase of ['unuse', 'first-removal']) test(`explicit uninstall recheck
   const result = await manager.uninstall('claude');
   assert.equal(result.ok, false); assert.equal(result.code, 'in-use');
   assert.equal(world.calls.some(call => call.includes('uninstall claude@2.1.273')), false, 'the newly used version survives');
+});
+
+for (const arch of ["x64", "arm64"]) test(`optional agents resolve exact managed releases on ${arch}`, async () => {
+  const world = createWorld(new MemoryFs());
+  world.arch = arch;
+  world.latest["npm:@github/copilot"] = "1.0.129";
+  const manager = managerFor(world);
+  for (const id of ["copilot", "fx", "kiro"]) {
+    const entry = getHarness(id);
+    const version = await manager.latest(id);
+    assert.equal(entry.firstStart, false);
+    assert.equal((await manager.install(id)).ok, true);
+    assert.equal((await manager.resolve(id)).installedVersion, version);
+    if (entry.archive) {
+      const spec = world.useSpecs.at(-1);
+      assert.ok(spec.includes(arch === "arm64" ? "aarch64" : "x86_64"));
+      assert.match(spec, /checksum=sha256:[0-9a-f]{64}\]@/);
+      assert.equal((await manager.versions(id)).latest, version);
+      assert.equal((await manager.install(id, { version: "99.9.9" })).code, "invalid-version");
+    }
+    assert.equal((await manager.update(id)).ok, true);
+    assert.equal((await manager.uninstall(id)).ok, true);
+    assert.equal((await manager.resolve(id)).installed, false);
+  }
 });

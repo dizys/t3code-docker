@@ -45,6 +45,9 @@ export const LAUNCHERS = Object.freeze({
   // T3 only offers Muse updates for its official auto-updating launcher.
   // This standalone binary is updated from Setup → Agents instead.
   muse: { path: ["muse", "muse"], update: null },
+  copilot: { path: ["copilot", "copilot"], update: ["update"] },
+  fx: { path: ["fx", "fx"], update: null },
+  kiro: { path: ["kiro", "kiro-cli"], update: null },
   pi: { path: ["pi", "pi"], update: ["update", "--self"] },
 });
 
@@ -71,7 +74,7 @@ const isolateIpc = "unset NODE_CHANNEL_FD NODE_CHANNEL_SERIALIZATION_MODE";
  * The launcher for one agent: run `executable`, except T3's update call,
  * which goes to `harnessCli update <id>`.
  */
-export function launcherScript({ id, name, executable, harnessCli, home, nodeRuntimeDir = id === 'pi' ? '/usr/local/lib/t3-node-runtime' : null }) {
+export function launcherScript({ id, name, executable, harnessCli, home, nodeRuntimeDir = ['pi', 'copilot'].includes(id) ? '/usr/local/lib/t3-node-runtime' : null }) {
   const launcher = LAUNCHERS[id];
   if (!launcher) throw new Error(`no launcher for ${id}`);
   // A login shell can move unselected Mise shims ahead of the image's Node

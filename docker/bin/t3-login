@@ -41,6 +41,9 @@ Usage: t3-login <harness>
   opencode   OpenCode           -> opencode auth login [target] [--method id]
   cursor     Cursor CLI         -> cursor-agent login
   grok       Grok Build         -> grok login
+  copilot    GitHub Copilot     -> copilot login --device-code
+  fx         fx                 -> fx login vercel
+  kiro       Kiro               -> kiro-cli login --license free --use-device-flow
   pi         Pi                 -> pi (then /login)
   muse       Muse Code          -> muse login
   connect    T3 Connect         -> t3 connect [command] [options]
@@ -88,7 +91,7 @@ opencode_major() { # bin
 
 harness="${1:-}"
 case "$harness" in
-  claude|codex|opencode|cursor|grok|muse|pi)
+  claude|codex|opencode|cursor|grok|muse|pi|copilot|fx|kiro)
     case "$harness" in
       claude)   bin="$(harness_exec claude)";     args=(auth login) ;;
       codex)    bin="$(harness_exec codex)";       args=(login) ;;
@@ -97,6 +100,9 @@ case "$harness" in
       # never relied on.
       cursor)   bin="$(harness_exec cursor)"; args=(login) ;;
       grok)     bin="$(harness_exec grok)";         args=(login) ;;
+      copilot) bin="$(harness_exec copilot)"; args=(login --device-code) ;;
+      fx) bin="$(harness_exec fx)"; args=(login vercel) ;;
+      kiro) bin="$(harness_exec kiro)"; args=(login --license free --use-device-flow) ;;
       pi)       bin="$(harness_exec pi)";           args=() ;;
       muse)     bin="$(harness_exec muse)";         args=(login) ;;
     esac

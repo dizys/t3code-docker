@@ -376,6 +376,7 @@ register_projects_when_ready() {
 # discoverable through ~/.agents/skills natively. ensure_opencode_config()
 # below owns that layout.
 AGENT_DIRS=".claude .codex .cursor .grok .pi .local/share/opencode .config/muse .local/share/muse .agents/skills .local/state/skills .gemini/config/skills .gemini/config .gemini/antigravity-cli/skills"
+AGENT_DIRS="$AGENT_DIRS .copilot .fx .kiro .local/share/kiro-cli"
 AGENT_DIRS="$AGENT_DIRS .config/gh .config/glab-cli .config/tea .local/share/forgejo-cli .azure"
 # And git's own settings, plus Claude's global account/MCP config outside its
 # config directory. Git and Claude's native writer preserve these file links.

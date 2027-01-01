@@ -71,6 +71,10 @@ export function createPathPolicy({ home = os.homedir(), workspace = '/workspace'
     ['GitHub CLI', configured('GH_CONFIG_DIR', path.join(configHome, 'gh')), 'hosts.yml'],
     ['Grok Build', path.join(home, '.grok'), 'auth.json'],
     ['Cursor', path.join(home, '.cursor'), 'cli-config.json'],
+    ['GitHub Copilot', configured('COPILOT_HOME', '.copilot'), 'config.json'],
+    ['Kiro', path.join(dataHome, 'kiro-cli'), 'data.sqlite3'],
+    ...['credentials-v3.json', 'settings.json', 'chatgpt-auth.json', 'google-auth.json', 'grok-auth.json']
+      .map(file => ['fx', configured('FX_HOME', '.fx'), file]),
     ['Muse Code', path.join(configHome, 'muse'), 'auth.json'],
     ['Pi', path.join(home, '.pi'), 'agent/auth.json'],
     // A custom Pi profile does not remove credentials saved in the default one.

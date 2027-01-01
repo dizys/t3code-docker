@@ -780,7 +780,7 @@ const managedExecutable = async (id) => {
   return null;
 };
 
-const HARNESS_IDS = new Set(["claude", "codex", "opencode", "grok", "cursor", "muse", "pi"]);
+const HARNESS_IDS = new Set(["claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro"]);
 
 const lifecycleHttpStatus = (code) => {
   switch (code) {
@@ -1537,6 +1537,9 @@ const AGENTS = {
     signin: { argv: ["grok", "login", "--device-auth"], pty: false } },
   cursor: { name: "Cursor",
     signin: { argv: ["cursor-agent", "login"], pty: true, env: { NO_OPEN_BROWSER: "1" } } },
+  fx: { name: "fx", signin: { argv: ["fx", "login", "vercel"], pty: false } },
+  kiro: { name: "Kiro", signin: { argv: ["kiro-cli", "login", "--license", "free", "--use-device-flow"], pty: false } },
+  copilot: { name: "GitHub Copilot" },
   muse: { name: "Muse Code",
     apiKey: { kind: "stdin", argv: ["muse", "auth", "set", "--api-key-stdin"] },
     signin: { argv: ["muse", "login"], pty: false } },

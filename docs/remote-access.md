@@ -164,7 +164,7 @@ container on TCP port 443.
 operator. Any process running as that user, including agents and custom
 services, can change the container's Tailscale settings and publish routes.
 Use this only with trusted workloads. To turn it off, unset the flag and
-recreate. When managed Tailscale next starts, it removes the routes pointing at
+recreate. Once managed Tailscale reconnects, Setup removes the routes pointing at
 T3 Code's own port and takes the permission back. Routes you added for other
 ports stay. Without the flag, only root can reach the Tailscale daemon.
 

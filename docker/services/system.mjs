@@ -112,7 +112,7 @@ export async function systemCommand(resource, p) {
     executable: artifact.path + "/tailscaled",
     argv: [config.networkMode === "kernel" ? "--tun=tailscale0" : "--tun=userspace-networking", "--state=" + instance + "/tailscaled.state", "--socket=" + tailscaleSocket(), "--statedir=" + instance],
     env: config.networkMode === "kernel" ? { ...env, TS_DEBUG_FIREWALL_MODE: "nftables" } : env,
-    onStart: signal => prepareTailscale({ cli: artifact.path + "/tailscale", destination: TAILSCALE_CLI, operator: tailscaleOperator, port: Number(process.env.T3CODE_PORT) || 3773, command, check: protectedPath, signal }),
+    onStart: signal => prepareTailscale({ cli: artifact.path + "/tailscale", destination: TAILSCALE_CLI, record: instance + "/t3-serve-ports.json", operator: tailscaleOperator, port: Number(process.env.T3CODE_PORT) || 3773, command, check: protectedPath, signal }),
   };
   if (id === "cloudflared") {
     const token = await fs.readFile(instance + "/token", "utf8");

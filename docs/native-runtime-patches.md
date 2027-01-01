@@ -89,8 +89,9 @@ marked **Ask before use**. It adds one server module, which listens on
 `$T3_RUN_DIR/approvals.sock`, an owner-only Unix socket, and never on the network.
 The module records a normal approval request in the calling thread, so existing
 clients show their own card and no client code changes. Shells name their thread
-with `T3CODE_THREAD_ID`. OpenCode's only know their session, which T3 maps to a
-thread. A subagent without a run of its own asks in its parent thread. "Allow in
+with `T3CODE_THREAD_ID`. OpenCode 1 runs one server per thread, which the patch
+gives that variable. OpenCode 2 and Cursor share a process between
+threads, so their shells only know their session, which T3 maps to a thread. A subagent without a run of its own asks in its parent thread. "Allow in
 this thread" is read back from the thread's answered requests, which name the
 credential and its revision. A command that stopped waiting gets its card back only
 if its `operation` matches, a hash of everything about it including what the card

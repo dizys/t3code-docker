@@ -45,7 +45,8 @@ interface Use {
 }
 interface Ask {
   readonly threadId?: string;
-  readonly openCodeSessionId?: string;
+  /** The agent's own name for the conversation a command runs in. */
+  readonly session?: { readonly driver: string; readonly id: string };
   readonly uses: ReadonlyArray<Use>;
   readonly prompt: string;
   readonly reason?: string;
@@ -82,7 +83,8 @@ function readAsk(text: string): Ask | undefined {
   return typeof ask === "object" &&
     ask !== null &&
     isOptionalText(ask.threadId, 256) &&
-    isOptionalText(ask.openCodeSessionId, 256) &&
+    (ask.session === undefined ||
+      (isText(ask.session?.driver, 64) && isText(ask.session?.id, 256))) &&
     Array.isArray(ask.uses) &&
     ask.uses.length > 0 &&
     ask.uses.length <= 64 &&
@@ -108,12 +110,13 @@ const make = Effect.gen(function* () {
   /** The calling thread, or the nearest one above it that is running: subagents have no run. */
   const findRun = Effect.fn("containerApprovals.findRun")(function* (ask: Ask) {
     let threadId = ask.threadId === undefined ? undefined : ThreadId.make(ask.threadId);
-    // OpenCode shares one server between threads, so its shells only know their own session.
-    if (ask.openCodeSessionId !== undefined) {
+    // OpenCode 2 and Cursor share one process between threads, so their shells only know their
+    // own session. One T3 doesn't know belongs to an agent started inside the calling thread.
+    if (ask.session !== undefined) {
       const rows = yield* sql<{ readonly thread_id: string }>`
         SELECT thread_id FROM orchestration_v2_projection_provider_threads
-        WHERE driver = 'opencode' AND CASE WHEN json_valid(payload_json)
-          THEN json_extract(payload_json, '$.nativeThreadRef.nativeId') END = ${ask.openCodeSessionId}
+        WHERE driver = ${ask.session.driver} AND CASE WHEN json_valid(payload_json)
+          THEN json_extract(payload_json, '$.nativeThreadRef.nativeId') END = ${ask.session.id}
         LIMIT 1`;
       if (rows[0] !== undefined) threadId = ThreadId.make(rows[0].thread_id);
     }

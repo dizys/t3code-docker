@@ -5,6 +5,7 @@
 // Everything lives in a disposable home; no account, network or saved login is used.
 //
 //   node vault-approval-smoke.mjs /opt/t3/t3 opencode=/path claude=/path codex=/path
+// opencode takes version 1 or 2, which tell their shells about the chat differently.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';

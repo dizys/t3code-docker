@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 const serverFile = "apps/server/src/server.ts";
 const requestsFile = "apps/server/src/orchestration-v2/RuntimeRequestService.ts";
+const openCodeFile = "packages/provider-opencode/src/server/adapter.ts";
 // The module below compiles without type checks, so each thing it calls is named here.
 const uses = {
   "apps/server/src/orchestration-v2/ProjectionStore.ts": ["readonly getThreadRecords: ", "readonly getRuntimeRequest: (", "readonly getNextTurnItemOrdinal: (", "orchestration_v2_projection_provider_threads"],
@@ -14,7 +15,7 @@ const uses = {
   "apps/server/src/serverActivation.ts": ["export const forkParked = ", "export const withoutParentSpan = "],
   "packages/provider-core/src/server/IdAllocator.ts": ["export class IdAllocatorV2 ", "readonly approvalNode: (", "readonly approvalTurnItem: ("],
 };
-export const files = [serverFile, requestsFile, ...Object.keys(uses)];
+export const files = [serverFile, requestsFile, openCodeFile, ...Object.keys(uses)];
 export const approvalsFile = "apps/server/src/orchestration-v2/containerApprovals.ts";
 export const creates = [approvalsFile];
 export const assets = [new URL("./container-approvals.ts", import.meta.url)];
@@ -49,5 +50,12 @@ ${neighbor}`);
   change(requestsFile, delivery, `          if (isContainerApproval(input.requestId)) return;\n${delivery}`);
   const projectionImport = 'import * as ProjectionStore from "./ProjectionStore.ts";\n';
   change(requestsFile, projectionImport, `import { isContainerApproval } from "./containerApprovals.ts";\n${projectionImport}`);
+  // Each thread has its own OpenCode 1 server, yet unlike every other agent's its shells
+  // aren't told which. OpenCode 2 shares one, and names its session in each shell.
+  const environment = `        const environment = {
+          ...options.environment,
+          ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+`;
+  change(openCodeFile, environment, `${environment}          T3CODE_THREAD_ID: input.threadId,\n`);
   return next;
 }

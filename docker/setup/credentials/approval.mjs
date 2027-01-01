@@ -18,7 +18,12 @@ const WAIT_MS = 100_000;
 // Nothing can come back to a card that no later command matches, so wait longer.
 const WAIT_ONCE_MS = 10 * 60_000;
 const SHOWN = 6000;
-const session = value => typeof value === 'string' && /^[\w:.-]{1,128}$/.test(value) ? value : null;
+// Agents that share one process between chats can't name the chat, only their own session.
+const SESSIONS = [['opencode', 'OPENCODE_SESSION_ID'], ['cursor', 'CURSOR_CONVERSATION_ID']];
+const callerSession = env => {
+  const found = SESSIONS.find(([, name]) => /^[\w:.-]{1,128}$/.test(env[name] ?? ''));
+  return found ? { driver: found[0], id: env[found[1]] } : null;
+};
 export const approvalSocket = (env = process.env) => path.join(env.T3_RUN_DIR || path.join(env.T3CODE_HOME || path.join(env.HOME || '/home/t3', '.t3'), 'run'), 'approvals.sock');
 
 // The card is the only thing someone reads before saying yes. Characters that
@@ -71,16 +76,16 @@ export async function requireApproval(credentials, action, { env = process.env, 
   const asking = [...new Map(credentials.filter(credential => credential.ask).map(credential => [credential.id, credential])).values()];
   if (!asking.length) return;
   const names = listed(asking.map(credential => credential.id)), one = asking.length === 1;
-  const threadId = callerThread(env), openCodeSessionId = session(env.OPENCODE_SESSION_ID);
+  const threadId = callerThread(env), session = callerSession(env);
   const nobody = () => new CredentialError(`${names} ${one ? 'asks' : 'ask'} before each use, and there's no running chat to ask in. Use ${one ? 'it' : 'them'} from an agent's chat, or ask the user to turn off Ask before use in Setup → Vault.`, 409, 'approval-unavailable');
-  if (!threadId && !openCodeSessionId) throw nobody();
+  if (!threadId && !session) throw nobody();
   // Values are hidden before the text is put together, where quoting would disguise them.
   // Short ones count here too: a card is kept in the thread.
   const masks = maskValues(credentials.flatMap(secretValues), { minimumLength: 3 });
   const mask = text => masks.reduce((shown, value) => shown.replaceAll(value, REDACTED), String(text));
   const where = action.directory ? ` in ${shownText(mask(action.directory))}` : '';
   const body = {
-    ...(threadId ? { threadId } : {}), ...(openCodeSessionId ? { openCodeSessionId } : {}),
+    ...(threadId ? { threadId } : {}), ...(session ? { session } : {}),
     uses: asking.map(credential => ({ name: credential.id, revision: credential.revision })),
     prompt: shownText(action.show(mask)),
     operation: action.exact === undefined ? randomUUID() : createHash('sha256').update(JSON.stringify(action.exact)).digest('hex'),

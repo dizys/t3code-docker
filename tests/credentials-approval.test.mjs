@@ -67,9 +67,11 @@ test('one question names every credential that asks, and shows the command witho
   const other = { ...token, id: 'billing-api', revision: 'b'.repeat(16) }, free = { ...token, id: 'free', ask: undefined, secrets: { token: 'another-saved-secret' } };
   await requireApproval([token, free, other, token], say(`curl -H ${secret} -d another-saved-secret`), { ...quiet, env: { ...inThread, OPENCODE_SESSION_ID: 'ses_1' }, ask: async body => { sent = body; return { status: 'allowed' }; } });
   assert.deepEqual(sent.uses, [{ name: 'production-db', revision: 'a'.repeat(16) }, { name: 'billing-api', revision: 'b'.repeat(16) }]);
-  assert.equal(sent.threadId, 'thread:one'); assert.equal(sent.openCodeSessionId, 'ses_1');
+  assert.equal(sent.threadId, 'thread:one'); assert.deepEqual(sent.session, { driver: 'opencode', id: 'ses_1' });
   assert.equal(sent.prompt, 'curl -H [redacted] -d [redacted]');
   assert.match(sent.reason, /production-db \(API token\) and billing-api \(API token\)/);
+  await requireApproval([token], say('true'), { ...quiet, env: { CURSOR_CONVERSATION_ID: 'agent-1' }, ask: async body => { sent = body; return { status: 'allowed' }; } });
+  assert.deepEqual(sent.session, { driver: 'cursor', id: 'agent-1' }); assert.equal(sent.threadId, undefined);
 });
 
 test('anything but yes stops the command, and says what to do next', async () => {

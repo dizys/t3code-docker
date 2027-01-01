@@ -66,6 +66,6 @@ test("an unknown argv[0] is a usage error with exit 2", async (t) => {
   await f.resolveTo("");
   const result = await f.invoke("bogus-agent");
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /run this as claude, codex, opencode, grok, cursor-agent or muse/);
+  assert.match(result.stderr, /run this as claude, codex, opencode, grok, cursor-agent, muse, copilot, fx or kiro-cli/);
   assert.deepEqual(await f.resolved(), []);
 });

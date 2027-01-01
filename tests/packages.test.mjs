@@ -150,3 +150,9 @@ test("mise's release age reads as milliseconds, or nothing when it is not a dura
   assert.equal(parseDuration("1.5h"), 5_400_000);
   for (const value of ["", null, "2024-06-01", "soon", "24 hours", "-1h"]) assert.equal(parseDuration(value), null, String(value));
 });
+
+test("the fx agent leaves mise's unrelated fx visible, and adding it is refused", () => {
+  assert.equal(isReservedTool("fx"), false, "a JSON viewer already added stays an added tool");
+  assert.equal(isReservedTool("http:vercel-fx"), true);
+  assert.deepEqual(managedElsewhere("fx", null), { kind: "agent", id: "fx", name: "fx" });
+});

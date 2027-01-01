@@ -121,6 +121,12 @@ the SSH server separately checks the client's public key. Sign out invalidates
 the route's previous client-test evidence. Route changes use durable operations
 and reuse the same operation when a response is lost.
 
+**Publishing T3 Code itself?** Tailnet TCP routes only cover registered
+optional services such as SSH. T3 Code, Setup and the single-port router
+reserve their ports. Use [T3 Code's native Tailscale Serve integration](remote-access.md#publish-t3-code-itself-over-tailscale-https)
+with full container networking. If clients still fall back to T3 Connect,
+see [Troubleshooting](troubleshooting.md).
+
 ### Full container networking with Tailscale
 
 Choose **Full container networking** when ordinary programs inside the container

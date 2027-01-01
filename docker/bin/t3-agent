@@ -4,7 +4,7 @@
 #
 # The agents install into the t3 user's persistent home, and that directory is
 # deliberately not on the image-wide PATH: root must never resolve a command
-# the t3 user can write. So claude, codex, opencode, grok, cursor-agent and muse in
+# the t3 user can write. So the agent commands in
 # /usr/local/lib/t3-agents (last on the image PATH) are links to this
 # root-owned script. It steps down to t3 (where a sign-in has to land anyway),
 # asks the harness manager which exact executable is installed, and runs that.
@@ -23,9 +23,10 @@ t3_step_down "$0" "$@"
 
 name="$(basename "$0")"
 case "$name" in
-  claude|codex|opencode|grok|muse) harness="$name" ;;
+  claude|codex|opencode|grok|muse|copilot|fx) harness="$name" ;;
+  kiro-cli) harness=kiro ;;
   cursor-agent) harness=cursor ;;
-  *) echo "t3-agent: run this as claude, codex, opencode, grok, cursor-agent or muse" >&2; exit 2 ;;
+  *) echo "t3-agent: run this as claude, codex, opencode, grok, cursor-agent, muse, copilot, fx or kiro-cli" >&2; exit 2 ;;
 esac
 
 : "${T3_INFRA_NODE:=/usr/local/bin/node}"

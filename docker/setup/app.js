@@ -697,6 +697,7 @@
   const actionButton = (row, opts) => {
     const a = row.action;
     if (!a) return '';
+    if (a.cmd === 'copy') return copyButton(a.text, a.label, { ghost: false, size: 'tc-btn--sm' });
     // A list of calls to action (Needs you) keeps every button alike.
     const variant = opts.plain ? null : a.variant === 'primary' && opts.primary === false ? null : a.variant;
     return html`<button class="${btnClass(variant)}" type="button" data-cmd="${a.cmd}" data-target="${row.target}" data-id="${row.id}" data-key="act-${row.key}">${a.icon ? icon(a.icon) : ''}${a.label}</button>`;

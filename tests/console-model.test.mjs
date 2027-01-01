@@ -1718,3 +1718,30 @@ test("a Codex sign-in T3 Code isn't using says so, offers the switch and asks fo
   assert.equal(switching.action, null);
   assert.deepEqual(plain(switching.menu), []);
 });
+
+test("Copilot, fx and Kiro offer one-click installation and their supported sign-in paths", () => {
+  for (const id of ["copilot", "fx", "kiro"]) {
+    const at = overrides => row(statusWith({ harnesses: [harness(id, overrides)] }), id);
+    const missing = at({ installed: false, runnable: false, installedVersion: null, version: null });
+    assert.equal(missing.action.cmd, "harness.install");
+    assert.equal(missing.attention, false);
+    const installed = at({ signedIn: id === "copilot" ? null : false, canSignIn: id !== "copilot" });
+    if (id === "copilot") {
+      assert.match(installed.status.text, /t3-login copilot/);
+      assert.equal(installed.action.cmd, "copy");
+      assert.equal(installed.action.text, "t3-login copilot");
+      assert.equal(installed.menu.at(-1).cmd, "harness.uninstall");
+    } else {
+      assert.equal(installed.action.cmd, "harness.signin");
+      assert.equal(installed.menu.at(-1).cmd, "harness.uninstall");
+    }
+  }
+  const outdated = statusWith({ harnesses: [harness("copilot", { signedIn: null, installedVersion: "1.0.129", latestVersion: "1.0.130" })] });
+  const row1 = row(outdated, "copilot");
+  assert.equal(row1.action.cmd, "harness.update");
+  const copy = row1.menu.find((item) => item.cmd === "copy");
+  assert.equal(copy.args.text, "t3-login copilot");
+  const palette = plain(M.paletteItems(outdated, null, ui(), NOW)).find((item) => item.label === "Copy GitHub Copilot sign-in command");
+  assert.equal(palette.cmd.cmd, "copy");
+  assert.equal(palette.cmd.text, "t3-login copilot");
+});

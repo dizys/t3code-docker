@@ -1,6 +1,6 @@
 # Agents
 
-Claude Code, Codex and OpenCode install on first start. Grok, Cursor, Muse and Pi install
+Claude Code, Codex and OpenCode install on first start. Grok, Cursor, Muse, Pi, GitHub Copilot, fx and Kiro install
 when you press **Install** on the Agents page, or on first start with
 `T3_PREINSTALL=all`. Each is installed into `/home/t3/.local/share/mise` at an
 exact version, so it survives a recreate with the rest of the volume. Sign them
@@ -17,6 +17,9 @@ credentials where the server never looks.
 | Grok Build | Grok Build¹ | `t3-login grok` |
 | Muse Code | Muse Code (Nightly) | `t3-login muse` |
 | Pi | Pi | `t3-login pi`, then `/login` |
+| GitHub Copilot | GitHub Copilot | `t3-login copilot` |
+| fx | fx | `t3-login fx` |
+| Kiro | Kiro (Early Access) | `t3-login kiro` |
 | Antigravity | Antigravity (runtime installed by T3 Code) | — |
 
 ¹ From T3 Code 0.1.14 (Nightly `0.1.14-nightly.20261201.5530` onward), T3 Code
@@ -52,6 +55,27 @@ the [Gateways](gateways.md) page. Each agent gets a new choice beside its direct
 sign-in.
 
 ## Signing agents in and keeping them up to date
+
+**GitHub Copilot** installs from `@github/copilot`. Copy `t3-login copilot` from
+the Agents page and run it in a T3 Code terminal. Complete GitHub’s device flow
+and review the CLI’s credential storage prompt. Setup shows the command even
+after sign-in because the CLI has no read-only login status command. T3 Code
+ignores `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN` set on the
+container. To use a token, add it to the Copilot provider in
+**Settings → Providers**.
+
+**fx** signs in to Vercel AI Gateway from the Agents page. For another provider,
+run `fx login` in a terminal. **Kiro** uses AWS Builder ID on the page. For an
+organization account, use `kiro-cli login` in a terminal. Both installers use
+checksum-verified Linux archives pinned in the image. New versions become
+available through image updates, and their rows have no version picker. Their
+background self-updates are off when T3 Code runs them. The
+mise registry name `fx` belongs to a JSON viewer, so Setup installs Vercel’s
+agent as `http:vercel-fx`.
+
+Use `T3_PREINSTALL=copilot,fx,kiro` to select just these three. The `all` and
+`agents` presets include them. Copilot and Kiro each take about 240 MB. If a provider is disabled, enable it under
+**Settings → Providers** in T3 Code.
 
 **Muse Code** is an optional agent: choose **Install** on its row in
 **Setup → Agents**, then sign in with a Meta device code or save an API key.
@@ -179,6 +203,9 @@ Each agent offers the sign-in methods it supports:
 | Grok Build | device code: a URL and a code to confirm | — |
 | Muse Code | Meta device code: a URL and a code to confirm | stored with `auth set --api-key-stdin` |
 | Pi | subscriptions: `t3-login pi`, then `/login` | choose a provider; saved in Pi's `auth.json` |
+| GitHub Copilot | copy `t3-login copilot` from the setup page and run it in a terminal | — |
+| fx | Vercel device code; `fx login` in a terminal for other providers | — |
+| Kiro | AWS Builder ID device code; `kiro-cli login` in a terminal for organizations | — |
 | Antigravity | Google sign-in through T3 Code: paste back the address you land on | — |
 
 **Sign in** opens a sheet that follows the agent's own flow as numbered steps:
@@ -205,6 +232,9 @@ both count, as they do for T3 Code:
 | OpenCode | 1.x: its `auth.json`; 2.x: `auth list --format json --standalone` for saved accounts |
 | Muse Code | saved credentials in `~/.config/muse/auth.json`; sign-in is checked on the first message |
 | Pi | `pi --list-models`, offline: signed in when Pi lists any model, as T3 Code decides |
+| GitHub Copilot | no read-only status, so the setup page shows the sign-in command and T3 Code reports its own status |
+| fx | `fx status --json` |
+| Kiro | `kiro-cli whoami --format json` |
 | Antigravity | T3 Code's provider status |
 
 Codex 0.164.0 changed API-key status from "Logged in using an API key" to

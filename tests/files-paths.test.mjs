@@ -119,3 +119,15 @@ test('custom Pi agent directories honor tilde paths and symlinks while guarding 
     assert.deepEqual((await policy.classify(path.join(target, 'settings.json'))).signIns, []);
   }
 });
+
+test('Copilot, fx and Kiro credentials stay marked in their default and custom homes', async t => {
+  const f = await fixture(t), at = (...parts) => path.join(f.home, ...parts);
+  const policy = createPathPolicy({ home: f.home, workspace: f.workspace, env: {
+    COPILOT_HOME: at('copilot'), COPILOT_PROVIDERS_CONFIG: at('models/mine.json'), FX_HOME: at('fx'), KIRO_DATA_DIR: at('kiro'), XDG_DATA_HOME: at('data'),
+  } });
+  for (const [name, files] of Object.entries({
+    'GitHub Copilot': ['.copilot/config.json', '.copilot/providers.json', 'copilot/config.json', 'copilot/providers.json', 'models/mine.json'],
+    fx: ['.fx/credentials-v3.json', 'fx/credentials-v3.json'],
+    Kiro: ['data/kiro-cli/data.sqlite3', '.local/share/kiro-cli/data.sqlite3', '.local/share/kiro-cli/data.sqlite3-wal', 'kiro/data.sqlite3', 'kiro/data.sqlite3-wal'],
+  })) for (const file of files) assert.deepEqual((await policy.classify(at(file))).signIns, [name], file);
+});

@@ -107,7 +107,7 @@ export function indexRegistry(entries) {
 // it, and adding a newer one through mise is still an added tool.
 const RESERVED = new Map([
   ...CATALOGUE.flatMap(harnessInstallations).map((entry) => [entry.miseTool, { kind: "agent", id: entry.id, name: entry.name }]),
-  ...CATALOGUE.map((entry) => [entry.id, { kind: "agent", id: entry.id, name: entry.name }]),
+  ...CATALOGUE.filter((entry) => !entry.registryNames?.includes(entry.id)).map((entry) => [entry.id, { kind: "agent", id: entry.id, name: entry.name }]),
   ...TOOLCHAINS.map((entry) => [entry.miseTool, { kind: "toolchain", id: entry.id, name: entry.name }]),
   ...SOURCE_CONTROL.filter((entry) => !entry.inImage)
     .map((entry) => [entry.miseTool, { kind: "source-control", id: entry.id, name: entry.name }]),
@@ -116,11 +116,14 @@ const RESERVED = new Map([
 /** Whether a mise tool name is one an agent, toolchain or source control CLI is configured under. */
 export const isReservedTool = (id) => RESERVED.has(String(id ?? ""));
 
-// Registry names for a package a source control CLI installs under another
-// backend (azure-cli, which az installs as pipx:azure-cli). Adding one is
+// Registry names for a package an agent or source control CLI installs under
+// another backend (azure-cli, which az installs as pipx:azure-cli), or that
+// belong to something else (fx, a JSON viewer). Adding one is
 // refused like a reserved name, but one already added stays an added tool.
-const REDIRECTS = new Map(SOURCE_CONTROL.flatMap((entry) =>
-  (entry.registryNames ?? []).map((name) => [name, { kind: "source-control", id: entry.id, name: entry.name }])));
+const REDIRECTS = new Map([["agent", CATALOGUE], ["source-control", SOURCE_CONTROL]].flatMap(([kind, entries]) =>
+  entries.flatMap((entry) => (entry.registryNames ?? []).map((name) => [name, { kind, id: entry.id, name: entry.name }]))));
+/** Whether a name is refused when adding a tool, but kept when one is already added. */
+export const isRedirectedTool = (id) => REDIRECTS.has(String(id ?? ""));
 const ownerOf = (name) => RESERVED.get(name) ?? REDIRECTS.get(name) ?? null;
 
 /**

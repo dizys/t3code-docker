@@ -322,7 +322,7 @@ recreate
 is "the image declares its variant" "$VARIANT" "$(droot printenv T3_IMAGE_VARIANT 2>/dev/null || true)"
 
 baseline="$(droot t3-harness status --json)"
-is "the installer lists seven harnesses" "7" "$(field '.harnesses | length' "$baseline")"
+is "the installer lists ten harnesses" "10" "$(field '.harnesses | length' "$baseline")"
 for id in $IDS; do
   facts="$(field ".harnesses[] | select(.id == \"$id\")" "$baseline")"
   is "$id starts uninstalled" "false" "$(field '.installed' "$facts")"

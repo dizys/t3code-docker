@@ -188,6 +188,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
     failUse: null,
     runVersionOverride: {},
     useSpecs: [],
+    toolOptions: {},
     failProbe: [],
     // Everything else mise can install: versions oldest first, as ls-remote prints.
     versions: {
@@ -258,7 +259,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       }
       const version = world.binVersions.get(bin) ?? "0.0.0";
       if (bin.endsWith("/muse") && argv[1] === "--version") return ok(`Muse Code ${version.split("-")[0]} (${version})\n`);
-      if (argv[1] === "--version" || argv[1] === "version") return ok(`${version}\n`);
+      if (argv[1] === "--version" || argv[1] === "version" || argv.at(-1) === "--version") return ok(`${version}\n`);
       if (bin.endsWith("claude") && argv[1] === "auth") return ok('{"loggedIn":true}\n');
       if (bin.endsWith("codex") && argv[1] === "login") return ok("Logged in\n");
       if (bin.endsWith("grok") && argv[1] === "models") return ok("You are logged in\n");
@@ -312,7 +313,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       const name = argv[4];
       const known = world.registry.find((entry) => entry.short === name);
       return ok(`${JSON.stringify({ backend: known?.backends[0] ?? name, description: known?.description ?? null,
-        installed_versions: world.versionsOf(name), security: [{ type: "checksum", algorithm: "sha256" }] })}\n`);
+        installed_versions: world.versionsOf(name), tool_options: world.toolOptions[name] ?? {}, security: [{ type: "checksum", algorithm: "sha256" }] })}\n`);
     }
     if (command === "which") {
       if (argv.includes("--tool")) {
@@ -337,6 +338,9 @@ function createWorld(fs, { arch = "x64" } = {}) {
       const name = spec.replace(/\[.*\]$/, "");
       world.useSpecs.push(String(tool));
       if (world.failUse) return fail(world.failUse);
+      // Like mise: options a spec leaves out come from the configured entry.
+      const options = spec.match(/\[(.*)\]$/)?.[1].split(",").map((option) => option.split(/=(.*)/s).slice(0, 2)) ?? [];
+      world.toolOptions[name] = { ...world.toolOptions[name], ...Object.fromEntries(options) };
       const install = path.join(DATA_DIR, "installs", name, version);
       const scm = SOURCE_CONTROL.find((entry) => entry.miseTool === name);
       const executable = path.join(install, entryForTool(name)?.executable ?? `bin/${scm?.bin ?? name}`);
@@ -357,6 +361,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       return ok("");
     }
     if (command === "unuse") {
+      delete world.toolOptions[tool];
       for (const entry of world.tools[tool] ?? []) delete entry.source;
       return ok("");
     }
@@ -412,7 +417,7 @@ function byId(harnesses, id) {
 test("catalogue exposes the managed harnesses", () => {
   assert.deepEqual(
     CATALOGUE.map((entry) => entry.id),
-    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi"],
+    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro"],
   );
   for (const entry of CATALOGUE) {
     assert.ok(entry.miseTool, `${entry.id} has a mise tool`);
@@ -506,6 +511,27 @@ test("Muse treats saved credentials as unverified and ignores inherited API keys
   assert.equal(await detectAuth(ctx, entry, facts), null, "an unreadable file is unknown");
 });
 
+test("Copilot, fx and Kiro report their native sign-in state", async () => {
+  const copilot = getHarness("copilot");
+  const never = { run: async () => { throw new Error("must not run"); } };
+  const facts = { executable: "/mise/agent", runnable: true };
+  assert.equal(await detectAuth({ home: HOME, env: { GH_TOKEN: "test" }, ...never }, copilot, facts), null, "T3 Code drops this token");
+  assert.equal(await detectAuth({ home: HOME, env: {}, ...never }, copilot, facts), null);
+
+  const probe = (stdout, code = 0) => async () => ({ code, stdout, stderr: "", error: null });
+  const fx = { home: HOME, env: {}, timeouts: { probe: 1000 } };
+  assert.equal(await detectAuth({ ...fx, run: probe('{"auth":"missing"}') }, getHarness("fx"), facts), false);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"auth":"AI_GATEWAY_API_KEY"}') }, getHarness("fx"), facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe("not json") }, getHarness("fx"), facts), null);
+
+  const kiro = getHarness("kiro");
+  assert.equal(await detectAuth({ ...fx, run: probe('{"account":null}', 1) }, kiro, facts), false);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"accountType":"ApiKey","email":null}') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"account":{"email":"a@b"}}') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"accountType":"IamIdentityCenter","email":"a@b"}\n\nProfile:\nteam\n') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe("not json") }, kiro, facts), null);
+});
+
 test("OpenCode reads 1.x from auth.json and 2.x from auth list", async () => {
   const fs = new MemoryFs();
   const entry = getHarness("opencode");
@@ -570,7 +596,7 @@ test("status on a fresh home reports nothing managed and no side effects", async
   const before = fs.snapshot();
   const { harnesses, degraded } = await manager.status();
   assert.deepEqual(degraded, []);
-  assert.equal(harnesses.length, 7);
+  assert.equal(harnesses.length, 10);
   for (const harness of harnesses) {
     assert.equal(harness.configured, false, `${harness.id} not configured`);
     assert.equal(harness.installed, false, `${harness.id} not installed`);
@@ -1446,7 +1472,7 @@ test("status degrades instead of throwing when mise is unavailable", async () =>
     host: "test-host",
   });
   const { harnesses, degraded } = await manager.status();
-  assert.equal(harnesses.length, 7);
+  assert.equal(harnesses.length, 10);
   assert.equal(degraded.length, 1);
   assert.equal(degraded[0].what, "mise");
   for (const harness of harnesses) assert.equal(harness.runnable, false);
@@ -2692,4 +2718,59 @@ for (const phase of ['unuse', 'first-removal']) test(`explicit uninstall recheck
   const result = await manager.uninstall('claude');
   assert.equal(result.ok, false); assert.equal(result.code, 'in-use');
   assert.equal(world.calls.some(call => call.includes('uninstall claude@2.1.273')), false, 'the newly used version survives');
+});
+
+for (const arch of ["x64", "arm64"]) test(`optional agents resolve exact managed releases on ${arch}`, async () => {
+  const world = createWorld(new MemoryFs());
+  world.arch = arch;
+  world.latest["npm:@github/copilot"] = "1.0.129";
+  const manager = managerFor(world);
+  for (const id of ["copilot", "fx", "kiro"]) {
+    const entry = getHarness(id);
+    const version = await manager.latest(id);
+    assert.equal(entry.firstStart, false);
+    assert.equal((await manager.install(id)).ok, true);
+    assert.equal((await manager.resolve(id)).installedVersion, version);
+    if (entry.archive) {
+      const spec = world.useSpecs.at(-1);
+      assert.ok(spec.includes(arch === "arm64" ? "aarch64" : "x86_64"));
+      assert.match(spec, /checksum=sha256:[0-9a-f]{64}\]@/);
+      assert.equal((await manager.versions(id)).latest, version);
+      assert.equal((await manager.install(id, { version: "99.9.9" })).code, "invalid-version");
+    }
+    assert.equal((await manager.update(id)).ok, true);
+    assert.equal((await manager.uninstall(id)).ok, true);
+    assert.equal((await manager.resolve(id)).installed, false);
+  }
+});
+
+test("a pinned agent that fails after an image bump goes back to its own archive", async (t) => {
+  const entry = getHarness("fx"), { archive } = entry;
+  const spec = ({ version, url, x64 }) => `${entry.miseTool}[url=${url(version, "x86_64")},checksum=sha256:${x64}]@${version}`;
+  const old = { ...archive, version: "0.0.20", x64: "a".repeat(64) };
+  t.after(() => { entry.archive = archive; });
+  const world = createWorld(new MemoryFs());
+  entry.archive = old;
+  assert.equal((await managerFor(world).install("fx")).ok, true);
+  const before = world.toolOptions[entry.miseTool];
+  entry.archive = archive;
+  world.runVersionOverride[spec(archive)] = "0.0.1";
+  const result = await managerFor(world).update("fx");
+  assert.equal(result.code, "version-mismatch", result.error);
+  assert.deepEqual(world.useSpecs, [spec(old), spec(archive), spec(old)]);
+  assert.deepEqual(world.toolOptions[entry.miseTool], before);
+  assert.equal(result.harness.installedVersion, "0.0.20");
+});
+
+test("the JSON viewer named fx can still be updated and removed once added, but not newly added", async () => {
+  const world = createWorld(new MemoryFs()), manager = managerFor(world);
+  world.versions.fx = ["39.0.0", "39.1.0"]; world.latest.fx = "39.1.0";
+  assert.equal((await manager.packages.install("fx")).code, "managed-elsewhere");
+  await world.run(["mise", "-C", HOME, "use", "-g", "fx@39.0.0"]);
+  const updated = await manager.packages.update("fx");
+  assert.equal(updated.ok, true, updated.error);
+  assert.ok(world.useSpecs.includes("fx@39.1.0"));
+  const removed = await manager.packages.uninstall("fx");
+  assert.equal(removed.ok, true, removed.error);
+  assert.equal((await manager.packages.update("fx")).code, "managed-elsewhere");
 });

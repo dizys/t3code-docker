@@ -144,15 +144,66 @@ than `t3 connect` directly: `docker exec` runs as root, and Connect writes into
 the state directory, where root-owned files would stop the server from
 writing.
 
-**Tailscale.** For web and phone access, run Tailscale on the host, route the
-published T3 Code port through it, and set the public URL to that reachable
-tailnet address. Setup can also install an optional userspace Tailscale
-connector for registered service TCP routes, including SSH. See
-[Services](services.md#connections-and-tunnels) for that separate setup.
+**Tailscale.** If the Docker host already belongs to your tailnet, use
+Tailscale Serve on the host to forward HTTPS to the published T3 Code port
+and set the public URL to the host's tailnet URL. For a separate tailnet
+identity managed in Setup, [publish T3 Code from inside the container](#publish-t3-code-itself-over-tailscale-https).
 
 **Nothing.** On a trusted LAN, set `T3_BIND_ADDR=0.0.0.0` and the public URL
 to `http://<server-lan-ip>:3773`. The pairing token is then sent
 unencrypted, so only do this on a network you control.
+
+## Publish T3 Code itself over Tailscale HTTPS
+
+T3 Code can configure [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
+and advertise `https://<host>.<tailnet>.ts.net` as its direct route. Enable
+HTTPS certificates in your tailnet and allow your devices to reach the
+container on TCP port 443.
+
+**Permissions.** Enabling `T3CODE_TAILSCALE_SERVE=1` makes `t3` the Tailscale
+operator. Any process running as that user, including agents and custom
+services, can change the container's Tailscale settings and publish routes.
+Use this only with trusted workloads. To turn it off, unset the flag and
+recreate. Once managed Tailscale reconnects, Setup removes the routes pointing at
+T3 Code's own port and takes the permission back. Routes you added for other
+ports stay. Without the flag, only root can reach the Tailscale daemon.
+
+1. Keep a persistent volume at `/var/lib/t3code/services` for Tailscale and
+   its identity. The Docker host must provide `/dev/net/tun`. If Docker runs
+   in a [Proxmox LXC](https://tailscale.com/docs/features/containers/lxc/lxc-unprivileged),
+   pass that device through to the LXC first.
+2. Follow [Full container networking](services.md#full-container-networking-with-tailscale).
+   The [Compose override](../compose.tailscale.yaml) sets `T3_TAILSCALE_NETWORKING=1`,
+   adds `NET_ADMIN` under `cap_add` and maps `/dev/net/tun:/dev/net/tun` under
+   `devices`. In **Setup → Services → Tailscale**, install and enable Tailscale,
+   select **Full container networking** and sign in.
+3. With the repository's Compose files, set `T3CODE_TAILSCALE_SERVE=1` and
+   `T3_SINGLE_PORT=8080` in `.env`. Replace the two port mappings in
+   `compose.yaml` with the one below and recreate with the networking override.
+   For a custom deployment, merge these settings into your existing service.
+
+   ```yaml
+   services:
+     t3code:
+       environment:
+         T3CODE_TAILSCALE_SERVE: "1"
+         T3_SINGLE_PORT: "8080"
+       ports:
+         - "127.0.0.1:8080:8080"
+   ```
+
+4. Open the container's HTTPS URL from another tailnet device. To use it
+   for pairing links, set it as the [public URL](#the-public-url) in Setup
+   at `http://localhost:8080/__setup` on the Docker host.
+
+Serve forwards HTTPS on port 443 directly to T3 Code at `127.0.0.1:3773`.
+**Publishing 3773 with Docker won't work** while T3 Code listens on container
+loopback. Keep LAN or public HTTPS proxies pointed at the
+[single-port router](#exposing-it-through-one-hostname) on 8080 for both
+T3 Code and Setup. The mapping above accepts connections from the host only.
+The `tls` profile's `examples/caddy/Caddyfile` proxies to `t3code:3773`, so
+change it to `t3code:8080` if you use both.
+If clients still use T3 Connect, see [Troubleshooting](troubleshooting.md).
 
 ## Exposing it through one hostname
 

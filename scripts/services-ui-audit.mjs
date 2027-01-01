@@ -62,7 +62,7 @@ try {
       if (dropSubmission) { dropSubmission = false; const response = await route.fetch(); assert.equal(response.ok(), true); await route.abort('failed'); }
       else await route.continue();
     });
-    let userUnavailable = false, tailnetOverride = null, authenticationOverride = null, requirementsOverride = null;
+    let storageMissing = true, userUnavailable = false, tailnetOverride = null, authenticationOverride = null, requirementsOverride = null;
     await page.route('**/services/requirements', async route => {
       if (requirementsOverride === 'unavailable') await route.fulfill({ status: 503, json: { ok: false, error: 'Fixture requirements disconnected' } });
       else if (requirementsOverride) await route.fulfill({ json: { tailscale: requirementsOverride } });
@@ -70,6 +70,13 @@ try {
     });
     await page.route('**/__setup/services', async route => {
       const response = await route.fetch(), body = await response.json();
+      if (storageMissing) {
+        body.services = body.services.filter(item => item.domain !== 'system');
+        Object.assign(body.domains.find(item => item.domain === 'system'), {
+          code: 'storage-required',
+          error: 'Add a persistent volume at /var/lib/t3code/services before installing system services. Core T3 and custom services remain available.',
+        });
+      }
       if (userUnavailable) {
         body.domains = body.domains.map(domain => domain.domain === 'user' ? { ...domain, code: 'controller-unavailable', error: 'Fixture controller disconnected', services: [], operations: [], connections: [], routes: [] } : domain);
         body.services = body.services.filter(item => item.domain !== 'user'); body.operations = body.operations.filter(item => item.domain !== 'user'); body.connections = []; body.routes = [];
@@ -97,6 +104,14 @@ try {
     await initialEditor.waitFor({ state: 'detached' });
     assert.equal(await page.locator('#app').evaluate(element => element.inert), false, 'closing the editor restores console interaction');
     await page.getByRole('tab', { name: 'Installed', exact: true }).waitFor();
+    await shot('storage-required');
+    await page.locator('#page-services [role=alert] [data-service-action=deployment]').click();
+    const storage = page.getByRole('dialog', { name: 'Persistent service storage' });
+    assert.match(await storage.locator('pre').innerText(), /t3-services:\/var\/lib\/t3code\/services/);
+    await shot('storage-example');
+    storageMissing = false;
+    await storage.getByRole('button', { name: 'Close' }).click();
+    await page.locator('#page-services [role=alert] [data-service-action=deployment]').waitFor({ state: 'detached' });
     await shot('configured');
     await button('Custom service…').click();
     await page.locator('#svc-name').fill('Preview ' + tag); await page.locator('#svc-executable').fill('/usr/bin/python3');
@@ -116,7 +131,9 @@ try {
     await review.waitFor(); assert.match(await review.innerText(), /\$\(literal\)/); assert.match(await review.innerText(), /a folder/);
     assert.match(await review.innerText(), /API_TOKEN.*project-api/);
     await shot('review'); await review.getByRole('button', { name: 'Add and enable', exact: true }).click();
+    const retry = page.waitForResponse('**/services/apply');
     await review.getByRole('button', { name: 'Check submission', exact: true }).click();
+    await retry;
     assert.match(submissionKeys[0], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(submissionKeys[0], submissionKeys[1], 'a lost response reuses the durable submission key');
     const row = page.locator('.tc-service-row').filter({ has: page.locator('.tc-service-name').filter({ hasText: 'Preview ' + tag }) });

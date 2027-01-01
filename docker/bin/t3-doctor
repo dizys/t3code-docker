@@ -229,11 +229,14 @@ cred_opencode() {
 cred claude   "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
 cred codex    "$HOME/.codex/auth.json"
 cred_opencode
-for h in cursor grok muse; do
+for h in cursor grok muse copilot fx kiro; do
   case "$h" in
     cursor) dir="$HOME/.cursor" ;;
     grok)   dir="$HOME/.grok" ;;
     muse)   dir="$HOME/.config/muse" ;;
+    copilot) dir="${COPILOT_HOME:-$HOME/.copilot}" ;;
+    fx)     dir="${FX_HOME:-$HOME/.fx}" ;;
+    kiro)   dir="${KIRO_DATA_DIR:-$HOME/.local/share/kiro-cli}" ;;
   esac
   if [ -z "${runnable[$h]:-}" ]; then
     warn "$h" "not installed"
@@ -243,7 +246,7 @@ for h in cursor grok muse; do
     warn "$h" "no config dir yet"
   fi
 done
-printf '  %s\n' "(sign in with: t3-login claude|codex|opencode|cursor|grok|muse)"
+printf '  %s\n' "(sign in with: t3-login claude|codex|opencode|cursor|grok|muse|copilot|fx|kiro)"
 
 head_ "Toolchains"
 version_of node node --version

@@ -285,6 +285,7 @@ RUN set -eux; mkdir -p /usr/local/lib/t3-node-runtime; \
 COPY docker/provider-integration/ /opt/t3-provider/
 COPY docker/setup/ /opt/t3-setup/
 COPY docker/services/ /opt/t3-services/
+RUN chmod 0755 /opt/t3-services/tailscale.sh
 RUN mkdir -p /usr/local/libexec \
     && cc -std=c11 -Wall -Wextra -Werror -O2 /opt/t3-services/process.c -o /usr/local/libexec/t3-service-process
 # The one-port router (T3_SINGLE_PORT): T3 Code and the setup page behind a
@@ -312,7 +313,7 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/lib/t3code/run-t3.sh /usr/l
 # from the server's environment, and login shells (which T3 also reads its
 # PATH from) never get it, so an uninstalled agent reads as uninstalled.
 RUN mkdir -p /usr/local/lib/t3-agents \
-    && for agent in claude codex opencode grok cursor-agent muse; do \
+    && for agent in claude codex opencode grok cursor-agent muse copilot fx kiro-cli; do \
          ln -sfn /usr/local/bin/t3-agent "/usr/local/lib/t3-agents/${agent}"; \
        done
 ENV PATH=${PATH}:/usr/local/lib/t3-agents

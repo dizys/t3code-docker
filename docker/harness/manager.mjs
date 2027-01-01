@@ -18,7 +18,7 @@ import { createFs, createRunner, isExecutable, processAlive, processStartTime } 
 import * as lock from "./lock.mjs";
 import * as mise from "./mise.mjs";
 import {
-  canonicalTool, displayName, indexRegistry, isReservedTool, isVersionSpec, managedElsewhere,
+  canonicalTool, displayName, indexRegistry, isRedirectedTool, isReservedTool, isVersionSpec, managedElsewhere,
   parseDuration, parseRegistry, parseReleases, parseToolInfo, parseToolSpec,
 } from "./packages.mjs";
 import { credentialSurface, detectAuth, probeVersion } from "./probe.mjs";
@@ -152,9 +152,16 @@ export function createHarnessManager(options = {}) {
    */
   async function useVerified(entry, target, verify, op = NO_OP, previous = {}) {
     const before = await globalVersion(entry.miseTool);
+    const archive = entry.archive;
+    const options = archive
+      ? `url=${archive.url(target, ctx.arch === "arm64" ? "aarch64" : "x86_64")},checksum=sha256:${archive[ctx.arch]}`
+      : entry.miseOptions ?? null;
+    // mise fills in options a spec leaves out from the current selection, so a
+    // rollback has to name the earlier archive or it inherits the failed one's.
+    const beforeOptions = archive && before ? await mise.archiveOptions(ctx, entry.miseTool) : entry.miseOptions ?? null;
     op.phase("installing");
     try {
-      await mise.use(ctx, entry.miseTool, target, entry.miseOptions ?? null, { signal: op.signal });
+      await mise.use(ctx, entry.miseTool, target, options, { signal: op.signal });
     } catch (error) {
       // Cancelled part way through a download or an unpack: mise may have
       // left a partial install of a release nobody asked to keep. Remove it,
@@ -172,7 +179,7 @@ export function createHarnessManager(options = {}) {
     } catch (error) {
       if (before !== target) {
         try {
-          if (before) await mise.use(ctx, entry.miseTool, before, entry.miseOptions ?? null);
+          if (before) await mise.use(ctx, entry.miseTool, before, beforeOptions);
           else await mise.unuse(ctx, entry.miseTool);
           await mise.uninstall(ctx, entry.miseTool, target);
         } catch { /* the failure being reported is the one that matters */ }
@@ -453,8 +460,11 @@ export function createHarnessManager(options = {}) {
     if (!requested || requested === "latest") op.phase("resolving");
     const target = requested && requested !== "latest"
       ? requested
-      : await resolveLatest(latestSpec(entry), { signal: op.signal, anyAge, fresh });
+      : entry.archive?.version ?? await resolveLatest(latestSpec(entry), { signal: op.signal, anyAge, fresh });
     assertVersion(target);
+    if (entry.archive && target !== entry.archive.version) {
+      throw operationError("invalid-version", `This image supports ${entry.name} ${entry.archive.version} only.`);
+    }
     if (meetsMinimum(target, entry.minimumVersion) === false) {
       throw operationError("version-below-minimum", `${entry.name} ${target} is below the required ${entry.minimumVersion}`);
     }
@@ -813,6 +823,9 @@ export function createHarnessManager(options = {}) {
     return registryIndexLoad;
   }
 
+  /** A tool added before its name was redirected can still be updated and removed. */
+  const keptPackage = async (id) => isRedirectedTool(id) && Boolean(await globalVersion(id));
+
   /**
    * A tool name as it should be configured, or the reason it cannot be: not a
    * valid name, or one an agent or toolchain is managed under (in any spelling:
@@ -824,7 +837,7 @@ export function createHarnessManager(options = {}) {
     if (!parsed.ok) return { ok: false, code: "invalid-tool", error: parsed.error };
     const index = await registryIndex().catch(() => null);
     const owner = managedElsewhere(parsed.id, index);
-    if (owner) {
+    if (owner && !(await keptPackage(parsed.id))) {
       return {
         ok: false,
         code: "managed-elsewhere",
@@ -1003,7 +1016,7 @@ export function createHarnessManager(options = {}) {
     if (!parsed.ok) return { ok: false, code: "invalid-tool", error: parsed.error };
     const index = await registryIndex().catch(() => null);
     const id = canonicalTool(parsed.id, index);
-    if (managedElsewhere(id, index)) return normalizePackage(id);
+    if (managedElsewhere(id, index) && !(await keptPackage(id))) return normalizePackage(id);
     return runPackage(id, "uninstall", async (entry, previous, op) => {
       op.phase("removing");
       const listing = await mise.listTools(ctx);
@@ -1122,7 +1135,7 @@ export function createHarnessManager(options = {}) {
     let entry = getHarness(id);
     if (!entry) throw new Error(`unknown harness: ${id}`);
     entry = await installationForRequest(entry, null);
-    return resolveLatest(latestSpec(entry), { anyAge: true, fresh });
+    return entry.archive?.version ?? resolveLatest(latestSpec(entry), { anyAge: true, fresh });
   }
 
   async function latestToolchain(id) {
@@ -1179,6 +1192,10 @@ export function createHarnessManager(options = {}) {
     const entry = getHarness(id);
     if (!entry) throw new Error(`unknown harness: ${id}`);
     const installations = harnessInstallations(entry);
+    if (entry.archive) {
+      const { version } = entry.archive;
+      return { latest: version, releases: [{ version, releasedAt: null, prerelease: false, waiting: false }] };
+    }
     if (installations.length === 1) return releaseList(releaseTool(entry), { minimumVersion: entry.minimumVersion });
     const active = await installationForRequest(entry, null);
     const results = await Promise.allSettled(installations.map((installation) => releaseList(releaseTool(installation), installation)));

@@ -84,6 +84,24 @@ policy no longer decodes, the server starts unmanaged rather than refusing to
 start; the native project smoke checks the reported policy so that case fails
 CI instead.
 
+The container approvals patch lets `t3-vault` ask before it uses a credential
+marked **Ask before use**. It adds one server module, which listens on
+`$T3_RUN_DIR/approvals.sock`, an owner-only Unix socket, and never on the network.
+The module records a normal approval request in the calling thread, so existing
+clients show their own card and no client code changes. Shells name their thread
+with `T3CODE_THREAD_ID`. OpenCode 1 runs one server per thread, which the patch
+gives that variable. OpenCode 2 and Cursor share a process between
+threads, so their shells only know their session, which T3 maps to a thread. A subagent without a run of its own asks in its parent thread. "Allow in
+this thread" is read back from the thread's answered requests, which name the
+credential and its revision. A command that stopped waiting gets its card back only
+if its `operation` matches, a hash of everything about it including what the card
+leaves out, and one yes allows one command. `RuntimeRequestService` skips delivery for these
+requests, since no agent session is waiting for them. Cards close when their run
+ends. Clients that restart or lose the socket get no answer, which `t3-vault`
+treats as a refusal. Builds strip types without checking them, so the patch also
+requires the upstream names its module calls, and
+`scripts/vault-approval-smoke.mjs` runs it against the built server.
+
 Linux ARM64 runners use upstream's native `build-exe` command without a
 cross-build target, retaining its SEA injection workaround for 16/64 KiB page
 kernels. The builder reads that path's `dist-exe/t3` output; explicit targets

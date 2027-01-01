@@ -17,9 +17,14 @@ export { apiTarget } from './credentials/model.mjs';
 
 export const credentialDirectory = (env = process.env) => path.join(env.T3CODE_HOME || path.join(env.HOME || '/home/t3', '.t3'), 'server-credentials');
 const VERSION = 3;
+// Images from before "Ask before use" would ignore it and use the credential
+// unasked. They refuse a version they don't know, so the store gets this one
+// for as long as a credential asks.
+const ASKING_VERSION = 4;
+const isCurrent = version => version === VERSION || version === ASKING_VERSION;
 const revision = () => randomBytes(8).toString('hex');
 const stamp = value => typeof value === 'string' && value.length < 40 && Number.isFinite(Date.parse(value));
-const serialize = credentials => JSON.stringify({ version: VERSION, credentials }, null, 2) + '\n';
+const serialize = credentials => JSON.stringify({ version: credentials.some(row => row.ask) ? ASKING_VERSION : VERSION, credentials }, null, 2) + '\n';
 const unreadable = () => new CredentialError('Saved credentials could not be read. Restore the credential file before making changes.', 500, 'store');
 const requireId = id => { if (!validId(id)) throw new CredentialError('Choose a valid credential name.'); };
 const missing = id => new CredentialError(`No saved credential named ${id}.`, 404, 'not-found');
@@ -35,7 +40,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
   // not the saved credential, and `t3-vault ssh` doesn't need them.
   const syncSsh = async credentials => {
     if (io.readOnly) return false;
-    const rows = credentials.filter(row => row.type === 'ssh');
+    const rows = credentials.filter(row => row.type === 'ssh' && !row.ask);
     try {
       const wanted = new Set();
       await io.prepare('usage');
@@ -49,6 +54,15 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
     } catch { return false; }
   };
 
+  // A credential that starts asking must lose its plain ssh name first. Unlike the
+  // rest of syncSsh, failing here fails the save.
+  const withdrawSsh = async credentials => {
+    const asking = credentials.filter(row => row.type === 'ssh' && row.ask);
+    if (!asking.length) return;
+    for (const row of asking) await io.remove('keys/' + row.id);
+    if (await io.read('ssh_config')) await io.write('ssh_config', sshConfigText(credentials, { root: io.directory }), { recover: true });
+  };
+
   const commit = async (data, credentials, metadata, keys = new Map(), writeStore = true) => {
     if (io.readOnly) throw new CredentialError('This command can\'t change saved credentials.', 500, 'read-only');
     // In-memory recovery only: never make another plaintext credential backup.
@@ -59,6 +73,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
     try {
       for (const [id, key] of keys) { if (key) await hostKeys.write(id, key); else await hostKeys.forget(id); }
       await state.write(metadata);
+      await withdrawSsh(credentials);
       if (writeStore) { attemptedStore = true; await io.write('credentials.json', serialize(credentials)); }
     } catch (error) {
       let restored = true;
@@ -73,6 +88,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
         try {
           for (const [id, key] of previousKeys) { if (key) await io.write(keyFile(id), key.text, { maxBytes: 64 * 1024, recover: true }); else await hostKeys.forget(id); }
           if (previousState) await io.write('state.json', previousState.text, { recover: true }); else await io.remove('state.json');
+          if (data.credentials) await syncSsh(data.credentials);
         } catch { restored = false; }
       }
       if (!restored) {
@@ -110,11 +126,11 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
     let data;
     try {
       data = JSON.parse(file.text);
-      if (!object(data) || ![1, 2, VERSION].includes(data.version)) throw unreadable();
-      const rows = data.version === VERSION ? data.credentials : data.profiles;
+      if (!object(data) || ![1, 2].includes(data.version) && !isCurrent(data.version)) throw unreadable();
+      const rows = isCurrent(data.version) ? data.credentials : data.profiles;
       if (!Array.isArray(rows) || rows.length > 64) throw unreadable();
       if (new Set(rows.map(row => row?.id)).size !== rows.length) throw unreadable();
-      if (data.version === VERSION) data.credentials = rows.map(input => {
+      if (isCurrent(data.version)) data.credentials = rows.map(input => {
         const credential = normalize(input);
         if (![input.createdAt, input.updatedAt].every(stamp) || !(input.secretChangedAt === null || stamp(input.secretChangedAt)) || !/^[a-f0-9]{16}$/.test(input.revision || '')) throw unreadable();
         const origin = cleanOrigin(input.origin), changedBy = cleanOrigin(input.changedBy);
@@ -122,7 +138,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
       });
       else rows.forEach(input => normalize(upgradeProfile(input)));
     } catch { throw unreadable(); }
-    if (data.version !== VERSION) {
+    if (!isCurrent(data.version)) {
       try { return await migrate(data, file); }
       catch (error) { if (error.code === 'migration') throw error; throw unreadable(); }
     }

@@ -9,6 +9,7 @@ import { apiTarget } from './model.mjs';
 import { byteFilter } from './redact.mjs';
 import { createSshDiagnostics } from './diagnostics.mjs';
 import { delivery, secretValues } from './deliver.mjs';
+import { sshConfigText } from './sshconfig.mjs';
 export { apiTarget } from './model.mjs';
 export { outputFilter, byteFilter } from './redact.mjs';
 
@@ -30,6 +31,22 @@ async function privateFolder(prefix) {
   return directory;
 }
 
+// A credential that asks before use isn't in the shared ssh config, so scp, git
+// and rsync get one that only lasts for the command that was allowed.
+// The wrappers hold no secrets, and Docker mounts /dev/shm without execute permission.
+async function allowedSsh(credentials, folder, bin, env) {
+  const root = path.join(folder, 'ssh'), config = path.join(root, 'config');
+  for (const directory of [root, ...['keys', 'known_hosts', 'usage'].map(name => path.join(root, name))]) await fs.mkdir(directory, { mode: 0o700 });
+  for (const credential of credentials) {
+    if (credential.fields.auth === 'key') await fs.writeFile(path.join(root, 'keys', credential.id), credential.secrets.privateKey, { mode: 0o600, flag: 'wx' });
+    if (credential.knownHostsFile) await fs.copyFile(credential.knownHostsFile, path.join(root, 'known_hosts', credential.id));
+  }
+  const text = sshConfigText(credentials.map(credential => ({ ...credential, ask: false })), { root });
+  await fs.writeFile(config, `${text}\nMatch all\n  Include ~/.ssh/config\n  Include /etc/ssh/ssh_config\n`, { mode: 0o600, flag: 'wx' });
+  for (const name of ['ssh', 'scp', 'sftp']) await fs.writeFile(path.join(bin, name), `#!/bin/sh\nexec /usr/bin/${name} -F '${config}' "$@"\n`, { mode: 0o700, flag: 'wx' });
+  env.PATH = [bin, env.PATH].filter(Boolean).join(path.delimiter);
+}
+
 const failure = code => ({ ok: false, code, detail: {} });
 function sshResult(code, diagnostics, credential, aborted) {
   if (aborted || /Connection timed out|Operation timed out/i.test(diagnostics)) return failure('timeout');
@@ -49,7 +66,7 @@ const authOptions = (credential, keyFile) => credential.fields.auth === 'key'
   ? ['-i', keyFile, '-o', 'IdentitiesOnly=yes', '-o', 'PreferredAuthentications=publickey', '-o', 'PasswordAuthentication=no', '-o', 'BatchMode=yes']
   : ['-o', 'PreferredAuthentications=password,keyboard-interactive', '-o', 'PubkeyAuthentication=no', '-o', 'NumberOfPasswordPrompts=1', '-o', 'BatchMode=no'];
 
-export async function sshRequest(credential, command, { stdout = process.stdout, stderr = process.stderr, stdin = 'inherit', probe = false, interactive = false, signal, spawnProcess = spawn, diagnosticsFactory = createSshDiagnostics } = {}) {
+export async function sshRequest(credential, command, { stdout = process.stdout, stderr = process.stderr, stdin = 'inherit', input = null, probe = false, interactive = false, signal, spawnProcess = spawn, diagnosticsFactory = createSshDiagnostics } = {}) {
   if (credential.type !== 'ssh') throw new CredentialError(`${credential.id} isn't an SSH credential. Use t3-vault run instead.`);
   if (!credential.knownHostsFile || !credential.hostKeyType) {
     if (probe) return failure('host-key-untrusted');
@@ -81,7 +98,8 @@ export async function sshRequest(credential, command, { stdout = process.stdout,
     catch { if (probe) return failure('failed'); throw new CredentialError('SSH diagnostics could not start.', 502); }
     let child, code = 1, startFailed = false;
     try {
-      child = spawnProcess('/usr/bin/ssh', ['-T', '-E', diagnostics.file, '-o', 'LogLevel=ERROR', ...target, ...command], { env, stdio: [stdin, 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
+      child = spawnProcess('/usr/bin/ssh', ['-T', '-E', diagnostics.file, '-o', 'LogLevel=ERROR', ...target, ...command], { env, stdio: [input ? 'pipe' : stdin, 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
+      input?.attach(child.stdin);
       // Abort kills the child; waiting for close also drains both output streams.
       const done = new Promise(resolve => {
         child.once('error', () => { startFailed = true; });
@@ -97,7 +115,7 @@ export async function sshRequest(credential, command, { stdout = process.stdout,
     if (probe) return sshResult(startFailed ? 1 : code, diagnosticText, credential, signal?.aborted);
     if (startFailed) throw new CredentialError('SSH could not start or was interrupted.', 502);
     return code;
-  } finally { if (folder) await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { input?.release(); if (folder) await fs.rm(folder, { recursive: true, force: true }); }
 }
 
 function networkCode(error, signal) {
@@ -137,7 +155,7 @@ export async function apiRequest(credential, method, relative, { body, stdout = 
  * Runs a command with saved credentials in its environment and hides their
  * values in its output. Returns the exit code a shell would report.
  */
-export async function runWith(credentials, command, { stdout = process.stdout, stderr = process.stderr, stdin = 'inherit', env = process.env, spawnProcess = spawn, signals = process } = {}) {
+export async function runWith(credentials, command, { stdout = process.stdout, stderr = process.stderr, stdin = 'inherit', input = null, env = process.env, spawnProcess = spawn, signals = process } = {}) {
   const merged = { ...env }, masks = [], set = new Map(), files = [];
   const claim = (name, owner) => {
     if (set.has(name) && set.get(name) !== owner) throw new CredentialError(`${set.get(name)} and ${owner} both set ${name}. Give one a different name with ${owner}=OTHER_NAME.`);
@@ -154,10 +172,15 @@ export async function runWith(credentials, command, { stdout = process.stdout, s
     for (const file of given.files) { claim(file.env, credential.id); files.push(file); }
     masks.push(...given.masks);
   }
-  let folder = null;
+  const asked = credentials.map(({ credential }) => credential).filter(credential => credential.type === 'ssh' && credential.ask);
+  let folder = null, wrappers = null;
   try {
-    if (files.length) {
+    if (files.length || asked.length) {
       folder = await privateFolder('t3-vault-run-');
+      if (asked.length) {
+        wrappers = await fs.mkdtemp(path.join(os.tmpdir(), 't3-vault-bin-'));
+        await allowedSsh(asked, folder, wrappers, merged);
+      }
       for (const [index, file] of files.entries()) {
         const directory = path.join(folder, String(index));
         await fs.mkdir(directory, { mode: 0o700 });
@@ -166,7 +189,8 @@ export async function runWith(credentials, command, { stdout = process.stdout, s
         merged[file.env] = target;
       }
     }
-    const child = spawnProcess(command[0], command.slice(1), { env: merged, stdio: [stdin, 'pipe', 'pipe'] });
+    const child = spawnProcess(command[0], command.slice(1), { env: merged, stdio: [input ? 'pipe' : stdin, 'pipe', 'pipe'] });
+    input?.attach(child.stdin);
     const forward = name => () => { child.kill(name); };
     const handlers = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(name => [name, forward(name)]);
     for (const [name, handler] of handlers) signals.on(name, handler);
@@ -189,7 +213,7 @@ export async function runWith(credentials, command, { stdout = process.stdout, s
       if (outputFailed) throw new CredentialError('Command output was interrupted.', 502, 'command-failed');
       return result.signal ? 128 + (os.constants.signals[result.signal] || 0) : result.code ?? 1;
     } finally { for (const [name, handler] of handlers) signals.off(name, handler); }
-  } finally { if (folder) await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { input?.release(); for (const directory of [folder, wrappers]) if (directory) await fs.rm(directory, { recursive: true, force: true }); }
 }
 
 export const canTest = credential => credential.type === 'ssh' || Boolean(credential.fields?.baseUrl);

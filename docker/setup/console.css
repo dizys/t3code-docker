@@ -3562,6 +3562,8 @@ body[data-console-route="files"]:has(.tc-layer) .tc-toaster { visibility: hidden
 .tc-cred-detect .tc-btn--link { flex: none; height: auto; padding: 0; font-size: 0.75rem; font-weight: 400; color: var(--fg-muted); text-decoration: underline; text-underline-offset: 2px; }
 :where(:root:not([data-compact])) .tc-wizard.tc-cred-editor.tc-cred-editor--start { height: auto; }
 .tc-cred-options { display: flex; flex-direction: column; gap: 0.375rem; }
+.tc-cred-ask { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.tc-cred-ask > div { min-width: 0; display: grid; gap: 0.25rem; }
 .tc-cred-option { display: grid; grid-template-columns: 1rem minmax(0, 1fr); gap: 0.625rem; padding: 0.5625rem 0.75rem; border: 1px solid var(--hairline); border-radius: var(--radius-lg); cursor: pointer; }
 .tc-cred-option:hover { background: var(--hover); }
 .tc-cred-option[data-on="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }

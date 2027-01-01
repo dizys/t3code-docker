@@ -1355,6 +1355,20 @@ NODE
 }
 check "the OpenCode floor matches T3's, and the install meets it" opencode_floor_matches_t3
 
+# Real agents in Full Access, a private T3 Code server and a fake model.
+vault_asks_before_use() {
+  local agents
+  agents="$(status_json | jq -r '.harnesses[] | select(.id == "claude" or .id == "codex" or .id == "opencode") | "\(.id)=\(.executable)"')"
+  [ "$(wc -l <<<"$agents")" -eq 3 ] || { printf 'Expected three agents, got:\n%s\n' "$agents"; return 1; }
+  docker cp scripts/vault-approval-smoke.mjs "$NAME:/tmp/vault-approval-smoke.mjs" >/dev/null || return 1
+  # shellcheck disable=SC2086 # one argument per agent
+  docker exec -u t3 "$NAME" node /tmp/vault-approval-smoke.mjs /opt/t3/t3 $agents >"$vault_log" 2>&1
+}
+vault_log="$(mktemp)"; vault_failed=$fail
+check "a credential that asks first waits for an answer in the chat, for every agent" vault_asks_before_use
+[ "$fail" = "$vault_failed" ] || tail -n 30 "$vault_log"
+rm -f "$vault_log"
+
 # Agent authentication, driven the way the page drives it, against the agents
 # the first start installed.
 printf '\nAgent authentication (variant %s)\n' "$VARIANT"

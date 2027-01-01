@@ -12,6 +12,7 @@ import { generateKey, installCommand, openPrivateKey } from './keys.mjs';
 import { publicTypes, withDefaults } from './types.mjs';
 import { secretValues } from './deliver.mjs';
 import { normalize } from './model.mjs';
+import { canAsk } from './approval.mjs';
 
 export const CREDENTIAL_ROUTES = ['/credentials', '/credentials/create', '/credentials/save', '/credentials/remove', '/credentials/scan', '/credentials/test', '/credentials/trust', '/credentials/forget-host-key', '/credentials/detect', '/credentials/generate-key', '/credentials/install-key'];
 const PENDING_KEY_MS = 30 * 60_000;
@@ -24,7 +25,7 @@ const INSTALL_PROBLEMS = {
   timeout: 'The server took too long to respond.',
 };
 
-export function createCredentialsService({ store = createCredentialStore(), usage = createCredentialUsage(), test = testCredential, ssh = sshRequest, clock = Date.now, environmentId = async () => null, keygen = generateKey, keyOpener = openPrivateKey } = {}) {
+export function createCredentialsService({ store = createCredentialStore(), usage = createCredentialUsage(), test = testCredential, ssh = sshRequest, clock = Date.now, environmentId = async () => null, keygen = generateKey, keyOpener = openPrivateKey, approvals = canAsk } = {}) {
   let running = 0;
   const shutdown = new AbortController(), keys = store.hostKeys, pending = new Map();
   const network = async work => {
@@ -51,8 +52,9 @@ export function createCredentialsService({ store = createCredentialStore(), usag
 
   // A key sign-in can't hand the key to an impostor, so a new host is pinned the
   // first time it's reached. From then on, a different key blocks it.
-  const pinFirstUse = async (id, signal) => {
+  const pinFirstUse = async (id, signal, revision) => {
     const credential = await store.public(id);
+    if (revision !== undefined && revision !== credential.revision) throw new CredentialError(`${id} changed in the meantime. Run this again.`, 409, 'changed');
     if (credential.type !== 'ssh' || credential.fields.auth !== 'key') return { ok: false, code: 'host-key-untrusted' };
     if (credential.hostKey) return { ok: true, hostKey: credential.hostKey };
     const scanned = await scan(target(credential), signal);
@@ -200,13 +202,13 @@ export function createCredentialsService({ store = createCredentialStore(), usag
     summary: store.summary,
     invalidateUsage: () => usage.invalidate(),
     close: () => shutdown.abort(),
-    save, installKey, testInput: input => network(signal => testInput(input, signal)), pinFirstUse: id => network(signal => pinFirstUse(id, signal)),
+    save, installKey, testInput: input => network(signal => testInput(input, signal)), pinFirstUse: (id, revision) => network(signal => pinFirstUse(id, signal, revision)),
     trust: (id, expected, revision) => network(signal => trustSaved(id, expected, signal, revision)),
     scan: id => network(async signal => { const credential = await store.public(id); return scan(target(credential), signal); }),
     async handle(route, input = {}) {
       if (route === '/credentials') {
         const listed = await store.list();
-        return { ok: true, ...await usage.annotate(listed.credentials), sshAliases: listed.sshAliases, types: publicTypes(), environmentId: await environmentId().catch(() => null) };
+        return { ok: true, ...await usage.annotate(listed.credentials), sshAliases: listed.sshAliases, canAsk: await approvals(), types: publicTypes(), environmentId: await environmentId().catch(() => null) };
       }
       if (route === '/credentials/create' || route === '/credentials/save') return save(input, { create: route === '/credentials/create' });
       if (route === '/credentials/remove') return { ok: true, ...await store.remove(input) };

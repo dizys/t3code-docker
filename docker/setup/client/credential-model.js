@@ -38,16 +38,16 @@ const T3CredentialModel = (() => {
   // The variable an entry reaches commands under, for a draft that may have no name yet.
   const envFor = (draft, entry) => draft.env?.[entry.key] || (entry.env ? resolveEnvName(entry.env, draft.id) : null);
 
-  const defaults = type => ({ id: '', type, description: '', fields: withDefaults(type, {}), env: {}, vars: typeOf(type)?.dynamic ? [{ name: '', value: '', secret: true }] : [] });
+  const defaults = type => ({ id: '', type, description: '', ask: false, fields: withDefaults(type, {}), env: {}, vars: typeOf(type)?.dynamic ? [{ name: '', value: '', secret: true }] : [] });
   const draftOf = credential => {
     if (!credential) return defaults('token');
-    const draft = { ...defaults(credential.type), id: credential.id, description: credential.description || '', fields: withDefaults(credential.type, credential.fields), env: {} };
+    const draft = { ...defaults(credential.type), id: credential.id, description: credential.description || '', ask: credential.ask === true, fields: withDefaults(credential.type, credential.fields), env: {} };
     for (const entry of [...(typeOf(credential.type)?.fields || []), ...(typeOf(credential.type)?.secrets || [])]) if (entry.editableEnv && credential.env?.[entry.key]) draft.env[entry.key] = credential.env[entry.key];
     if (typeOf(credential.type)?.dynamic) draft.vars = [...Object.entries(credential.fields || {}).map(([name, value]) => ({ name, value, secret: false })), ...(credential.secretNames || []).map(name => ({ name, value: '', secret: true, saved: true }))];
     return draft;
   };
   const payload = (draft, secrets = {}) => {
-    const type = typeOf(draft.type), base = { id: draft.id, type: draft.type, description: draft.description || '' };
+    const type = typeOf(draft.type), base = { id: draft.id, type: draft.type, description: draft.description || '', ask: draft.ask === true };
     if (type?.dynamic) {
       const rows = draft.vars.filter(row => row.name);
       return { ...base, fields: Object.fromEntries(rows.filter(row => !row.secret).map(row => [row.name, row.value])), secretNames: rows.filter(row => row.secret).map(row => row.name), secrets: Object.fromEntries(rows.filter(row => row.secret && row.value).map(row => [row.name, row.value])) };
@@ -110,10 +110,11 @@ const T3CredentialModel = (() => {
   const keyCommand = type => 'ssh-keygen -lf /etc/ssh/ssh_host_' + (type === 'ssh-rsa' ? 'rsa' : type?.startsWith('ecdsa') ? 'ecdsa' : 'ed25519') + '_key.pub';
   const installLine = publicKey => "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '" + publicKey + "' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys";
 
+  const usesPlainSsh = (credential, aliases) => aliases && !credential.ask && credential.type === 'ssh' && credential.fields?.auth === 'key';
   const commands = (credential, { aliases = true } = {}) => {
     const id = credential.id || 'name', fields = credential.fields || {};
     if (credential.type === 'ssh') {
-      if (aliases && fields.auth === 'key') return ['ssh ' + id + ' uptime', 'scp app.tar ' + id + ':/srv/'];
+      if (usesPlainSsh(credential, aliases)) return ['ssh ' + id + ' uptime', 'scp app.tar ' + id + ':/srv/'];
       return ['t3-vault ssh ' + id + ' -- uptime', ...(aliases ? ['t3-vault run ' + id + ' -- scp app.tar ' + id + ':/srv/'] : [])];
     }
     const lines = ['t3-vault run ' + id + ' -- <command>'];
@@ -124,7 +125,7 @@ const T3CredentialModel = (() => {
     const id = credential.id, fields = credential.fields || {};
     const reminder = t('Don’t read or print credential files.');
     if (credential.type === 'ssh') {
-      const command = aliases && fields.auth === 'key' ? `ssh ${id} '<command>'` : `t3-vault ssh ${id} -- '<command>'`;
+      const command = usesPlainSsh(credential, aliases) ? `ssh ${id} '<command>'` : `t3-vault ssh ${id} -- '<command>'`;
       return t('Run commands on {id} with its saved login:', { id }) + '\n\n' + command + '\n\n' + reminder;
     }
     if (fields.baseUrl) {
@@ -217,7 +218,6 @@ const T3CredentialModel = (() => {
   const matches = (credential, query) => !query.trim() || [credential.id, credential.description, target(credential), kind(credential), typeLabel(credential.type), credential.type, ...(credential.delivers || []), ...Object.values(credential.fields || {}).map(String)].filter(Boolean).join(' ').toLowerCase().includes(query.trim().toLowerCase());
   const needsAttention = (credential, attention) => credential.type === 'ssh' && (credential.fields?.auth === 'password' && !credential.hostKey || credential.test?.code === 'host-key-changed') || credential.test?.ok === false && (credential.test.code !== 'timeout' || attention?.some(row => row.id === credential.id));
   const threadUrl = (origin, environmentId) => origin?.threadId && environmentId ? '/' + encodeURIComponent(environmentId) + '/' + encodeURIComponent(origin.threadId) : null;
-  const usesPlainSsh = (credential, aliases) => aliases && credential.type === 'ssh' && credential.fields?.auth === 'key';
   const originText = credential => credential.origin?.by === 'agent' ? t('Added by an agent') : credential.origin?.by === 'terminal' ? t('Added from a terminal') : null;
 
   const state = (profile, options) => {

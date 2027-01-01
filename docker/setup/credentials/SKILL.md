@@ -19,6 +19,16 @@ t3-vault http NAME GET PATH            # for credentials saved with an API addre
 
 `t3-vault run` hides saved values in the command's output. That catches accidents, not intent, so never print a secret on purpose, and never read the files in `~/.t3/server-credentials`.
 
+## When a credential asks before use
+
+`t3-vault list` marks these. T3 Code shows the user a card with your exact command, and the command waits for their answer.
+
+- Make each command do one clear thing, so the card is easy to judge. Put the real work in the command, not in a script they can't see.
+- If it says the user hasn't answered yet, run the same command again to keep waiting.
+- If they don't allow it, stop and ask what to do. Never read the secret another way.
+
+To have a new credential ask, save it with `t3-vault add NAME --ask`. Only the user can turn it off, in Setup → Vault.
+
 ## When something is missing
 
 1. Call `request_secret` with `delivery: "file"`. In `reason`, say what it's for, where to get it and the name you'll save it under. For example: "To deploy with wrangler. Create one at dash.cloudflare.com/profile/api-tokens with Workers edit access. I'll save it in your Vault as cloudflare-token, so no agent has to ask again."

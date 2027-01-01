@@ -1,9 +1,17 @@
-# Services
+# Plugins and services
 
-**Setup → Services** manages optional background services and commands you
+**Setup → Plugins** manages optional background services and commands you
 install yourself. **Access → SSH** and **Access → Connections** use the same
 service registrations and operations. Nothing is installed or enabled simply
 by opening these pages.
+
+Open **Installed** to inspect services, change settings, check logs or manage tools. In **Discover**, select **Install** to review the download or configure a service. Agent instruction packages remain under **Instructions → Plugins**.
+
+- **Folder preview** serves a directory on loopback with Python. Choose a public directory without secrets or links to private files.
+- **Mailpit** captures test email. Install its command first, then set the loopback SMTP and inbox ports. Point your app at the SMTP port and use Ports to open the inbox.
+- **Just**, **Watchexec** and **Lazygit** use the normal Toolchains installer. Manage versions and remove unused tools there. An existing Playwright MCP installation appears under Installed when detected.
+
+Setup fetches a small JSON catalogue from GitHub for recognized build revisions and uses the image copy offline or in local builds. Set `T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` to use a reviewed public catalogue. See [Create and test a system plugin](../plugins/AUTHORING.md) for local testing, distribution and the supported settings.
 
 SSH, Tailscale and Cloudflare Tunnel payloads download only when you apply an
 installation review. The image contains their exact architecture, source,
@@ -104,9 +112,9 @@ not adopt its process or change its configuration.
 
 The managed Tailscale connector defaults to **Published routes only**, using
 userspace networking without `/dev/net/tun` or extra network capabilities.
-Existing installations keep this mode. Install and enable it in Services, choose
+Existing installations keep this mode. Install and enable it in Plugins, choose
 **Start sign-in**, and authorize the device in Tailscale. Add a connection owned
-by **Tailscale managed in Services**, then add a **Tailnet TCP route** for a
+by **Tailscale managed in Plugins**, then add a **Tailnet TCP route** for a
 declared service endpoint. Applying that route explicitly configures TCP Serve
 forwarding to container loopback. Tailnet policy still controls client access;
 the SSH server separately checks the client's public key. Sign out invalidates
@@ -133,7 +141,7 @@ listeners and firewall still determine which connections succeed.
    settings. The host must provide TUN and nftables support. Use a private
    container network namespace; host networking is unsupported.
 
-2. Open **Setup → Services → Tailscale → Edit configuration** and select
+2. Open **Setup → Plugins → Tailscale → Edit configuration** and select
    **Full container networking**. The deployment checklist checks the opt-in,
    TUN device, capability, writable DNS configuration and kernel firewall.
    **Check again** refreshes these checks without installing or restarting.
@@ -161,7 +169,7 @@ routes, and it offers an exit node only when you turn that on (below).
 ### Offering the container as an exit node
 
 With full container networking, **Offer this container as an exit node** in
-**Setup → Services → Tailscale → Edit configuration** lets other tailnet
+**Setup → Plugins → Tailscale → Edit configuration** lets other tailnet
 devices send their internet traffic through this server. It is off by default.
 
 1. Turn it on, review and apply. Tailscale restarts and advertises the exit
@@ -185,7 +193,7 @@ devices send their internet traffic through this server. It is off by default.
 2. Approve the exit node in the Tailscale admin console (**Machines**, open the
    device's exit node settings, then **Allow exit node routing**), or let an
    `autoApprovers` entry in your tailnet policy approve it. The Tailscale
-   inspector in Services shows **Approve it in the Tailscale admin console**
+   inspector in Plugins shows **Approve it in the Tailscale admin console**
    until then, and **Offered to your tailnet** afterwards.
 3. On a device, choose this container in Tailscale's exit node menu.
 
@@ -269,7 +277,7 @@ registered routes cannot be uninstalled until those dependencies are removed.
 
 ## Add a custom service
 
-Choose **Add service → Custom service**. Use a foreground command in one of
+Choose **Installed → Custom service**. Use a foreground command in one of
 three modes:
 
 - **Executable**: an absolute executable path and one literal argument per

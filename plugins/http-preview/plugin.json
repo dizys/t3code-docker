@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "name": "Folder preview",
+  "adapter": "preview",
+  "description": "Serve a local folder over HTTP. Choose a folder and port, then preview it from Ports.",
+  "ports": {
+    "port": {
+      "label": "HTTP port",
+      "default": 8080
+    }
+  }
+}

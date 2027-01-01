@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "Cloudflare Tunnel",
+  "adapter": "managed",
+  "description": "Connect a named tunnel to Cloudflare Access without opening an inbound port."
+}

@@ -5,8 +5,9 @@ import vm from 'node:vm';
 import { withI18n } from './lib/i18n.mjs';
 
 const source = await readFile(new URL('../docker/setup/client/services.js', import.meta.url), 'utf8');
+const pluginSource = await readFile(new URL('../docker/setup/client/system-plugins.js', import.meta.url), 'utf8');
 const model = await readFile(new URL('../docker/setup/client/service-model.js', import.meta.url), 'utf8');
-const fixture = (hash = '#services/new', ready = true, services = [], domains = []) => {
+const fixture = (hash = '#services/new', ready = true, services = [], domains = [], operations = []) => {
   let status = ready ? {} : null, opened = 0, reads = 0, unavailable = false;
   const listeners = {}, menus = [];
   const location = { origin: 'https://fixture.test', hash };
@@ -14,17 +15,20 @@ const fixture = (hash = '#services/new', ready = true, services = [], domains = 
     Kit: { html: (parts, ...values) => parts.reduce((text, part, i) => text + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), ''), raw: value => value, icon: () => '', menu: (_button, options) => menus.push(options.items) }, BASE: '/__setup', location,
     T3ServiceEditor: { create: () => ({ open: () => { opened++; }, hasDraft: () => false }) },
     document: { addEventListener: (name, listener) => { listeners[name] = listener; } },
+    T3Model: { absTime: value => 'time-' + value },
     sessionStorage: { getItem: () => null },
     setTimeout: () => 1, clearTimeout() {},
   }));
   vm.runInContext(model, context);
+  vm.runInContext(pluginSource, context);
   const create = vm.runInContext(source + '\nT3ServicesUI.create;', context);
   const ui = create({
-    api: async () => { reads++; return unavailable ? { ok: false, error: 'Fixture disconnected' } : { ok: true, data: { services, domains, operations: [], connections: [], routes: [] } }; },
+    api: async path => { if (path === '/system-plugins') return { ok: true, data: { plugins: [] } }; reads++; return unavailable ? { ok: false, error: 'Fixture disconnected' } : { ok: true, data: { services, domains, operations, connections: [], routes: [] } }; },
     render() {}, go() {}, getStatus: () => status,
   });
   return { ui, location, ready: () => { status = {}; }, opened: () => opened, reads: () => reads, unavailable: () => { unavailable = true; },
     settle: () => new Promise(resolve => setImmediate(resolve)),
+    search: value => listeners.input({ target: { id: 'service-search', value } }),
     menu: async resource => { await listeners.click({ target: { closest: () => ({ dataset: { serviceAction: 'menu', domain: resource.domain, id: resource.id } }) } }); return Array.from(menus.at(-1), item => item.label); } };
 };
 
@@ -123,4 +127,45 @@ test('Tailscale reports network readiness independently of a running process and
   assert.match(f.ui.content(), /Networking needs attention/); assert.ok((await f.menu(tail)).includes('Sign out…'));
   f.unavailable(); f.ui.activate(); await f.settle();
   assert.match(f.ui.content(), /Networking status unavailable/); assert.doesNotMatch(f.ui.content(), /Network ready|MagicDNS verified/);
+});
+
+test('failed operations count toward attention and keep recovery visible outside the disclosure', async () => {
+  const ssh = { domain: 'system', id: 'openssh', config: { name: 'SSH' }, lastOperationId: 'failed-edit', observation: { state: 'running' } };
+  const op = { domain: 'system', id: ssh.lastOperationId, target: ssh.id, action: 'edit', state: 'failed', phase: 'failed', error: 'Could not save', recovery: 'Check your settings', review: { name: 'SSH', action: 'edit', effect: 'Updates SSH' } };
+  const f = fixture('#services/attention', true, [ssh], [], [op]);
+  f.ui.activate(true); await f.settle();
+  const markup = f.ui.content();
+  assert.match(markup, /Needs attention<span class="tc-tab-count">1/);
+  assert.match(markup, /aria-labelledby="service-tab-configured"/);
+  assert.match(markup, /data-service-action="inspect"[^>]*>SSH</);
+  assert.match(markup, /<summary>[\s\S]*Save configuration[\s\S]*<\/summary>[\s\S]*Updates SSH[\s\S]*<\/details>[\s\S]*Could not save[\s\S]*Check your settings/);
+  f.search('missing');
+  assert.match(f.ui.content(), /No services match/);
+  assert.doesNotMatch(f.ui.content(), /Nothing needs attention/);
+});
+
+test('missing inventory never claims that the service list is empty or healthy', async () => {
+  const f = fixture('#services');
+  assert.match(f.ui.content(), /Reading services…/);
+  f.unavailable(); f.ui.activate(true); await f.settle();
+  assert.match(f.ui.content(), /Fixture disconnected/);
+  assert.match(f.ui.content(), /data-service-action="refresh"/);
+  assert.doesNotMatch(f.ui.content(), /Last-known values|No services configured/);
+  const blocked = fixture('#services/attention', true, [], [{ domain: 'system', error: 'Storage unavailable' }]);
+  blocked.ui.activate(true); await blocked.settle();
+  assert.match(blocked.ui.content(), /Storage unavailable/);
+  assert.doesNotMatch(blocked.ui.content(), /Nothing needs attention/);
+});
+
+test('recent operations show the newest four across both service domains', async () => {
+  const operations = [4, 3, 2, 1, 5].map(createdAt => ({
+    id: 'op-' + createdAt, domain: createdAt === 5 ? 'system' : 'user', createdAt,
+    state: 'succeeded', phase: 'succeeded', action: 'install', review: { name: 'Example', action: 'install', config: { enabled: true } },
+  }));
+  const f = fixture('#services', true, [], [], operations);
+  f.ui.activate(true); await f.settle();
+  const markup = f.ui.content();
+  assert.deepEqual(markup.match(/svc-op-op-\d/g), ['svc-op-op-5', 'svc-op-op-4', 'svc-op-op-3', 'svc-op-op-2']);
+  assert.match(markup, /Install and enable/);
+  assert.match(markup, /time-5/);
 });

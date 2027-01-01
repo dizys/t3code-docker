@@ -18,7 +18,7 @@ const T3ServiceModel = (() => {
   const networking = row => {
     const observed = row.observation?.networking;
     if (row.id !== 'tailscale' || row.domain !== 'system') return null;
-    if (row.observation?.lastKnown) return { label: t('Networking status unavailable'), message: t('Refresh Services before relying on last-known networking state.') };
+    if (row.observation?.lastKnown) return { label: t('Networking status unavailable'), message: t('Refresh Plugins before relying on last-known networking state.') };
     if ((row.config.networkMode || 'userspace') === 'userspace' && observed?.state !== 'error') return { label: t('Published routes only'), message: observed?.message || t('Ordinary programs use deployment networking.') };
     const labels = { ready: observed?.dns === 'ready' ? t('Full networking · MagicDNS verified') : t('Full networking · MagicDNS off'), 'needs-login': t('Full networking · Sign-in needed'), 'needs-approval': t('Full networking · Approval needed'), connecting: t('Full networking · Connecting'), inactive: t('Full networking · Stopped'), blocked: t('Full networking · Deployment change needed'), error: t('Networking needs attention') };
     return { label: labels[observed?.state] || t('Full networking · Not checked'), message: observed?.message || t('Networking readiness has not been checked yet.') };

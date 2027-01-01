@@ -23,6 +23,18 @@ const geometry = () => {
     if (rect.width && (rect.left < -1 || rect.right > innerWidth + 1)) issues.push('horizontal bounds: ' + element.className);
     if (element.closest('.tc-layer') && rect.height && (rect.top < -1 || rect.bottom > innerHeight + 1)) issues.push('vertical dialog bounds');
   }
+  for (const panel of document.querySelectorAll('.tc-service-inspector')) {
+    const rect = panel.getBoundingClientRect();
+    const compact = document.documentElement.hasAttribute('data-compact');
+    if (compact && Math.abs(rect.bottom - innerHeight) > 1) issues.push('inspector must sit at the bottom');
+    if (!compact && (Math.abs(rect.left + rect.right - innerWidth) > 2 || rect.width < Math.min(900, innerWidth - 64))) issues.push('inspector must be wide and centered');
+    const [summary, network] = [...panel.querySelectorAll('.tc-service-column')].map(column => column.getBoundingClientRect());
+    if (!compact && innerWidth >= 1024 && network.left < summary.right - 1) issues.push('inspector columns must be side by side');
+    if (compact && network.top < summary.bottom - 1) issues.push('compact inspector columns must stack');
+    for (const element of [panel, ...panel.querySelectorAll('.tc-insp-body, .tc-insp-head, .tc-service-column')]) {
+      if (element.scrollWidth > element.clientWidth + 1) issues.push('inspector overflow: ' + element.className);
+    }
+  }
   for (const header of document.querySelectorAll('.tc-service-editor > .tc-sheet-head')) {
     const close = header.querySelector('[data-service-edit=close]'), title = header.querySelector('.tc-sheet-head-text');
     const edge = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
@@ -84,9 +96,9 @@ try {
     await initialEditor.getByRole('button', { name: 'Close', exact: true }).click();
     await initialEditor.waitFor({ state: 'detached' });
     assert.equal(await page.locator('#app').evaluate(element => element.inert), false, 'closing the editor restores console interaction');
-    await page.getByRole('tab', { name: 'Configured', exact: true }).waitFor();
+    await page.getByRole('tab', { name: 'Installed', exact: true }).waitFor();
     await shot('configured');
-    await button('Add service').first().click(); await page.getByRole('menuitem', { name: 'Custom service…', exact: true }).click();
+    await button('Custom service…').click();
     await page.locator('#svc-name').fill('Preview ' + tag); await page.locator('#svc-executable').fill('/usr/bin/python3');
     await page.locator('#svc-cwd').fill('/workspace/a folder');
     for (const argument of ['', 'a b', '$(literal)', '雪']) { await button('Add argument').click(); await page.locator('[data-service-arg]').last().fill(argument); }
@@ -114,6 +126,17 @@ try {
     await button('Preview ' + tag).click();
     await page.locator('.tc-service-logs').getByText('Serving the selected folder on loopback.', { exact: true }).waitFor();
     await shot('inspector');
+    const search = page.locator('[data-service-log-search]');
+    await search.fill('no-such-log-line');
+    await page.locator('.tc-service-logs').getByText('No matches').waitFor();
+    await search.fill('LOOPBACK');
+    await page.locator('.tc-service-log-line').first().waitFor();
+    await page.locator('[data-service-inspect=pause]').click();
+    const manual = page.waitForResponse(response => response.url().endsWith('/services/logs'));
+    await page.locator('[data-service-inspect=logs]').click();
+    await manual;
+    assert.equal(await page.locator('[data-service-inspect=pause]').getAttribute('aria-pressed'), 'true');
+    await page.locator('[data-service-inspect=pause]').click();
     await page.locator('[data-service-inspect=stop]').click(); await page.getByRole('dialog', { name: 'Review Preview ' + tag }).getByRole('button', { name: 'Stop for now', exact: true }).click();
     await row.getByText('Stopped for now', { exact: true }).waitFor().catch(async error => { console.error(await page.locator('body').innerText()); console.error(JSON.stringify((await (await fetch(base + 'services')).json()).services?.map(item => ({ id: item.id, revision: item.revision, state: item.observation?.state, reason: item.observation?.reason })))); throw error; });
     await page.locator('[data-service-inspect=close]').click();
@@ -122,7 +145,7 @@ try {
     await row.getByRole('button', { name: 'Manage Preview ' + tag, exact: true }).click(); await page.getByRole('menuitem', { name: 'Remove registration…', exact: true }).click();
     await button('Remove registration').click(); await row.waitFor({ state: 'detached' });
     // Suspending to Toolchains keeps literal argv, selected tool and draft.
-    await button('Add service').first().click(); await page.getByRole('menuitem', { name: 'Custom service…', exact: true }).click();
+    await button('Custom service…').click();
     await page.locator('#svc-name').fill('Keep this draft'); await page.locator('#svc-mode').selectOption('mise');
     await page.locator('[data-service-tool]').first().selectOption('python@3.14.0'); await button('Open Toolchains').click();
     await openPage('services'); await button('Resume draft').click(); assert.equal(await page.locator('#svc-name').inputValue(), 'Keep this draft');
@@ -157,9 +180,9 @@ try {
     await openPage('services');
     let tailnet = page.locator('.tc-service-row').filter({ has: page.getByRole('button', { name: 'Tailscale', exact: true }) });
     if (!await tailnet.count()) {
-      await tab('Available').click();
-      await page.locator('.tc-card').filter({ has: page.getByRole('heading', { name: 'Tailscale', exact: true }) }).getByRole('button', { name: 'Configure…', exact: true }).click();
-      await button('Review changes').click(); await button('Install and enable').click(); await tab('Configured').click();
+      await tab('Discover').click();
+      await page.locator('.tc-card').filter({ has: page.getByRole('heading', { name: 'Tailscale', exact: true }) }).getByRole('button', { name: 'Install', exact: true }).click();
+      await button('Review changes').click(); await button('Install and enable').click(); await tab('Installed').click();
     }
     await tailnet.getByText(/^(Running|Network ready|Sign-in needed)$/).first().waitFor();
     await tailnet.getByRole('button', { name: 'Manage Tailscale', exact: true }).click();
@@ -265,6 +288,34 @@ try {
     await tailnet.getByRole('button', { name: 'Tailscale', exact: true }).click();
     await tailnetInspector.getByText('Approve it in the Tailscale admin console', { exact: true }).waitFor(); await shot('tailscale-exit-node-approval');
     tailnetOverride = { ...tailnetOverride, exitNode: { state: 'offered', message: 'Offered as an exit node.' } }; await tailnetInspector.getByRole('button', { name: 'Close', exact: true }).click(); await refreshConnector();
+    await shot('services-ready');
+    const latest = page.locator('#page-services .tc-service-operation details').first();
+    await latest.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await latest.locator('code').waitFor();
+    await page.locator('#service-search').fill('tailscale');
+    assert.equal(await latest.evaluate(element => element.open), true, 'search preserves expanded history');
+    await page.locator('#service-search').fill('');
+    await latest.locator('summary').click();
+    if (width === 1440) {
+      for (const size of [1920, 1024, 820]) {
+        await page.setViewportSize({ width: size, height: 900 });
+        await page.waitForFunction(compact => document.documentElement.hasAttribute('data-compact') === compact, size < 1024);
+        await shot('services-' + size);
+        await tailnet.getByRole('button', { name: 'Tailscale', exact: true }).click();
+        await tailnetInspector.waitFor();
+        await shot('inspector-' + size);
+        if (size === 1024) {
+          await page.emulateMedia({ forcedColors: 'active' });
+          await shot('inspector-contrast');
+          await page.emulateMedia({ forcedColors: 'none' });
+        }
+        await page.keyboard.press('Escape');
+        await tailnetInspector.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('.tc-service-name:focus').textContent(), 'Tailscale');
+      }
+      await page.setViewportSize({ width, height });
+    }
     await tailnet.getByRole('button', { name: 'Tailscale', exact: true }).click();
     await tailnetInspector.getByText('Offered to your tailnet', { exact: true }).waitFor(); await shot('tailscale-exit-node-offered');
     await tailnetInspector.getByRole('button', { name: 'Close', exact: true }).click();
@@ -312,7 +363,7 @@ try {
     await tab('Devices').focus(); await page.keyboard.press('ArrowRight'); await tab('Connections').waitFor();
     assert.equal(await tab('Connections').getAttribute('aria-selected'), 'true');
     assert.deepEqual(errors, [], tag + ': browser errors');
-    checks.push({ width, theme, embedded, fontSize, checks: ['editor close button alignment', 'create literal argv', 'environment and Vault reference forms', 'review', 'lost submission recovery', 'stale status retains last-known rows', 'observed status', 'logs', 'stop for now', 'disable', 'remove', 'draft preservation', 'SSH key privacy', 'optional SSH install', 'Mise components and versions link to service management', 'SSH bundled components', 'closed service deep links stay closed', 'first and pending Tailscale sign-in actions', 'resuming sign-in creates no operation', 'expired sign-in recovery', 'Tailscale device approval and signed-in actions', 'unavailable Tailscale state', 'connection review', 'client route and instructions', 'reported client test', 'route removal', 'Access tabs', 'keyboard tabs', 'geometry', 'no browser exceptions'] });
+    checks.push({ width, theme, embedded, fontSize, checks: ['editor close button alignment', 'create literal argv', 'environment and Vault reference forms', 'review', 'lost submission recovery', 'stale status retains last-known rows', 'observed status', 'operation disclosure and filtering', 'responsive inspector', 'log search and manual refresh while paused', 'stop for now', 'disable', 'remove', 'draft preservation', 'SSH key privacy', 'optional SSH install', 'Mise components and versions link to service management', 'SSH bundled components', 'closed service deep links stay closed', 'first and pending Tailscale sign-in actions', 'resuming sign-in creates no operation', 'expired sign-in recovery', 'Tailscale device approval and signed-in actions', 'unavailable Tailscale state', 'connection review', 'client route and instructions', 'reported client test', 'route removal', 'Access tabs', 'keyboard tabs', 'geometry', 'no browser exceptions'] });
     // The console keeps polling, so a fetch from a route handler can still be in
     // flight here. Closing under it is an uncaught rejection that ends the audit.
     await page.unrouteAll({ behavior: 'ignoreErrors' });

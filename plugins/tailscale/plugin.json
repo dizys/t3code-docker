@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "Tailscale",
+  "adapter": "managed",
+  "description": "Connect to your tailnet. Publish individual routes or enable full container networking."
+}

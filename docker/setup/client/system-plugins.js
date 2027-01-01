@@ -1,0 +1,289 @@
+const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blocked, deployment, paint }) => {
+  const { html, icon, raw } = Kit;
+  const groups = [
+    [t('Network'), ['managed']],
+    [t('Development'), ['preview', 'smtp']],
+    [t('Tools'), ['tool']],
+  ];
+  const icons = {
+    tailscale: 'waypoints',
+    cloudflared: 'cloud',
+    openssh: 'terminal',
+    playwright: 'monitor',
+    'http-preview': 'globe',
+    mailpit: 'server',
+    watchexec: 'terminal',
+    lazygit: 'git-branch',
+    just: 'terminal',
+  };
+  const resource = (p) => (p.adapter === 'managed' ? row('system', p.id) : row('user', 'plugin-' + p.id));
+  let systemPlugins = [],
+    started = false,
+    loading = false,
+    issue = '',
+    source = '';
+  const load = async () => {
+    if (loading || (systemPlugins.length && source !== 'fallback')) return;
+    started = true;
+    loading = true;
+    issue = '';
+    paint();
+    const response = await api('/system-plugins');
+    loading = false;
+    if (!response.ok) issue = response.error;
+    else {
+      systemPlugins = response.data.plugins;
+      source = response.data.source;
+    }
+    paint();
+  };
+  const find = (item) =>
+    systemPlugins.find(
+      (p) =>
+        ['preview', 'smtp'].includes(p.adapter) && resource(p) === item && item.config.env?.T3_SYSTEM_PLUGIN === p.id,
+    );
+  const iconFor = (item) => icon(icons[item.domain === 'system' ? item.id : find(item)?.id] || 'terminal');
+  const edit = (item) => (find(item) ? settings(find(item), item) : editor.open(item));
+  const toolButton = (id) =>
+    html`<button type="button" class="tc-btn tc-btn--sm" data-cmd="package.add" data-id="${id}">
+      ${icon('download')}${tc('button', 'Install')}
+    </button>`;
+  const packages = () => (getStatus()?.packages || []).filter((t) => t.installed);
+  const extras = (query) => {
+    const status = getStatus();
+    const items = systemPlugins
+      .filter((p) => p.adapter === 'tool')
+      .map((p) => ({ ...p, version: packages().find((t) => t.id === p.id)?.version }));
+    if (status?.browser?.chromium && status.browser.playwrightMcp)
+      items.push({ id: 'playwright', name: 'Playwright MCP', version: status.browser.playwrightMcp });
+    const visible = items.filter((p) => p.version && p.name.toLowerCase().includes(query.toLowerCase()));
+    return visible.length
+      ? html`<section class="tc-section tc-system-plugin-extras">
+          <h2 class="tc-section-title">${t('Tools')}</h2>
+          <div class="tc-group">
+            <div class="tc-list">
+              ${visible.map(
+                (p) =>
+                  html`<div class="tc-row">
+                    <span class="tc-tile tc-tile--icon">${icon(icons[p.id] || 'package')}</span>
+                    <div class="tc-row-main">
+                      <strong class="tc-row-name">${p.name}</strong><span class="tc-version">${p.version}</span>
+                    </div>
+                    ${p.id === 'playwright' ? html`<a class="tc-btn tc-btn--sm" href="#mcp">${t('MCP servers')}</a>` : html`<a class="tc-btn tc-btn--sm" href="#toolchains">${t('Manage')}</a>`}
+                  </div>`,
+              )}
+            </div>
+          </div>
+        </section>`
+      : '';
+  };
+  const card = (p) => {
+    const installing = ['running', 'queued'].includes(getStatus()?.operations?.['package:' + p.id]?.state);
+    const note =
+      p.adapter === 'managed' && blocked('system')
+        ? t('Deployment change needed before installation.')
+        : {
+            managed: t('On-demand Mise packages'),
+            preview: '127.0.0.1',
+            smtp: 'SMTP · HTTP',
+            tool: 'Mise · ' + p.id,
+          }[p.adapter];
+    return html`<article class="tc-card tc-system-plugin-card" data-key="catalogue-${p.id}">
+      <div class="tc-card-body">
+        <div class="tc-service-inline">
+          <span class="tc-tile tc-tile--icon">${icon(icons[p.id] || 'package')}</span>
+          <h3>${p.name}</h3>
+        </div>
+        <p>${p.description}</p>
+      </div>
+      <div class="tc-card-foot">
+        <span class="tc-hint">${note}</span
+        ><span class="tc-spacer"></span>
+        ${installing ? html`<button type="button" disabled class="tc-btn tc-btn--sm">${t('Installing')}</button>` : p.adapter === 'tool' ? toolButton(p.id) : html`<button class="tc-btn tc-btn--sm" data-service-action="plugin" data-id="${p.id}">${icon('download')}${tc('button', 'Install')}</button>`}
+      </div>
+    </article>`;
+  };
+  const catalogue = (query) => {
+    if (loading) return html`<p role="status" class="tc-empty">${t('Loading…')}</p>`;
+    if (issue)
+      return html`<div role="alert" class="tc-notice tc-notice--warn">
+        ${issue}<button class="tc-btn" data-service-action="reload-plugins">${t('Retry')}</button>
+      </div>`;
+    const available = systemPlugins.filter((p) =>
+      p.adapter === 'tool' ? !packages().some((t) => t.id === p.id) : !resource(p) || resource(p).uninstalled,
+    );
+    const items = available.filter((p) =>
+      [p.name, p.description, p.id].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+    );
+    if (!items.length)
+      return html`<p class="tc-empty" role="status">
+        ${available.length ? t('No plugins match these filters') : t('All available plugins are installed.')}
+      </p>`;
+    return html`<div class="tc-system-plugin-groups">
+        ${groups.map(([label, kinds]) => {
+          const set = kinds.flatMap((kind) => items.filter((p) => p.adapter === kind));
+          return set.length
+            ? html`<section class="tc-section tc-system-plugin-category">
+                <h2 class="tc-section-title">${label}</h2>
+                <div class="tc-service-catalogue">${set.map(card)}</div>
+              </section>`
+            : '';
+        })}
+      </div>
+      ${source === 'fallback' ? html`<p class="tc-hint">${t('GitHub is unavailable. Showing the built-in catalogue.')}</p>` : ''}`;
+  };
+  const settings = async (p, item) => {
+    const mail = p.adapter === 'smtp';
+    const cfg = item?.config;
+    const values = {
+      port: cfg?.health?.port ?? p.ports?.port.default,
+      smtp: cfg?.endpoints?.find((e) => e.protocol === 'tcp')?.port ?? p.ports?.smtp?.default,
+      cwd: cfg?.cwd ?? (mail ? getStatus()?.paths?.workspace || '/workspace' : ''),
+      enabled: item?.enabled ?? true,
+    };
+    let issue = '',
+      busy = false,
+      versions = [],
+      loading = mail;
+    const field = (key, label, type = 'number') =>
+      html`<label class="tc-field"
+        ><span class="tc-label">${label}</span>
+        <input
+          class="tc-input"
+          data-key="setting-${key}"
+          name="${key}"
+          value="${values[key]}"
+          type="${type}"
+          required
+          ${type === 'number' ? raw('min="1024" max="65535"') : ''}
+      /></label>`;
+    const render = () =>
+      html`<div class="tc-service-dialog-head">
+          <h2 class="tc-dialog-title" id="tc-system-plugin-title">${p.name}</h2>
+        </div>
+        <div class="tc-dialog-body tc-service-form">
+          <p class="tc-hint">
+            ${mail ? 'SMTP · HTTP · 127.0.0.1' : t('Choose a public folder. Anyone with access to this port can read its files and follow symbolic links.')}
+          </p>
+          ${
+            mail
+              ? loading
+                ? t('Checking installed versions…')
+                : issue && !versions.length
+                  ? ''
+                  : versions.length
+                    ? html`<label class="tc-field"
+                        >${t('Version')}<select name="version" class="tc-select">
+                          ${versions.map((v) => html`<option ${values.version === v ? raw('selected') : ''}>${v}</option>`)}
+                        </select></label
+                      >`
+                    : html`<p>${t('Install Mailpit first, then choose the inbox and SMTP ports.')}</p>
+                        ${toolButton('mailpit')}`
+              : field('cwd', t('Folder'), 'text')
+          }
+          ${
+            mail && !versions.length
+              ? ''
+              : html`${Object.entries(p.ports).map(([key, spec]) => field(key, spec.label))}
+                  <label class="tc-check"
+                    ><input
+                      name="enabled"
+                      type="checkbox"
+                      ${values.enabled ? raw('checked') : ''}
+                    />${t('Enable after saving')}</label
+                  >`
+          }
+          ${issue ? html`<p class="tc-field-error" role="alert">${issue}</p>` : ''}
+        </div>
+        <div class="tc-dialog-foot">
+          <button type="button" data-cancel class="tc-btn">${tc('button', 'Close')}</button>
+          ${mail && !versions.length ? '' : html`<button type="submit" class="tc-btn tc-btn--primary" ${busy || (mail && !versions.length) ? raw('disabled') : ''}>${t('Review changes')}</button>`}
+        </div>`;
+    const layer = Kit.open({
+      kind: 'center',
+      panel: {
+        tag: 'form',
+        class: 'tc-dialog tc-service-review',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'tc-system-plugin-title',
+      },
+      render,
+    });
+    layer.panel.addEventListener('click', (e) => {
+      if (e.target.closest('[data-cancel],[data-cmd]')) layer.close();
+    });
+    layer.panel.addEventListener('input', ({ target }) => {
+      if (target.name) values[target.name] = target.type === 'checkbox' ? target.checked : target.value;
+    });
+    layer.panel.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy || (mail && !versions.includes(values.version))) return;
+      const port = Number(values.port),
+        smtp = Number(values.smtp);
+      if (mail && port === smtp) {
+        issue = t('Choose different ports for HTTP and SMTP.');
+        layer.render();
+        return;
+      }
+      const configuration = {
+        name: p.name,
+        env: { T3_SYSTEM_PLUGIN: p.id },
+        cwd: values.cwd,
+        enabled: values.enabled,
+        mode: mail ? 'mise' : 'executable',
+        executable: mail ? 'mailpit' : '/usr/bin/python3',
+        argv: mail
+          ? ['--listen', '127.0.0.1:' + port, '--smtp', '127.0.0.1:' + smtp]
+          : ['-m', 'http.server', String(port), '--bind', '127.0.0.1'],
+        tools: mail ? [{ tool: 'mailpit', version: values.version }] : [],
+        endpoints: [{ port, protocol: 'http' }, ...(mail ? [{ port: smtp, protocol: 'tcp' }] : [])],
+        health: { kind: 'http', port, path: '/' },
+        restart: 'on-failure',
+      };
+      busy = true;
+      issue = '';
+      layer.render();
+      const response = await api('/services/plan', {
+        body: {
+          domain: 'user',
+          action: item ? 'edit' : 'add',
+          id: 'plugin-' + p.id,
+          expectedRevision: item?.revision || 0,
+          configuration,
+        },
+      });
+      if (layer.closed) return;
+      if (!response.ok) issue = response.error;
+      else if (await review(response.data, 'user')) {
+        layer.close();
+        return;
+      }
+      busy = false;
+      layer.render();
+    });
+    if (mail) {
+      const res = await api('/services/inventory', { body: { domain: 'user' } });
+      if (layer.closed) return;
+      loading = false;
+      if (!res.ok) {
+        issue = res.error;
+        loading = false;
+        layer.render();
+        return;
+      }
+      versions = (res.data?.tools || []).filter((t) => t.tool === 'mailpit').map((t) => t.version);
+      values.version = versions.includes(cfg?.tools?.[0]?.version) ? cfg.tools[0].version : versions[0];
+      layer.render();
+    }
+  };
+  const open = (id) => {
+    const p = systemPlugins.find((p) => p.id === id);
+    if (!p || p.adapter === 'tool') return;
+    const existing = resource(p);
+    if (existing && !existing.uninstalled) return inspect(existing);
+    if (p.adapter === 'managed') return blocked('system') ? deployment() : editor.open(existing, id);
+    return settings(p);
+  };
+  return { catalogue, open, edit, extras, load, iconFor, started: () => started };
+};

@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "name": "Just",
+  "adapter": "tool",
+  "description": "Run project tasks from a justfile, from starting a dev server to running tests.",
+  "tool": "just"
+}

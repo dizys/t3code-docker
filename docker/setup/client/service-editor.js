@@ -13,7 +13,7 @@ const T3ServiceEditor = (() => {
       const id = resource?.id || (system ? catalogue : null), config = resource?.config;
       const view = kept && !resource && !system ? kept : {
         domain: system ? 'system' : 'user', id, revision: resource?.revision || 0, editing: Boolean(resource) && !resource.uninstalled, step: 0,
-        name: config?.name || (catalogue === 'http-preview' ? t('Python preview') : ''), mode: config?.mode || 'executable',
+        name: config?.name || '', mode: config?.mode || 'executable',
         executable: config?.executable || '', shell: config?.shell || '/bin/bash', script: config?.script || '', args: [...(config?.argv || [])],
         cwd: config?.cwd || ctx.workspace(), tools: (config?.tools || []).map(item => item.tool + '@' + item.version),
         restart: config?.restart || 'on-failure', enabled: resource && !resource.uninstalled ? resource.enabled : true, health: config?.health?.kind || 'process', port: config?.health?.port || 8080,
@@ -137,18 +137,10 @@ const T3ServiceEditor = (() => {
         view.inventoryLoading = true; paint(); const response = await ctx.api('/services/inventory', { body: { domain: 'user' } });
         if (active !== view) return;
         view.inventoryLoading = false; view.inventoryError = response.ok ? null : response.error; view.inventory = response.data?.tools || [];
-        if (catalogue === 'http-preview' && !view.editing && !view.nameChanged) {
-          const python = view.inventory.find(item => item.tool === 'python');
-          if (python) { view.mode = 'mise'; view.tools = ['python@' + python.version]; view.executable = 'python'; }
-          else { view.mode = 'executable'; view.executable = '/usr/bin/python3'; }
-          view.args = ['-m', 'http.server', '8080', '--bind', '127.0.0.1']; view.health = 'http'; view.port = 8080;
-          view.original = formSignature();
-        }
         paint();
       };
       view.layer.panel.addEventListener('input', event => {
         const name = event.target.dataset.serviceField;
-        if (name) view.nameChanged = true;
         if (name) { view[name] = event.target.type === 'checkbox' ? event.target.checked : event.target.value; view.error = null; view.field = null; }
         if (event.target.hasAttribute('data-service-arg')) view.args[Number(event.target.dataset.serviceArg)] = event.target.value;
         if (event.target.hasAttribute('data-service-variable')) view.variables[Number(event.target.dataset.index)][event.target.dataset.serviceVariable] = event.target.value;

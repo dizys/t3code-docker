@@ -35,6 +35,7 @@ export const CONSOLE_SCRIPTS = [
   "client/access-state.js",
   "client/service-model.js",
   "client/service-editor.js",
+  "client/system-plugins.js",
   "client/services.js",
   "client/storage-review.js",
   "client/storage-preferences.js",

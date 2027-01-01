@@ -436,6 +436,7 @@
       if (op.state === 'running' || op.state === 'queued') continue;
       pendingOps.delete(key);
       if (op.state === 'ok') {
+        if (pending.fromPlugins && state.route === 'services' && !Kit.top()) servicesUI.toolInstalled(id);
         if (op.warning) notices.set(key, { tone: 'warn', text: op.warning });
         else notices.delete(key);
         Kit.toast(op.message || finishedText(op.kind, pending.name), op.changed === false ? { tone: 'info' } : {});
@@ -3613,7 +3614,11 @@
     toolSheet.saving = false;
     if (res.ok || res.status === 202) {
       if (toolSheet.layer) toolSheet.layer.close('saved');
-      if (!agent && state.route !== 'toolchains') go('toolchains');
+      if (!agent && state.route === 'services') {
+        const pending = pendingOps.get('package:' + tool.id);
+        if (pending) pending.fromPlugins = true;
+        else if (addedTool(tool.id)?.installed) servicesUI.toolInstalled(tool.id);
+      } else if (!agent && state.route !== 'toolchains') go('toolchains');
       return;
     }
     // Refused before it started (a name managed elsewhere, a version mise

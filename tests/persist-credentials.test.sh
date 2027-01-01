@@ -45,7 +45,7 @@ T3_RUN_DIR="$WORK/run"
 export T3_PERSIST_AGENT_CREDENTIALS=1
 # Mirror the entrypoint default: OpenCode reads a real folder on the state
 # volume, so the config never becomes a home symlink.
-T3_INFRA_NODE="$(command -v node)"
+T3_INFRA_NODE="$(node -p process.execPath)"
 export T3_INFRA_NODE
 export T3_OPENCODE_CONFIG_CLI="$ROOT/docker/setup/opencode-config.mjs"
 unset OPENCODE_CONFIG_DIR XDG_CONFIG_HOME
@@ -65,6 +65,10 @@ printf '%s' 'Pi session' > "$T3_HOME/.pi/agent/sessions/test.jsonl"
 mkdir -p "$T3_HOME/.config/muse" "$T3_HOME/.local/share/muse"
 printf '%s' '{"providers":{"meta":{"api_key":"muse-test-key"}}}' > "$T3_HOME/.config/muse/auth.json"
 printf '%s' 'saved Muse session' > "$T3_HOME/.local/share/muse/session-test"
+mkdir -p "$T3_HOME/.copilot" "$T3_HOME/.fx" "$T3_HOME/.local/share/kiro-cli"
+printf '%s' 'Copilot config' > "$T3_HOME/.copilot/config.json"
+printf '%s' 'fx credentials' > "$T3_HOME/.fx/credentials-v3.json"
+printf '%s' 'Kiro database' > "$T3_HOME/.local/share/kiro-cli/data.sqlite3"
 mkdir -p "$T3_HOME/.local/share/opencode"
 printf '%s' 'OpenCode credential database' > "$T3_HOME/.local/share/opencode/opencode.db"
 printf '%s' 'OpenCode pending journal' > "$T3_HOME/.local/share/opencode/opencode.db-wal"
@@ -128,6 +132,9 @@ is "Pi credentials survive a recreate" "Pi credential" "$(cat "$T3_HOME/.pi/agen
 is "Pi sessions survive a recreate" "Pi session" "$(cat "$T3_HOME/.pi/agent/sessions/test.jsonl")"
 is "Muse credentials survive a recreate" '{"providers":{"meta":{"api_key":"muse-test-key"}}}' "$(cat "$T3_HOME/.config/muse/auth.json")"
 is "Muse sessions survive a recreate" 'saved Muse session' "$(cat "$T3_HOME/.local/share/muse/session-test")"
+is "Copilot config survives a recreate" 'Copilot config' "$(cat "$T3_HOME/.copilot/config.json")"
+is "fx credentials survive a recreate" 'fx credentials' "$(cat "$T3_HOME/.fx/credentials-v3.json")"
+is "Kiro data survives a recreate" 'Kiro database' "$(cat "$T3_HOME/.local/share/kiro-cli/data.sqlite3")"
 is "OpenCode credential database survives a recreate" 'OpenCode credential database' "$(cat "$T3_HOME/.local/share/opencode/opencode.db")"
 is "OpenCode database sidecars survive a recreate" 'OpenCode pending journal' "$(cat "$T3_HOME/.local/share/opencode/opencode.db-wal")"
 is "Claude global MCP config survives a recreate" '{"mcpServers":{"probe":{"command":"server"}}}' "$(cat "$T3_HOME/.claude.json")"

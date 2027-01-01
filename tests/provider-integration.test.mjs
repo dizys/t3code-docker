@@ -82,7 +82,7 @@ const json = (fs, file) => JSON.parse(fs.files.get(file));
 test("provider mapping covers the managed harnesses and their T3 driver kinds", () => {
   assert.deepEqual(
     PROVIDERS.map((provider) => provider.id),
-    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi"],
+    ["claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro"],
   );
   assert.equal(driverFor("claude"), "claudeAgent");
   assert.equal(driverFor("cursor"), "cursor");
@@ -539,6 +539,9 @@ test("launchers keep managed execution and route native T3 updates to the manage
     grok: [() => true, ["update"]],
     cursor: [() => true, ["update"]],
     muse: [() => true, null],
+    copilot: [() => true, ["--no-auto-update", "update"]],
+    fx: [() => true, ["upgrade"]],
+    kiro: [() => true, null],
     pi: [() => true, ["update", "--self"]],
   };
   assert.deepEqual(Object.keys(LAUNCHERS).sort(), PROVIDERS.map((p) => p.id).sort(), "one for every managed agent");
@@ -585,6 +588,10 @@ test("launchers keep managed execution and route native T3 updates to the manage
     assert.deepEqual(echoed.stdout.split("\n").slice(0, -1), ["--", "update", "--self"], "Pi keeps a leading `--` for the agent");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+  // Agents that replace themselves in the background keep the pinned release.
+  for (const [id, line] of [["fx", "export FX_AUTO_UPGRADE='0'"], ["kiro", "export KIRO_NO_AUTO_UPDATE='1'"]]) {
+    assert.ok(launcherScript({ id, name: id, executable: "/x", harnessCli: "/y" }).split("\n").includes(line), id);
   }
   // Any path, quoted for sh.
   const odd = launcherScript({ id: "claude", name: "Claude Code", executable: "/odd dir/it's/claude", harnessCli: "/usr/local/bin/t3-harness" });

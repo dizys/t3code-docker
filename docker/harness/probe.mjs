@@ -114,6 +114,26 @@ export async function detectAuth(ctx, entry, { executable, runnable, version = n
         return null;
       }
     }
+    case "copilot": {
+      // No read-only status command, and T3 Code drops the container's GitHub
+      // tokens before it starts Copilot, so they say nothing about its sign-in.
+      return null;
+    }
+    case "fx": {
+      const result = await probeCommand(ctx, executable, ["status", "--json"]);
+      if (result.error || result.code !== 0) return null;
+      const auth = parseJson(result.stdout)?.auth;
+      return typeof auth === "string" && auth ? auth !== "missing" : null;
+    }
+    case "kiro": {
+      const result = await probeCommand(ctx, executable, ["whoami", "--format", "json"]);
+      // An IAM Identity Center sign-in adds a plain-text profile after the JSON.
+      const identity = parseJson(result.stdout.trimStart().split("\n", 1)[0]);
+      if (result.error || !identity || typeof identity !== "object") return null;
+      if (typeof identity.accountType === "string") return Boolean(identity.accountType);
+      if (Object.hasOwn(identity, "account")) return Boolean(identity.account);
+      return null;
+    }
     case "pi": {
       // Pi has no sign-in status command before 0.84.1, and that one needs a
       // provider. Its model list covers every source: saved keys, /login

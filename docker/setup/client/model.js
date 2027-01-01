@@ -22,10 +22,13 @@ const T3Model = (() => {
     muse: { name: 'Muse Code', mark: 'muse', mono: 'MC', hue: '--id-toolchain', how: t('device code'), flow: 'device', command: 'muse login', keyCommand: 'muse auth set --api-key-stdin', requiresNightly: true },
     // Keys per provider from Setup; subscriptions with /login inside Pi.
     pi: { name: 'Pi', mark: 'pi', mono: 'Pi', hue: '--id-toolchain', how: t('API key or subscription'), flow: 'key', subscription: true, command: 't3-login pi' },
+    copilot: { name: 'GitHub Copilot', mark: 'copilot', mono: 'GH', hue: '--id-toolchain', how: t('device code'), flow: 'terminal', command: 't3-login copilot' },
+    fx: { name: 'fx', mark: 'fx', pinned: true, mono: 'fx', hue: '--id-toolchain', how: t('device code'), flow: 'device', command: 'fx login vercel' },
+    kiro: { name: 'Kiro', mark: 'kiro', pinned: true, mono: 'Ki', hue: '--id-toolchain', how: t('device code'), flow: 'device', command: 'kiro-cli login --license free --use-device-flow' },
     // Installed and signed in by T3 Code itself (managedBy: 't3').
     antigravity: { name: 'Antigravity', mark: 'antigravity', mono: 'AG', hue: '--id-toolchain', how: t('Google sign-in'), flow: 'redirect', command: null },
   };
-  const AGENT_ORDER = ['claude', 'codex', 'opencode', 'grok', 'cursor', 'muse', 'pi', 'antigravity'];
+  const AGENT_ORDER = ['claude', 'codex', 'opencode', 'grok', 'cursor', 'muse', 'pi', 'antigravity', 'copilot', 'fx', 'kiro'];
 
   const TOOLCHAINS = {
     go: { name: 'Go', mark: 'go', mono: 'Go' },
@@ -443,7 +446,7 @@ const T3Model = (() => {
         row.status.text = meta.requiresNightly ? t('Not installed · requires {product} Nightly', { product: 'T3 Code' }) : t('Not installed');
         row.action = { cmd: 'harness.install', label: tc('button', 'Install'), icon: 'download' };
       }
-      row.menu = [{ cmd: 'harness.version', label: t('Install a specific version…'), icon: 'history' }];
+      row.menu = meta.pinned ? [] : [{ cmd: 'harness.version', label: t('Install a specific version…'), icon: 'history' }];
       row.notice = distinctNotice(notice, row.status);
       return row;
     }
@@ -460,6 +463,12 @@ const T3Model = (() => {
       row.attention = true;
       row.status = { dot: 'danger', text: failure(FAILED[h.operation] || t('Failed'), h.failure) };
       row.action = { cmd: h.operation === 'uninstall' ? 'harness.uninstall' : 'harness.update', label: tc('button', 'Retry'), icon: 'refresh-cw', variant: 'warning' };
+    } else if (meta.flow === 'terminal' && h.signedIn !== true) {
+      row.state = 'unknown';
+      row.status.text = tc('button', 'Sign in') + ' · ' + meta.command;
+      row.action = updateAvailable
+        ? { cmd: 'harness.update', label: tc('button', 'Update') }
+        : { cmd: 'copy', text: meta.command, label: t('Copy command') };
     } else if (h.signedIn === false) {
       row.state = 'signin';
       row.attention = true;
@@ -501,8 +510,9 @@ const T3Model = (() => {
 
     // Everything else is one press away in the menu.
     if (updateAvailable) row.menu.push({ cmd: 'harness.update', label: h.id === 'opencode' ? t('Update v{major} to {version}', { major: parseVersion(version).core[0], version: latest }) : t('Update to {version}', { version: latest }), icon: 'circle-arrow-up' });
+    if (updateAvailable && meta.flow === 'terminal' && h.signedIn !== true) row.menu.push({ cmd: 'copy', label: t('Copy {agent} sign-in command', { agent: meta.name }), icon: 'copy', args: { text: meta.command } });
     if (upgradeAvailable) row.menu.push({ cmd: 'harness.upgrade', label: t('Upgrade to v2…'), icon: 'circle-arrow-up' });
-    row.menu.push({ cmd: 'harness.version', label: t('Install a specific version…'), icon: 'history' });
+    if (!meta.pinned) row.menu.push({ cmd: 'harness.version', label: t('Install a specific version…'), icon: 'history' });
     if (h.canSetKey) row.menu.push({ cmd: 'harness.apikey', label: meta.subscription ? t('Sign-ins and keys…') : isKey ? t('Add a provider key…') : t('Use an API key…'), icon: 'key-round' });
     if (h.canSetKey && meta.subscription) row.menu.push({ cmd: 'harness.subscription', label: t('Sign in with a subscription…'), icon: 'log-in' });
     if (h.canSignIn && h.runnable && row.state !== 'signin') row.menu.push({ cmd: 'harness.signin', label: t('Sign in again'), icon: 'log-in' });
@@ -898,6 +908,9 @@ const T3Model = (() => {
   const PAGE_AGENTS = t('Agents'), PAGE_TOOLCHAINS = t('Toolchains'), PAGE_SOURCE_CONTROL = t('Source control');
   const MANAGED_ON = {
     claude: PAGE_AGENTS, 'claude-code': PAGE_AGENTS, codex: PAGE_AGENTS, opencode: PAGE_AGENTS, grok: PAGE_AGENTS, cursor: PAGE_AGENTS,
+    copilot: PAGE_AGENTS, 'npm:@github/copilot': PAGE_AGENTS,
+    fx: PAGE_AGENTS, 'http:vercel-fx': PAGE_AGENTS,
+    kiro: PAGE_AGENTS, 'http:kiro-cli': PAGE_AGENTS,
     'cursor-agent': PAGE_AGENTS, 'cursor-cli': PAGE_AGENTS, muse: PAGE_AGENTS, 'muse-code': PAGE_AGENTS, pi: PAGE_AGENTS, 'npm:@earendil-works/pi-coding-agent': PAGE_AGENTS,
     'npm:@opencode/cli': PAGE_AGENTS, '@opencode/cli': PAGE_AGENTS,
     go: PAGE_TOOLCHAINS, rust: PAGE_TOOLCHAINS, bun: PAGE_TOOLCHAINS, deno: PAGE_TOOLCHAINS, uv: PAGE_TOOLCHAINS,
@@ -1845,12 +1858,13 @@ const T3Model = (() => {
         const label = m.cmd === 'harness.upgrade' ? t('Upgrade {name} to v2…', { name: 'OpenCode' })
           : m.cmd === 'harness.signin' ? t('Sign in {name} again', { name: a.name })
           : m.cmd === 'harness.version' ? t('Install a specific version of {name}…', { name: a.name })
+            : m.cmd === 'copy' ? m.label
             : m.cmd === 'harness.apikey' ? (a.id === 'opencode' ? t('Add a provider key for {name}…', { name: 'OpenCode' }) : a.id === 'pi' ? t('{name} sign-ins and keys…', { name: 'Pi' }) : t('Use an API key for {name}…', { name: a.name }))
               : m.cmd === 'harness.subscription' ? t('Sign in to {name} with a subscription…', { name: a.name })
               : m.cmd === 'harness.useCli' ? t('Use the {name} sign-in in {product}…', { name: a.name, product: 'T3 Code' })
               : m.cmd === 'harness.uninstall' ? t('Uninstall {name}…', { name: a.name }) : t('{action} {name}', { action: m.label, name: a.name });
         if (items.some((i) => i.label === label)) continue;
-        add(G.agents, label, m.icon, { cmd: m.cmd, id: a.id }, { meta: m.cmd === 'harness.uninstall' ? null : hint });
+        add(G.agents, label, m.icon, { cmd: m.cmd, id: a.id, ...(m.args || {}) }, { meta: m.cmd === 'harness.uninstall' ? null : hint });
       }
     }
     for (const tool of toolchainRows(s, ui, now)) {
@@ -2091,7 +2105,7 @@ const T3Model = (() => {
     return { present: Boolean(file.present), bytes: file.bytes || 0, error: file.error || null };
   };
 
-  const PROVIDER_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', grok: 'Grok Build', muse: 'Muse Code', antigravity: 'Antigravity', pi: 'Pi' };
+  const PROVIDER_NAMES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', grok: 'Grok Build', muse: 'Muse Code', antigravity: 'Antigravity', githubCopilot: 'GitHub Copilot', fx: 'fx', kiro: 'Kiro', pi: 'Pi' };
   // The file each agent reads on its own when it is not using the shared one.
   const OWN_FILE = { claude: 'CLAUDE.md', grok: 't3-instructions.md' };
 

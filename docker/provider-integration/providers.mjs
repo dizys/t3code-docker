@@ -18,6 +18,9 @@ export const PROVIDERS = Object.freeze([
   { id: "cursor", driver: "cursor", name: "Cursor", defaultBinary: "cursor-agent" },
   { id: "muse", driver: "muse", name: "Muse Code", defaultBinary: "muse" },
   { id: "pi", driver: "pi", name: "Pi", defaultBinary: "pi" },
+  { id: "copilot", driver: "githubCopilot", name: "GitHub Copilot", defaultBinary: "copilot" },
+  { id: "fx", driver: "fx", name: "fx", defaultBinary: "fx" },
+  { id: "kiro", driver: "kiro", name: "Kiro", defaultBinary: "kiro-cli" },
 ]);
 
 /** The T3 driver kind for a harness id, or null when the id is unknown. */

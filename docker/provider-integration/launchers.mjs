@@ -15,7 +15,8 @@
 // A launcher is a small script at a path of the shape T3 recognises. It
 // runs the exact executable the harness manager installed, with whatever
 // arguments it was given, except the exact call T3 makes to update it (`update`,
-// OpenCode's `upgrade --method curl` or legacy `upgrade`, or Pi's `update --self`), which it hands to
+// OpenCode's `upgrade --method curl` or legacy `upgrade`, Pi's `update --self`,
+// Copilot's `--no-auto-update update` or fx's `upgrade`), which it hands to
 // `t3-harness update <id>`:
 // the same managed update as the setup page's: newest stable immediately,
 // never implicitly older, under its lock, with its exact
@@ -45,6 +46,11 @@ export const LAUNCHERS = Object.freeze({
   // T3 only offers Muse updates for its official auto-updating launcher.
   // This standalone binary is updated from Setup → Agents instead.
   muse: { path: ["muse", "muse"], update: null },
+  copilot: { path: ["copilot", "copilot"], update: ["--no-auto-update", "update"] },
+  // fx and Kiro also replace themselves in the background. `env` turns that
+  // off, so the checksum-pinned release stays the one that runs.
+  fx: { path: ["fx", "fx"], update: ["upgrade"], env: { FX_AUTO_UPGRADE: "0" } },
+  kiro: { path: ["kiro", "kiro-cli"], update: null, env: { KIRO_NO_AUTO_UPDATE: "1" } },
   pi: { path: ["pi", "pi"], update: ["update", "--self"] },
 });
 
@@ -71,7 +77,7 @@ const isolateIpc = "unset NODE_CHANNEL_FD NODE_CHANNEL_SERIALIZATION_MODE";
  * The launcher for one agent: run `executable`, except T3's update call,
  * which goes to `harnessCli update <id>`.
  */
-export function launcherScript({ id, name, executable, harnessCli, home, nodeRuntimeDir = id === 'pi' ? '/usr/local/lib/t3-node-runtime' : null }) {
+export function launcherScript({ id, name, executable, harnessCli, home, nodeRuntimeDir = ['pi', 'copilot'].includes(id) ? '/usr/local/lib/t3-node-runtime' : null }) {
   const launcher = LAUNCHERS[id];
   if (!launcher) throw new Error(`no launcher for ${id}`);
   // A login shell can move unselected Mise shims ahead of the image's Node
@@ -79,12 +85,14 @@ export function launcherScript({ id, name, executable, harnessCli, home, nodeRun
   // normal execution and restore the dispatcher first. It honors declared
   // project/global Node selections and falls back only when none is selected.
   const nodeRuntime = nodeRuntimeDir ? [`PATH=${quote(nodeRuntimeDir)}:"\${PATH:-/usr/local/bin:/usr/bin:/bin}"`, 'export PATH'] : [];
+  const environment = Object.entries(launcher.env ?? {}).map(([name, value]) => `export ${name}=${quote(value)}`);
   const execute = `exec ${quote(executable)} "$@"`;
   const update = launcher.update;
   if (!update) return [
     "#!/bin/sh",
     `# ${name} for T3 Code, written by the setup service. Update from Setup > Agents.`,
     isolateIpc,
+    ...environment,
     ...nodeRuntime,
     execute,
     "",
@@ -103,6 +111,7 @@ export function launcherScript({ id, name, executable, harnessCli, home, nodeRun
     `# \`${update.join(" ")}\`, which updates it the setup page's way. Rewritten on every`,
     "# install and update; edits here do not last.",
     isolateIpc,
+    ...environment,
     ...nodeRuntime,
     ...updates,
     execute,

@@ -147,7 +147,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 - **No shell needed.** [Manage files](docs/files.md), pair devices, sign agents in, and install or update
   everything from the setup page, which also opens from T3 Code's Settings.
 - **Every T3 Code agent.** Claude Code, Codex and OpenCode install on first
-  start; Grok, Cursor, Muse Code, Pi and Antigravity take one click.
+  start; Grok, Cursor, Muse Code, Pi, GitHub Copilot, fx, Kiro and Antigravity take one click.
 - **Your own AI gateway.** Connect CLIProxyAPI, LiteLLM, a hosted provider
   or any compatible endpoint to Claude Code, Codex, OpenCode, Pi and Grok Build from
   [Setup → Gateways](docs/gateways.md), then choose it per thread.
@@ -177,7 +177,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 | git, gh, ssh, Node, Python, clang, ffmpeg, ImageMagick, psql | ✅ | ✅ |
 | Docker CLI, Buildx, Compose and a daemon ([optional sidecar](docs/docker.md)) | opt-in | opt-in |
 | Claude Code, Codex, OpenCode | first start | first start |
-| Grok, Cursor, Muse Code, Pi, Antigravity | one click | one click |
+| Grok, Cursor, Muse Code, Pi, GitHub Copilot, fx, Kiro, Antigravity | one click | one click |
 | Go, Rust, Bun, Deno, uv | first start | first start |
 | glab, fj, tea, az (GitLab, Forgejo, Gitea, Azure DevOps) | one click | one click |
 | mise, for per-project versions | ✅ | ✅ |

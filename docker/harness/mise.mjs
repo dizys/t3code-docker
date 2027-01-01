@@ -148,6 +148,18 @@ export async function use(ctx, tool, version, options = null, { signal } = {}) {
   }
 }
 
+/** The download address and checksum the selected release was configured with. */
+export async function archiveOptions(ctx, tool) {
+  const result = await ctx.run(miseArgs(ctx, ["tool", tool, "--json"]), {
+    env: readEnv(ctx.env),
+    cwd: ctx.home,
+    timeoutMs: ctx.timeouts.mise,
+  });
+  if (result.error || result.code !== 0) throw new Error(firstError(result) || `could not read how ${tool} was installed`);
+  const { url, checksum } = JSON.parse(result.stdout).tool_options ?? {};
+  return Object.entries({ url, checksum }).filter(([, value]) => value).map(([key, value]) => `${key}=${value}`).join(",") || null;
+}
+
 /** Remove the global selection for a tool. Idempotent. */
 export async function unuse(ctx, tool) {
   const result = await ctx.run(miseArgs(ctx, ["unuse", "-g", tool]), {

@@ -38,7 +38,7 @@ test('GitHub requests use an immutable revision, coalesce, retry and cache', asy
   const load = githubSource(pin, async (url, options) => {
     assert.equal(
       url,
-      'https://raw.githubusercontent.com/example/repository/' + '1'.repeat(40) + '/docker/setup/system-plugins.json',
+      'https://raw.githubusercontent.com/example/repository/' + '1'.repeat(40) + '/docker/setup/system-plugins.v1.json',
     );
     assert.equal(options.redirect, 'error');
     if (++calls === 1) return new Response('missing', { status: 404 });
@@ -78,22 +78,106 @@ test('offline index matches the plugin folders and a failed GitHub request backs
   assert.equal(calls, 1);
 });
 
-test('branch and release images request their matching GitHub index', async () => {
-  const sha = 'a'.repeat(40);
-  for (const [imageVersion, ref] of [
-    ['main@' + sha, sha],
-    ['v1.2.3', 'v1.2.3'],
+test('new services use literal loopback flags and unique port settings', () => {
+  const { id, ...recipe } = catalogue().find((p) => p.id === 'mailpit');
+  recipe.tool = 'example';
+  assert.equal(validate('example', recipe).adapter, 'service');
+  for (const field of [
+    { flag: '--listen' },
+    { flag: '--exec hello' },
+    { flag: ['--smtp'] },
+    { protocol: 'ssh' },
+    { script: 'bad' },
   ]) {
+    const copy = structuredClone(recipe);
+    Object.assign(copy.ports.smtp, field);
+    assert.throws(() => validate('example', copy));
+  }
+  assert.throws(() => validate('example', { ...recipe, argv: ['sh'] }));
+});
+
+test('published images share the v1 feed and refresh independently of image updates', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100 });
+  for (const imageVersion of ['main@' + 'a'.repeat(40), 'v1.2.3']) {
+    let calls = 0;
     const read = createPluginCatalogue({
       imageVersion,
       request: async (url) => {
         assert.equal(
           url,
-          'https://raw.githubusercontent.com/dizys/t3code-docker/' + ref + '/docker/setup/system-plugins.json',
+          'https://raw.githubusercontent.com/dizys/t3code-docker/main/docker/setup/system-plugins.v1.json',
         );
-        return Response.json({ schema: 1, plugins: catalogue() });
+        const id = 'example' + ++calls;
+        return Response.json({
+          schema: 1,
+          plugins: [
+            null,
+            { id: 'future', schema: 2 },
+            { id, tool: id, adapter: 'tool', name: id, description: id, schema: 1 },
+          ],
+        });
       },
     });
-    assert.equal((await read()).source, 'github');
+    assert.equal((await read()).plugins.at(-1).id, 'example1');
+    assert.equal((await read()).plugins.at(-1).id, 'example1');
+    t.mock.timers.tick(3600001);
+    const next = await read();
+    assert.equal(next.plugins.at(-1).id, 'example2');
+    assert.ok(next.plugins.some((p) => p.id === 'tailscale'));
   }
+});
+
+test('invalid files and individual entries cannot prevent Setup startup', async () => {
+  for (const readBundle of [
+    () => '{',
+    () => {
+      throw Error('missing');
+    },
+    () => '{"schema":2}',
+  ]) {
+    assert.deepEqual((await createPluginCatalogue({ readBundle })()).plugins, []);
+  }
+  const valid = catalogue()[0];
+  const readBundle = () => JSON.stringify({ schema: 1, plugins: [null, { ...valid, script: 'bad' }, valid, valid] });
+  assert.deepEqual((await createPluginCatalogue({ readBundle })()).plugins, [valid]);
+  const read = createPluginCatalogue({
+    readBundle,
+    pin,
+    request: async () => Response.json({ schema: 1, plugins: [{ ...valid, name: 'changed' }] }),
+  });
+  assert.deepEqual((await read()).plugins, [valid]);
+});
+
+test('author can scaffold, validate and preview a service without publishing', async (t) => {
+  const { mkdtemp, cp, rm, readFile, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const cwd = await mkdtemp(join(tmpdir(), 'plugin-contributor-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  for (const file of [
+    'plugins',
+    'docker/setup/system-plugins.mjs',
+    'docker/setup/system-plugins.v1.json',
+    'scripts/lib/system-plugin-fixtures.mjs',
+  ]) {
+    await cp(new URL('../' + file, import.meta.url), join(cwd, file), { recursive: true });
+  }
+  const author = (...args) => execFileSync(process.execPath, ['plugins/author.mjs', ...args], { cwd, stdio: 'pipe' });
+  author('service', 'example');
+  const file = join(cwd, 'plugins/example/plugin.json');
+  const manifest = JSON.parse(await readFile(file, 'utf8'));
+  manifest.description = 'Preview a local dashboard.';
+  await writeFile(file, JSON.stringify(manifest));
+  assert.throws(() => author('service', 'example'), /EEXIST/);
+  assert.throws(() => author('check'), /Stale index/);
+  author('build');
+  author('check');
+  const { pathToFileURL } = await import('node:url');
+  const { preview } = await import(pathToFileURL(join(cwd, 'scripts/lib/system-plugin-fixtures.mjs')));
+  const { body } = await preview([]).respond(new URL('http://localhost/__setup/system-plugins'));
+  assert.deepEqual(
+    body.plugins.find((p) => p.id === 'example'),
+    { id: 'example', ...manifest },
+  );
 });

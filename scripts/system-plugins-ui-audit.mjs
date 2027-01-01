@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { startConsolePreview } from './lib/console-preview.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 const output = process.env.PLUGIN_SHOTS || '/tmp/system-plugin-screenshots';
 mkdirSync(output, { recursive: true });
 import assert from 'node:assert/strict';
@@ -56,43 +56,66 @@ try {
     await tab('Discover');
     assert.equal(await page.locator('article').filter({ hasText: name }).count(), 0);
   }
-  for (const name of ['Just', 'Watchexec', 'Lazygit']) {
-    await open(name);
-    await page.locator('[data-key=tool-install]').click();
-    await page.locator('.tc-system-plugin-extras .tc-row-name').filter({ hasText: name }).waitFor();
-    await tab('Discover');
-    assert.equal(await page.locator('article').filter({ hasText: name }).count(), 0);
-    console.log('installed', name);
-  }
   await open('Mailpit');
   await page.locator('[role=dialog] [data-cmd="package.add"]').click();
   await page.locator('[data-key=tool-install]').click();
   await page.locator('[name=version]').waitFor();
   await shot('mailpit-settings');
+  await page.locator('[name=smtp]').fill('8025');
+  await btn('Review changes').click();
+  await page.getByRole('alert').filter({ hasText: 'different port' }).waitFor();
+  await page.locator('[name=smtp]').fill('2525');
   await btn('Review changes').click();
   await btn('Add and enable').click();
   await btn('Mailpit').waitFor();
   await page.waitForTimeout(4700);
   await shot('installed');
   await tab('Discover');
-  for (const name of [
-    'Mailpit',
-    'Tailscale',
-    'Cloudflare Tunnel',
-    'SSH',
-    'Just',
-    'Watchexec',
-    'Lazygit',
-    'Folder preview',
-  ])
+  for (const name of ['Mailpit', 'Tailscale', 'Cloudflare Tunnel', 'SSH', 'Folder preview'])
     assert.equal(await page.locator('article').filter({ hasText: name }).count(), 0);
   await tab('Installed');
+  await btn('Mailpit').click();
+  await page.locator('[data-service-inspect=edit]').click();
+  await page.locator('[name=smtp]').waitFor();
+  assert.equal(await page.locator('[name=smtp]').inputValue(), '2525');
+  await page.keyboard.press('Escape');
   await btn('Folder preview').click();
   await page.locator('[data-service-inspect=edit]').click();
   assert.equal(await page.locator('[name=port]').inputValue(), '9090');
   await page.keyboard.press('Escape');
+  // A contributor's plugin has no hardcoded name, flags or port fields in Setup.
+  const extra = {
+    schema: 1,
+    id: 'example',
+    tool: 'example',
+    name: 'Event dashboard',
+    description: 'Inspect local events.',
+    adapter: 'service',
+    ports: {
+      port: { flag: '--bind', label: 'Dashboard', protocol: 'http', default: 18080 },
+      events: { flag: '--events', label: 'Event stream', protocol: 'tcp', default: 18081 },
+    },
+  };
+  await page.route('**/system-plugins', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, plugins: [...data.plugins, extra] } });
+  });
+  await page.reload();
+  await tab('Discover');
+  await open(extra.name);
+  await page.locator('[role=dialog] [data-cmd="package.add"]').click();
+  await page.locator('[data-key=tool-install]').click();
+  await page.locator('[name=events]').fill('19000');
+  const plan = page.waitForRequest((req) => req.url().endsWith('/services/plan'));
+  await btn('Review changes').click();
+  const { configuration } = (await plan).postDataJSON();
+  assert.equal(configuration.executable, extra.tool);
+  assert.deepEqual(configuration.argv, ['--bind', '127.0.0.1:18080', '--events', '127.0.0.1:19000']);
+  await btn('Add and enable').click();
+  await btn(extra.name).waitFor();
   assert.deepEqual(errors, []);
-  console.log('All eight starter installs passed');
+  console.log('All five starters and a contributor-defined service passed');
 } catch (e) {
   console.log((await page.locator('body').innerText()).slice(-1000));
   throw e;

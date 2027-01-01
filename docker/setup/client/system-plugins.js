@@ -2,7 +2,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
   const { html, icon, raw } = Kit;
   const groups = [
     [t('Network'), ['managed']],
-    [t('Development'), ['preview', 'smtp']],
+    [t('Development'), ['preview', 'service']],
     [t('Tools'), ['tool']],
   ];
   const icons = {
@@ -12,18 +12,16 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
     playwright: 'monitor',
     'http-preview': 'globe',
     mailpit: 'server',
-    watchexec: 'terminal',
-    lazygit: 'git-branch',
-    just: 'terminal',
   };
   const resource = (p) => (p.adapter === 'managed' ? row('system', p.id) : row('user', 'plugin-' + p.id));
+  let refreshAt = 0;
   let systemPlugins = [],
     started = false,
     loading = false,
     issue = '',
     source = '';
   const load = async () => {
-    if (loading || (systemPlugins.length && source !== 'fallback')) return;
+    if (loading || (systemPlugins.length && Date.now() < refreshAt)) return;
     started = true;
     loading = true;
     issue = '';
@@ -34,13 +32,15 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
     else {
       systemPlugins = response.data.plugins;
       source = response.data.source;
+      refreshAt = Date.now() + (source === 'fallback' ? 60000 : 3600000);
+      if (!systemPlugins.length) issue = t('No plugins found');
     }
     paint();
   };
   const find = (item) =>
     systemPlugins.find(
       (p) =>
-        ['preview', 'smtp'].includes(p.adapter) && resource(p) === item && item.config.env?.T3_SYSTEM_PLUGIN === p.id,
+        ['preview', 'service'].includes(p.adapter) && resource(p) === item && item.config.env?.T3_SYSTEM_PLUGIN === p.id,
     );
   const iconFor = (item) => icon(icons[item.domain === 'system' ? item.id : find(item)?.id] || 'terminal');
   const edit = (item) => (find(item) ? settings(find(item), item) : editor.open(item));
@@ -85,7 +85,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
         : {
             managed: t('On-demand Mise packages'),
             preview: '127.0.0.1',
-            smtp: 'SMTP · HTTP',
+            service: 'Mise · ' + p.tool,
             tool: 'Mise · ' + p.id,
           }[p.adapter];
     return html`<article class="tc-card tc-system-plugin-card" data-key="catalogue-${p.id}">
@@ -133,18 +133,22 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
       ${source === 'fallback' ? html`<p class="tc-hint">${t('GitHub is unavailable. Showing the built-in catalogue.')}</p>` : ''}`;
   };
   const settings = async (p, item) => {
-    const mail = p.adapter === 'smtp';
+    const needsTool = p.adapter === 'service';
     const cfg = item?.config;
     const values = {
-      port: cfg?.health?.port ?? p.ports?.port.default,
-      smtp: cfg?.endpoints?.find((e) => e.protocol === 'tcp')?.port ?? p.ports?.smtp?.default,
-      cwd: cfg?.cwd ?? (mail ? getStatus()?.paths?.workspace || '/workspace' : ''),
+      cwd: cfg?.cwd ?? (needsTool ? getStatus()?.paths?.workspace || '/workspace' : ''),
       enabled: item?.enabled ?? true,
     };
+    for (const [key, field] of Object.entries(p.ports)) {
+      const index = cfg?.argv?.indexOf(field.flag);
+      const address = index >= 0 ? cfg.argv[index + 1] : '';
+      const prior = /^127\.0\.0\.1:(\d+)$/.exec(address)?.[1];
+      values[key] = prior ?? (key === 'port' ? cfg?.health?.port : undefined) ?? field.default;
+    }
     let issue = '',
       busy = false,
       versions = [],
-      loading = mail;
+      loading = needsTool;
     const field = (key, label, type = 'number') =>
       html`<label class="tc-field"
         ><span class="tc-label">${label}</span>
@@ -163,10 +167,10 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
         </div>
         <div class="tc-dialog-body tc-service-form">
           <p class="tc-hint">
-            ${mail ? 'SMTP · HTTP · 127.0.0.1' : t('Choose a public folder. Anyone with access to this port can read its files and follow symbolic links.')}
+            ${needsTool ? '127.0.0.1' : t('Choose a public folder. Anyone with access to this port can read its files and follow symbolic links.')}
           </p>
           ${
-            mail
+            needsTool
               ? loading
                 ? t('Checking installed versions…')
                 : issue && !versions.length
@@ -177,12 +181,12 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
                           ${versions.map((v) => html`<option ${values.version === v ? raw('selected') : ''}>${v}</option>`)}
                         </select></label
                       >`
-                    : html`<p>${t('Install Mailpit first, then choose the inbox and SMTP ports.')}</p>
-                        ${toolButton('mailpit')}`
+                    : html`<p>${t('Install {name}', { name: p.name })}</p>
+                        ${toolButton(p.tool)}`
               : field('cwd', t('Folder'), 'text')
           }
           ${
-            mail && !versions.length
+            needsTool && !versions.length
               ? ''
               : html`${Object.entries(p.ports).map(([key, spec]) => field(key, spec.label))}
                   <label class="tc-check"
@@ -197,7 +201,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
         </div>
         <div class="tc-dialog-foot">
           <button type="button" data-cancel class="tc-btn">${tc('button', 'Close')}</button>
-          ${mail && !versions.length ? '' : html`<button type="submit" class="tc-btn tc-btn--primary" ${busy || (mail && !versions.length) ? raw('disabled') : ''}>${t('Review changes')}</button>`}
+          ${needsTool && !versions.length ? '' : html`<button type="submit" class="tc-btn tc-btn--primary" ${busy || (needsTool && !versions.length) ? raw('disabled') : ''}>${t('Review changes')}</button>`}
         </div>`;
     const layer = Kit.open({
       kind: 'center',
@@ -218,27 +222,29 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
     });
     layer.panel.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (busy || (mail && !versions.includes(values.version))) return;
-      const port = Number(values.port),
-        smtp = Number(values.smtp);
-      if (mail && port === smtp) {
-        issue = t('Choose different ports for HTTP and SMTP.');
+      if (busy || (needsTool && !versions.includes(values.version))) return;
+      const endpoints = Object.entries(p.ports).map(([key, spec]) => ({
+        port: Number(values[key]), protocol: spec.protocol || 'http'
+      }));
+      if (new Set(endpoints.map(e => e.port)).size !== endpoints.length) {
+        issue = t('Choose a different port for each endpoint.');
         layer.render();
         return;
       }
+      const port = Number(values.port);
       const configuration = {
         name: p.name,
         env: { T3_SYSTEM_PLUGIN: p.id },
         cwd: values.cwd,
         enabled: values.enabled,
-        mode: mail ? 'mise' : 'executable',
-        executable: mail ? 'mailpit' : '/usr/bin/python3',
-        argv: mail
-          ? ['--listen', '127.0.0.1:' + port, '--smtp', '127.0.0.1:' + smtp]
+        mode: needsTool ? 'mise' : 'executable',
+        executable: needsTool ? p.tool : '/usr/bin/python3',
+        argv: needsTool
+          ? Object.entries(p.ports).flatMap(([key, spec]) => [spec.flag, '127.0.0.1:' + Number(values[key])])
           : ['-m', 'http.server', String(port), '--bind', '127.0.0.1'],
-        tools: mail ? [{ tool: 'mailpit', version: values.version }] : [],
-        endpoints: [{ port, protocol: 'http' }, ...(mail ? [{ port: smtp, protocol: 'tcp' }] : [])],
-        health: { kind: 'http', port, path: '/' },
+        tools: needsTool ? [{ tool: p.tool, version: values.version }] : [],
+        endpoints,
+        health: p.ports.port.protocol === 'tcp' ? {kind:'tcp', port} : { kind: 'http', port, path: '/' },
         restart: 'on-failure',
       };
       busy = true;
@@ -262,7 +268,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
       busy = false;
       layer.render();
     });
-    if (mail) {
+    if (needsTool) {
       const res = await api('/services/inventory', { body: { domain: 'user' } });
       if (layer.closed) return;
       loading = false;
@@ -272,7 +278,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
         layer.render();
         return;
       }
-      versions = (res.data?.tools || []).filter((t) => t.tool === 'mailpit').map((t) => t.version);
+      versions = (res.data?.tools || []).filter((t) => t.tool === p.tool).map((t) => t.version);
       values.version = versions.includes(cfg?.tools?.[0]?.version) ? cfg.tools[0].version : versions[0];
       layer.render();
     }
@@ -285,5 +291,6 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
     if (p.adapter === 'managed') return blocked('system') ? deployment() : editor.open(existing, id);
     return settings(p);
   };
-  return { catalogue, open, edit, extras, load, iconFor, started: () => started };
+  const isService = id => systemPlugins.some(p => p.adapter === 'service' && p.tool === id);
+  return { catalogue, isService, open, edit, extras, load, iconFor, started: () => started };
 };

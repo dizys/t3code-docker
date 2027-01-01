@@ -6,7 +6,7 @@ import { catalogue } from './catalogue.mjs';
 
 const id = process.argv[2];
 const plugin = catalogue().find((p) => p.id === id);
-if (!plugin || !['tool', 'smtp'].includes(plugin.adapter)) throw Error('Choose a registered tool or Mailpit');
+if (!plugin || !['tool', 'service'].includes(plugin.adapter)) throw Error('Choose a registered Mise tool or service');
 const root = mkdtempSync(join(tmpdir(), 'plugin-check-'));
 const env = {
   ...process.env,

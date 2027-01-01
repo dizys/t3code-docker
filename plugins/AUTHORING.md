@@ -1,65 +1,75 @@
-# Create and test a system plugin
+# Add a plugin to Discover
 
-Work from the directory containing plugins/ and scripts/. Node 24+ is sufficient for the offline preview. The examples use a public Mise registry tool. Never put credentials, downloaded binaries or generated screenshots in a plugin folder.
+Use a plugin when Setup can help someone configure, monitor or manage a service. For a standalone command like Just or Lazygit, use **Toolchains → Add a tool**. For a one-off process, use **Plugins → Installed → Custom service**. Agent packages belong in **Instructions → Plugins**.
 
-## Add a command in five steps
+## Try a service locally
 
-1. Choose an existing Mise registry ID. For example, run `mise registry kubectl` and inspect its source. Check whether the command is already built into the image or managed by another Setup page.
-2. Run `node plugins/author.mjs new kubectl`. This refuses an existing folder. Edit plugins/kubectl/plugin.json. Keep the name short and describe the actual task.
+Use Node 24 or newer from the repository root. You can preview a plugin before opening a PR or building an image. No GitHub account or running T3 instance is required for this step.
 
-       {
-         "schema": 1,
-         "name": "kubectl",
-         "adapter": "tool",
-         "tool": "kubectl",
-         "description": "Inspect Kubernetes resources using your existing cluster credentials."
-       }
+1. Pick a public Mise registry tool. Run `mise registry <id>` and check the executable's help. The v1 service format supports a foreground program named like its registry ID that accepts one or more separate `--flag 127.0.0.1:PORT` pairs. Check that it opens **no other listeners** by default.
+2. Run `node plugins/author.mjs service example`, replacing `example` with the registry ID. This creates one file in a new folder and refuses to overwrite existing work.
+3. Edit the generated name, description, flags, labels and ports. See [Mailpit](mailpit/plugin.json) for a working two-port example. This is the complete form of a single-port recipe.
 
-3. Run these checks. The first command regenerates docker/setup/system-plugins.json. The second detects stale output.
+```json
+{
+  "schema": 1,
+  "name": "Example",
+  "description": "Inspect development events in a local dashboard.",
+  "adapter": "service",
+  "tool": "example",
+  "ports": {
+    "port": { "label": "Dashboard port", "default": 8080, "flag": "--listen", "protocol": "http" }
+  }
+}
+```
 
-       node plugins/author.mjs build
-       node plugins/author.mjs check
-       node --test tests/system-plugins.test.mjs
+4. Run the following commands after editing the manifest.
 
-4. Test in the local preview with `node scripts/console-preview.mjs`. Open http://127.0.0.1:23785/__setup/#services/available and search for your tool. Check Install → cancel, then Install → confirm. Check Installed, reopen Discover, and verify the duplicate disappeared. Check mobile width and keyboard navigation. Refresh after editing JSON. The browser fixture does not prove that a package exists.
-5. With Mise installed, run `node plugins/verify-tool.mjs kubectl` to verify the registry and resolve a release. Inspect the source before running `node plugins/verify-tool.mjs kubectl --download`. This invokes the real Mise installer and removes its temporary store afterwards. It does not activate the tool in your normal config. Temporary storage is not an execution sandbox. Test unfamiliar packages in a disposable container. Verify the command itself on each supported architecture before submission.
+```sh
+node plugins/author.mjs build
+node plugins/author.mjs check
+node --test tests/system-plugins.test.mjs
+node scripts/console-preview.mjs
+```
 
-For the optional Chromium regression suite, install Playwright in a separate development directory. Set NODE_PATH to its node_modules and CHROME_PATH to a Chromium executable, then run `node scripts/system-plugins-ui-audit.mjs`. The suite launches its own local server, exercises all eight starter flows, checks an edited port and saves screenshots in /tmp/system-plugin-screenshots/. Set PLUGIN_SHOTS to change that directory.
+5. Open [Discover in the local preview](http://127.0.0.1:23785/__setup/#services/available). Search for the plugin, cancel an install, then install it. Choose a different port. Review the command and confirm. Check that the plugin moves to Installed and reopening Edit shows the new port. Test keyboard navigation and a narrow viewport. Reload after editing the manifest. Restart the preview to reset disposable state.
 
-## Manifest rules
+The preview simulates downloads and health checks. The example ID illustrates the schema only. Verify a real program before submission.
 
-| Field | Meaning |
-| --- | --- |
-| Folder ID | Lowercase letter followed by up to 36 lowercase letters, digits or hyphens. Stable after publication. |
-| schema | Numeric 1 |
-| name and description | Nonempty strings of at most 160 characters each |
-| adapter | tool, managed, preview or smtp |
-| tool | Registry ID matching the folder exactly. Only for tool entries. |
-| ports | Required only for preview and smtp. Each key contains a label up to 60 characters and a distinct integer default from 1024 through 65535. |
+## Test real software
 
-Tools are the no-code extension point. Existing managed IDs are openssh, cloudflared and tailscale. Folder preview uses http-preview with port. Mailpit uses mailpit with port and smtp. These IDs are reserved. Install scripts, custom URLs, JavaScript, HTML fields and arbitrary startup commands are rejected.
+For example, to resolve Mailpit and then test the download in a temporary Mise store, run
 
-## Add a new service with settings
+```sh
+node plugins/verify-tool.mjs mailpit
+node plugins/verify-tool.mjs mailpit --download
+```
 
-Start with the smallest useful settings. See mailpit/plugin.json and http-preview/plugin.json. A new service kind requires an adapter change and review in addition to a manifest.
+Inspect the source before downloading. The temporary store is deleted on exit and does not isolate program execution. Use a disposable container for unfamiliar software.
 
-1. Declare the adapter and permitted IDs in docker/setup/system-plugins.mjs. Validate exact field names, bounds, defaults and cross-field conflicts. Add positive and negative tests.
-2. In docker/setup/client/system-plugins.js, add a category and icon. Map the installed resource to a stable ID. Reopen existing values when editing. Keep editable inputs separate from the saved configuration until confirmation.
-3. Use the existing service planner. Construct literal argument arrays, pin the installed tool version, bind to loopback, declare matching endpoints, and provide a health check. Pass the existing revision on edits. Keep privileged operations in the existing managed adapters. Use Vault references for secrets.
-4. Test missing dependencies, disabled startup, cancellation, port conflicts, edits, restart, uninstall and reinstall. Test actual operation in a disposable container. Never publish ports by default.
+Build a [local image](../CONTRIBUTING.md) after rebuilding the index. Use a fresh home, service volume and workspace. Open **Setup → System → Plugins → Discover**. Test installation, port conflicts, readiness, stop, restart, settings edits, removal and reinstall. Confirm a request reaches the application and no port is published by default. Remove the service before removing its pinned tool in Toolchains. Check supported architectures.
 
-## Review and GitHub distribution
+For the browser regression suite, point `NODE_PATH` at a development installation of playwright-core and `CHROME_PATH` at Chromium, then run `node scripts/system-plugins-ui-audit.mjs`. It checks the five starter plugins with disposable data. Set `PLUGIN_SHOTS` to choose a screenshot directory.
 
-Submit the manifest folder, regenerated docker/setup/system-plugins.json and any required adapter changes with test evidence. Document executable provenance, storage, network exposure, uninstall behavior and architecture support. A reviewer can test a checkout without publishing it first. Use a separate public catalogue repository if desired. Only docker/setup/system-plugins.json is needed there.
+## Supported fields and limits
 
-After the reviewed index exists on GitHub, run
+- The folder name is the stable ID. Start with a lowercase letter and use up to 36 more lowercase letters, digits or hyphens. Keep the tool ID and flag meanings stable across updates.
+- Use numeric schema 1. Name and description each allow up to 160 characters. The tool must match the folder ID.
+- The service adapter generates a version selector, one to eight port fields, an enable switch and a review. Each port key starts with a lowercase letter and can have up to 30 more lowercase letters, digits or hyphens. Reserve `port` for the primary health endpoint. Avoid `cwd`, `version`, `enabled` and `constructor`.
+- Each port has a label of at most 60 characters, a distinct integer default from 1024 through 65535, a distinct lowercase long flag such as `--listen`, and protocol `http` or `tcp`. HTTP health checks request `/`. TCP checks connect to the port. Setup passes literal arguments, pins the selected version and restarts on failure.
+- The optional `node plugins/author.mjs new <id>` command creates a tool-only entry for a curated catalogue. These entries use Toolchains and omit ports.
+- SSH, Cloudflare Tunnel and Tailscale use trusted managed adapters. Folder preview uses the image's Python. Playwright MCP is detected in browser images. New privileged operations, secrets, arbitrary arguments and other settings need a reviewed application change. Manifests cannot include scripts, installer URLs or HTML.
 
-    node scripts/console-preview.mjs --github OWNER/REPO@FULL_COMMIT_SHA
+## Share a plugin
 
-Replace the argument with the public repository and its 40-character commit SHA. This mode fetches the index from raw.githubusercontent.com on the server. It never sends Setup credentials, follows redirects or uses local folders as a silent fallback. The loader limits responses to 128 KiB and 128 entries, times out after eight seconds and caches a valid response in memory. Restart with a new pin to update it. The preview reports an error with Retry if the GitHub request fails. Local preview mode reads plugin folders directly. Neither mode publishes changes.
+Submit the plugin folder and generated [v1 index](../docker/setup/system-plugins.v1.json) in a PR. Include the source, supported architectures, network exposure, storage and uninstall behavior, plus the checks you ran. Leave out binaries, screenshots and credentials. If two contributions touch the index, merge the folders first and regenerate it. CI checks the result.
 
-## Test the actual image
+Published builds fetch additions from the upstream main branch at `docker/setup/system-plugins.v1.json`. Reopening Plugins after an hour can refresh the list independently of image releases. The image's recipes win for existing IDs. New entries appear after merge on builds that support their adapter. Installation always requires review.
 
-Build the project using the [repository instructions](../README.md) after regenerating the index. Launch a disposable instance with a fresh home and workspace. A local dev build uses the bundled index. To test a reviewed public index, pass `-e T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` when starting the container. Open **Setup → System → Plugins → Discover**. Install, check the command in a new terminal or open the service in Ports, restart the container and verify the saved settings. Remove the service before removing a tool it uses in Toolchains.
+To preview a public fork before merge, run `node scripts/console-preview.mjs --github OWNER/REPO@FULL_COMMIT_SHA`. For an actual container, set `T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` and recreate it with the same volumes. Use a reviewed 40-character lowercase commit hash. A pin stays cached until restart. Dev builds without a pin use the bundled catalogue.
 
-Branch images request their build commit from dizys/t3code-docker. Release images use the matching vX.Y.Z tag. An explicit commit pin takes precedence. If the request or validation fails, Setup shows the bundled catalogue and can retry after one minute. On successful fetch, restart Setup to clear the in-memory cache. Only public metadata is fetched from GitHub. Software is installed through the existing service or Toolchains flow after confirmation.
+The server accepts at most 128 entries and 128 KiB per remote index, rejects redirects and times out after eight seconds. Invalid entries are skipped at runtime. If the entire feed fails, Setup uses the bundled entries and can retry after one minute. Existing services remain in Installed and tools remain in Toolchains even if catalogue metadata disappears. A missing recipe can leave a service with the generic editor.
+
+## Check upgrades and rollback
+
+Run `scripts/plugins-upgrade.sh BASELINE_IMAGE CANDIDATE_IMAGE` with two locally built images on a Docker host. Use a pre-Plugins baseline that already supports managed services and Vault. The script uses fresh volumes, installs Tailscale disabled and registers a loopback service with a disposable Vault credential. The candidate and rollback boots run offline. The script checks configuration, startup, package identity and credential use, then removes its containers and volumes. It never signs into a tailnet.

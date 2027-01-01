@@ -84,6 +84,7 @@ jobs:
           for f in docker/setup/app.js docker/setup/client/*.js docker/setup/credentials.mjs docker/setup/credentials/*.mjs docker/setup/plugins.mjs docker/setup/plugins/*.mjs docker/setup/design/ui.js docker/router/*.mjs docker/runtime/*.mjs; do
             node --check "$f"
           done
+          node plugins/author.mjs check
           node --test tests/*.test.mjs
           node scripts/harness-ui-audit.js
           scripts/generate-mise-idiomatic.sh --check
@@ -125,6 +126,10 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/services-ui/node_modules"
           node scripts/setup-i18n-audit.mjs --strict
           node scripts/setup-i18n-audit.mjs --strict --phone
+      - name: Plugin discovery, setup and editing
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: NODE_PATH="$RUNNER_TEMP/services-ui/node_modules" node scripts/system-plugins-ui-audit.mjs
       - name: Retain Services browser evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 const adapters = {
   managed: ['openssh', 'tailscale', 'cloudflared'],
   preview: ['http-preview'],
-  smtp: ['mailpit'],
+  service: [],
   tool: [],
 };
 export function validate(id, value) {
@@ -16,16 +16,35 @@ export function validate(id, value) {
   if (!name || !description || [name, description].some((s) => typeof s !== 'string' || !s.trim() || s.length > 160))
     bad();
   if (Object.keys(value).some((k) => !['schema', 'name', 'description', 'adapter', 'tool', 'ports'].includes(k))) bad();
-  if (adapter === 'tool') {
-    if (tool !== id || Object.values(adapters).flat().includes(id)) bad();
+  if (adapter === 'tool' || adapter === 'service') {
+    if (
+      tool !== id ||
+      id === 'playwright' ||
+      (id === 'mailpit' && adapter !== 'service') ||
+      Object.values(adapters).flat().includes(id)
+    )
+      bad();
   } else if (!adapters[adapter].includes(id) || tool !== undefined) bad();
-  const keys = adapter === 'smtp' ? ['port', 'smtp'] : adapter === 'preview' ? ['port'] : [];
-  if (!keys.length && value.ports !== undefined) bad();
-  if (Object.keys(value.ports ?? {}).length !== keys.length) bad();
+  const service = adapter === 'service';
+  const keys = Object.keys(value.ports ?? {});
+  if (service) {
+    if (!keys.length || keys.length > 8 || !keys.includes('port')) bad();
+  } else if (adapter === 'preview') {
+    if (keys.length !== 1 || keys[0] !== 'port') bad();
+  } else if (value.ports !== undefined) bad();
+  const flags = new Set();
   const defaults = new Set();
   for (const key of keys) {
     const field = value.ports[key];
-    if (!field || Object.keys(field).some((k) => !['label', 'default'].includes(k))) bad();
+    if (!/^[a-z][a-z0-9-]{0,30}$/.test(key) || ['cwd', 'version', 'enabled', 'constructor'].includes(key)) bad();
+    const fields = service ? ['label', 'default', 'flag', 'protocol'] : ['label', 'default'];
+    if (!field || Object.keys(field).some((k) => !fields.includes(k))) bad();
+    if (service) {
+      if (typeof field.flag !== 'string' || !/^--[a-z][a-z0-9-]{0,40}$/.test(field.flag) || flags.has(field.flag))
+        bad();
+      if (!['http', 'tcp'].includes(field.protocol)) bad();
+      flags.add(field.flag);
+    }
     if (typeof field.label !== 'string' || !field.label.trim() || field.label.length > 60) bad();
     if (
       !Number.isInteger(field.default) ||
@@ -38,15 +57,23 @@ export function validate(id, value) {
   }
   return { id, ...value };
 }
-export function checkIndex(data) {
+export function checkIndex(data, { tolerateInvalid = false } = {}) {
   if (data?.schema !== 1 || !Array.isArray(data.plugins) || !data.plugins.length || data.plugins.length > 128)
     throw Error('Invalid index');
-  const ids = new Set();
-  return data.plugins.map(({ id, ...value }) => {
-    if (typeof id !== 'string' || ids.has(id)) throw Error('Invalid or duplicate ID');
-    ids.add(id);
-    return validate(id, value);
-  });
+  const ids = new Set(),
+    plugins = [];
+  for (const entry of data.plugins) {
+    try {
+      const { id, ...value } = entry;
+      if (ids.has(id)) throw Error('Duplicate plugin ID');
+      plugins.push(validate(id, value));
+      ids.add(id);
+    } catch (error) {
+      if (!tolerateInvalid) throw error;
+    }
+  }
+  if (!plugins.length) throw Error('No compatible plugins');
+  return plugins;
 }
 export function githubSource(pin, request = fetch) {
   const match = /^([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-][a-zA-Z0-9_.-]*)@([0-9a-f]{40})$/.exec(pin);
@@ -56,10 +83,11 @@ export function githubSource(pin, request = fetch) {
 }
 
 function loadIndex(owner, repo, sha, request = fetch) {
-  let cached;
+  let cached,
+    expires = 0;
   const read = async () => {
     const response = await request(
-      `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/docker/setup/system-plugins.json`,
+      `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/docker/setup/system-plugins.v1.json`,
       { redirect: 'error', signal: AbortSignal.timeout(8000) },
     );
     if (!response.ok) throw Error('GitHub returned HTTP ' + response.status);
@@ -70,28 +98,41 @@ function loadIndex(owner, repo, sha, request = fetch) {
       if (size > 131072) throw Error('Index exceeds 128 KiB');
       buffers.push(chunk);
     }
-    return checkIndex(JSON.parse(Buffer.concat(buffers).toString()));
+    return checkIndex(JSON.parse(Buffer.concat(buffers).toString()), { tolerateInvalid: true });
   };
-  return () =>
-    (cached ??= read().catch((error) => {
-      cached = undefined;
-      throw error;
-    }));
+  return () => {
+    if (!cached || Date.now() >= expires) {
+      expires = sha === 'main' ? Date.now() + 3600000 : Infinity;
+      cached = read().catch((error) => {
+        cached = undefined;
+        throw error;
+      });
+    }
+    return cached;
+  };
 }
 
-export function createPluginCatalogue({ pin, imageVersion, request } = {}) {
-  const bundled = checkIndex(JSON.parse(readFileSync(new URL('./system-plugins.json', import.meta.url), 'utf8')));
-  const revision = imageVersion?.match(/@([0-9a-f]{40})$/)?.[1];
-  const ref = revision || imageVersion?.match(/^v[0-9]+\.[0-9]+\.[0-9]+$/)?.[0];
+export function createPluginCatalogue({ pin, imageVersion, request, readBundle = readFileSync } = {}) {
+  let bundled = [];
+  try {
+    const text = readBundle(new URL('./system-plugins.v1.json', import.meta.url), 'utf8');
+    bundled = checkIndex(JSON.parse(text), { tolerateInvalid: true });
+  } catch {
+    console.warn('[setup] Bundled plugin catalogue unavailable');
+  }
+  const local = !pin && (!imageVersion || imageVersion === 'dev');
   let remote,
     retryAt = 0;
   return async () => {
-    if (!pin && !ref) return { plugins: bundled, source: 'image' };
+    if (local) return { plugins: bundled, source: 'image' };
     if (Date.now() >= retryAt) {
       try {
-        remote ??= pin ? githubSource(pin, request) : loadIndex('dizys', 't3code-docker', ref, request);
-        const plugins = await remote();
-        return { plugins, source: 'github' };
+        remote ??= pin ? githubSource(pin, request) : loadIndex('dizys', 't3code-docker', 'main', request);
+        const entries = await remote();
+        // Keep the image's recipes for existing IDs, including installed services.
+        const merged = new Map(bundled.map((p) => [p.id, p]));
+        for (const p of entries) if (!merged.has(p.id)) merged.set(p.id, p);
+        return { plugins: [...merged.values()], source: 'github' };
       } catch {
         retryAt = Date.now() + 60000;
       }

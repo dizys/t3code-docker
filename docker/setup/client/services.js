@@ -319,7 +319,7 @@ const T3ServicesUI = (() => {
       event.preventDefault(); nodes[index].click(); nodes[index].focus();
     });
     return { toolInstalled: id => {
-        if (id === 'mailpit') void plugins.open(id);
+        if (plugins.isService(id)) void plugins.open(id);
         else { query = ''; go('services/configured'); }
       }, content, sshContent, connectionsContent, toolchainsContent, accessTab,
       accessTabs: () => html`<div class="tc-tabs" data-key="access-tabs" role="tablist" aria-label="${t('Access')}">${accessTabs.map(([id, label]) => html`<button class="tc-tab-button" type="button" role="tab" aria-controls="access-tabpanel" aria-selected="${String(accessTab() === id)}" tabindex="${accessTab() === id ? 0 : -1}" data-service-action="access-tab" data-value="${id}">${label}</button>`)}</div>`,

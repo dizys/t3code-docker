@@ -9,9 +9,9 @@ Open **Installed** to inspect services, change settings, check logs or manage to
 
 - **Folder preview** serves a directory on loopback with Python. Choose a public directory without secrets or links to private files.
 - **Mailpit** captures test email. Install its command first, then set the loopback SMTP and inbox ports. Point your app at the SMTP port and use Ports to open the inbox.
-- **Just**, **Watchexec** and **Lazygit** use the normal Toolchains installer. Manage versions and remove unused tools there. An existing Playwright MCP installation appears under Installed when detected.
+- Use **Toolchains** to install standalone commands such as Just, Watchexec and Lazygit. They stay there when you upgrade. An existing Playwright MCP installation appears under Installed when detected.
 
-Setup fetches a small JSON catalogue from GitHub for recognized build revisions and uses the image copy offline or in local builds. Set `T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` to use a reviewed public catalogue. See [Create and test a system plugin](../plugins/AUTHORING.md) for local testing, distribution and the supported settings.
+Published images check GitHub for additions to the v1 catalogue when you open Plugins. Setup keeps the built-in entries offline and in local dev builds. Opening Discover never installs software. Set `T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` to use a reviewed public catalogue. See [Create and test a system plugin](../plugins/AUTHORING.md) for local testing, distribution and the supported settings.
 
 SSH, Tailscale and Cloudflare Tunnel payloads download only when you apply an
 installation review. The image contains their exact architecture, source,

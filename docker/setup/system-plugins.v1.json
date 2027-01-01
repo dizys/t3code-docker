@@ -22,37 +22,26 @@
       }
     },
     {
-      "id": "just",
-      "schema": 1,
-      "name": "Just",
-      "adapter": "tool",
-      "description": "Run project tasks from a justfile, from starting a dev server to running tests.",
-      "tool": "just"
-    },
-    {
-      "id": "lazygit",
-      "schema": 1,
-      "name": "Lazygit",
-      "adapter": "tool",
-      "description": "Stage changes, inspect branches and resolve conflicts in a terminal interface.",
-      "tool": "lazygit"
-    },
-    {
       "id": "mailpit",
       "schema": 1,
       "name": "Mailpit",
-      "adapter": "smtp",
+      "adapter": "service",
       "description": "Catch development email locally. Choose separate ports for SMTP and the web inbox.",
       "ports": {
         "port": {
           "label": "Inbox HTTP port",
-          "default": 8025
+          "default": 8025,
+          "flag": "--listen",
+          "protocol": "http"
         },
         "smtp": {
           "label": "SMTP port",
-          "default": 1025
+          "default": 1025,
+          "flag": "--smtp",
+          "protocol": "tcp"
         }
-      }
+      },
+      "tool": "mailpit"
     },
     {
       "id": "openssh",
@@ -67,14 +56,6 @@
       "name": "Tailscale",
       "adapter": "managed",
       "description": "Connect to your tailnet. Publish individual routes or enable full container networking."
-    },
-    {
-      "id": "watchexec",
-      "schema": 1,
-      "name": "Watchexec",
-      "adapter": "tool",
-      "description": "Rerun a build, test suite or other command whenever project files change.",
-      "tool": "watchexec"
     }
   ]
 }

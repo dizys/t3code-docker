@@ -1,7 +1,0 @@
-{
-  "schema": 1,
-  "name": "Watchexec",
-  "adapter": "tool",
-  "description": "Rerun a build, test suite or other command whenever project files change.",
-  "tool": "watchexec"
-}

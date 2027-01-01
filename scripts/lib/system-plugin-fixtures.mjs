@@ -5,12 +5,6 @@ export function preview(args) {
   const pin = args.indexOf('--github');
   const source = pin < 0 ? catalogue : githubSource(args[pin + 1]);
   const packages = new Map();
-  const versions = new Map([
-    ['mailpit', '1.35.1'],
-    ['watchexec', '2.10.0'],
-    ['just', '1.60.0'],
-    ['lazygit', '0.69.0'],
-  ]);
   let pending;
   const status = (snapshot) => {
     if (pending) {
@@ -35,11 +29,11 @@ export function preview(args) {
         return { status: 503, body: { error: 'Could not load the plugin catalogue.' } };
       }
     }
-    if (path === '/services/inventory' && packages.has('mailpit'))
+    if (path === '/services/inventory' && packages.size)
       return {
         body: {
           tools: [
-            { tool: 'mailpit', version: versions.get('mailpit') },
+            ...[...packages.values()].map(({id,version}) => ({tool:id,version})),
             { tool: 'python', version: '3.14.0' },
             { tool: 'node', version: '24.13.0' },
           ],
@@ -47,7 +41,7 @@ export function preview(args) {
       };
     if (!path.startsWith('/packages/')) return;
     const id = url.searchParams.get('id') || input?.id;
-    const version = versions.get(id) || '1.0.0';
+    const version = id === 'mailpit' ? '1.35.1' : '1.0.0';
     if (path.endsWith('/registry')) return { body: { tools: [] } };
     if (path.endsWith('/info')) return { body: { backend: 'Preview only · ' + id, security: [] } };
     if (path.endsWith('/versions')) return { body: { latest: version, releases: [{ version }] } };

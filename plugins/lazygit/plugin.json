@@ -1,7 +1,0 @@
-{
-  "schema": 1,
-  "name": "Lazygit",
-  "adapter": "tool",
-  "description": "Stage changes, inspect branches and resolve conflicts in a terminal interface.",
-  "tool": "lazygit"
-}

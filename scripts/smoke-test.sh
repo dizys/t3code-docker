@@ -229,7 +229,7 @@ check "t3 runs" "docker exec $NAME t3 --version"
 # PATH are all the root-owned dispatcher, which runs the managed install.
 only_the_dispatcher_is_baked() {
   docker exec "$NAME" sh -c '
-    for agent in claude codex opencode grok cursor-agent muse; do
+    for agent in claude codex opencode grok cursor-agent muse copilot fx kiro-cli; do
       [ "$(command -v "$agent")" = "/usr/local/lib/t3-agents/$agent" ] || exit 1
       [ "$(readlink -f "/usr/local/lib/t3-agents/$agent")" = /usr/local/bin/t3-agent ] || exit 1
     done
@@ -1060,8 +1060,8 @@ fi
 # Optional agents wait for someone to ask. Ask the way the Agents page does.
 optional_agents_install() {
   local id code failed=0
-  local agents=(grok cursor muse pi) accepted=()
-  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi] | all(.installed == false)' >/dev/null || return 1
+  local agents=(grok cursor muse pi copilot fx kiro) accepted=()
+  status_json | jq -e '.harnesses | INDEX(.id) | [.grok, .cursor, .muse, .pi, .copilot, .fx, .kiro] | all(.installed == false)' >/dev/null || return 1
   # The server serializes these requests. Fill its queue before polling.
   for id in "${agents[@]}"; do
     code="$(lifecycle_post install "$id")"
@@ -1078,13 +1078,13 @@ optional_agents_install() {
   done
   return "$failed"
 }
-check "Grok, Cursor, Muse and Pi are not installed unasked, and install from the page" optional_agents_install
+check "optional agents are not installed unasked, and install from the page" optional_agents_install
 
 agents_runnable() {
   status_json | python3 -c '
 import json, sys
 h = {a["id"]: a for a in json.load(sys.stdin)["harnesses"]}
-sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "codex", "opencode", "grok", "cursor", "muse", "pi")) else 1)'
+sys.exit(0 if all(h[i]["runnable"] and h[i]["version"] for i in ("claude", "codex", "opencode", "grok", "cursor", "muse", "pi", "copilot", "fx", "kiro")) else 1)'
 }
 # Retried: the card's facts refresh on the poll after the last install lands.
 check "every agent is runnable at a recorded version" "retry 10 agents_runnable"

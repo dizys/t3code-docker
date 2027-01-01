@@ -115,7 +115,9 @@ export async function detectAuth(ctx, entry, { executable, runnable, version = n
       }
     }
     case "copilot": {
-      return ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"].some((key) => hasEnv(ctx, key)) ? true : null;
+      // No read-only status command, and T3 Code drops the container's GitHub
+      // tokens before it starts Copilot, so they say nothing about its sign-in.
+      return null;
     }
     case "fx": {
       const result = await probeCommand(ctx, executable, ["status", "--json"]);
@@ -125,7 +127,8 @@ export async function detectAuth(ctx, entry, { executable, runnable, version = n
     }
     case "kiro": {
       const result = await probeCommand(ctx, executable, ["whoami", "--format", "json"]);
-      const identity = parseJson(result.stdout);
+      // An IAM Identity Center sign-in adds a plain-text profile after the JSON.
+      const identity = parseJson(result.stdout.trimStart().split("\n", 1)[0]);
       if (result.error || !identity || typeof identity !== "object") return null;
       if (typeof identity.accountType === "string") return Boolean(identity.accountType);
       if (Object.hasOwn(identity, "account")) return Boolean(identity.account);

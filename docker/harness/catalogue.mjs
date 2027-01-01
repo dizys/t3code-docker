@@ -185,16 +185,19 @@ export const CATALOGUE = Object.freeze([
     miseTool: "npm:@github/copilot",
     executable: "node_modules/.bin/copilot",
     bin: "copilot",
-    versionArgs: ["--version"],
+    // Without the flag, a newer copy Copilot downloaded for itself answers.
+    versionArgs: ["--no-auto-update", "--version"],
     versionPattern: "(\\d+\\.\\d+\\.\\d+)",
     minimumVersion: null,
     architectures: ["x64", "arm64"],
-    credentials: { env: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"], paths: [] },
+    credentials: { env: [], paths: [] },
     auth: "copilot",
   },
   {
     id: "fx",
     name: "fx",
+    // mise's own `fx` is a JSON viewer. One already added stays an added tool.
+    registryNames: ["fx"],
     firstStart: false,
     miseTool: "http:vercel-fx",
     archive: {

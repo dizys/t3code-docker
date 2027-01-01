@@ -156,6 +156,9 @@ export function createHarnessManager(options = {}) {
     const options = archive
       ? `url=${archive.url(target, ctx.arch === "arm64" ? "aarch64" : "x86_64")},checksum=sha256:${archive[ctx.arch]}`
       : entry.miseOptions ?? null;
+    // mise fills in options a spec leaves out from the current selection, so a
+    // rollback has to name the earlier archive or it inherits the failed one's.
+    const beforeOptions = archive && before ? await mise.archiveOptions(ctx, entry.miseTool) : entry.miseOptions ?? null;
     op.phase("installing");
     try {
       await mise.use(ctx, entry.miseTool, target, options, { signal: op.signal });
@@ -176,7 +179,7 @@ export function createHarnessManager(options = {}) {
     } catch (error) {
       if (before !== target) {
         try {
-          if (before) await mise.use(ctx, entry.miseTool, before, entry.miseOptions ?? null);
+          if (before) await mise.use(ctx, entry.miseTool, before, beforeOptions);
           else await mise.unuse(ctx, entry.miseTool);
           await mise.uninstall(ctx, entry.miseTool, target);
         } catch { /* the failure being reported is the one that matters */ }

@@ -59,18 +59,22 @@ sign-in.
 **GitHub Copilot** installs from `@github/copilot`. Copy `t3-login copilot` from
 the Agents page and run it in a T3 Code terminal. Complete GitHub’s device flow
 and review the CLI’s credential storage prompt. Setup shows the command even
-after sign-in because the CLI has no read-only login status command.
+after sign-in because the CLI has no read-only login status command. T3 Code
+ignores `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN` set on the
+container. To use a token, add it to the Copilot provider in
+**Settings → Providers**.
 
 **fx** signs in to Vercel AI Gateway from the Agents page. For another provider,
 run `fx login` in a terminal. **Kiro** uses AWS Builder ID on the page. For an
 organization account, use `kiro-cli login` in a terminal. Both installers use
 checksum-verified Linux archives pinned in the image. New versions become
-available through image updates, and their rows have no version picker. The
+available through image updates, and their rows have no version picker. Their
+background self-updates are off when T3 Code runs them. The
 mise registry name `fx` belongs to a JSON viewer, so Setup installs Vercel’s
 agent as `http:vercel-fx`.
 
 Use `T3_PREINSTALL=copilot,fx,kiro` to select just these three. The `all` and
-`agents` presets include them. If a provider is disabled, enable it under
+`agents` presets include them. Copilot and Kiro each take about 240 MB. If a provider is disabled, enable it under
 **Settings → Providers** in T3 Code.
 
 **Muse Code** is an optional agent: choose **Install** on its row in
@@ -228,7 +232,7 @@ both count, as they do for T3 Code:
 | OpenCode | 1.x: its `auth.json`; 2.x: `auth list --format json --standalone` for saved accounts |
 | Muse Code | saved credentials in `~/.config/muse/auth.json`; sign-in is checked on the first message |
 | Pi | `pi --list-models`, offline: signed in when Pi lists any model, as T3 Code decides |
-| GitHub Copilot | environment tokens `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; otherwise no read-only status, so the setup page shows the sign-in command and T3 Code reports its own status |
+| GitHub Copilot | no read-only status, so the setup page shows the sign-in command and T3 Code reports its own status |
 | fx | `fx status --json` |
 | Kiro | `kiro-cli whoami --format json` |
 | Antigravity | T3 Code's provider status |

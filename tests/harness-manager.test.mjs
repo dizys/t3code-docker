@@ -188,6 +188,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
     failUse: null,
     runVersionOverride: {},
     useSpecs: [],
+    toolOptions: {},
     failProbe: [],
     // Everything else mise can install: versions oldest first, as ls-remote prints.
     versions: {
@@ -258,7 +259,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       }
       const version = world.binVersions.get(bin) ?? "0.0.0";
       if (bin.endsWith("/muse") && argv[1] === "--version") return ok(`Muse Code ${version.split("-")[0]} (${version})\n`);
-      if (argv[1] === "--version" || argv[1] === "version") return ok(`${version}\n`);
+      if (argv[1] === "--version" || argv[1] === "version" || argv.at(-1) === "--version") return ok(`${version}\n`);
       if (bin.endsWith("claude") && argv[1] === "auth") return ok('{"loggedIn":true}\n');
       if (bin.endsWith("codex") && argv[1] === "login") return ok("Logged in\n");
       if (bin.endsWith("grok") && argv[1] === "models") return ok("You are logged in\n");
@@ -312,7 +313,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       const name = argv[4];
       const known = world.registry.find((entry) => entry.short === name);
       return ok(`${JSON.stringify({ backend: known?.backends[0] ?? name, description: known?.description ?? null,
-        installed_versions: world.versionsOf(name), security: [{ type: "checksum", algorithm: "sha256" }] })}\n`);
+        installed_versions: world.versionsOf(name), tool_options: world.toolOptions[name] ?? {}, security: [{ type: "checksum", algorithm: "sha256" }] })}\n`);
     }
     if (command === "which") {
       if (argv.includes("--tool")) {
@@ -337,6 +338,9 @@ function createWorld(fs, { arch = "x64" } = {}) {
       const name = spec.replace(/\[.*\]$/, "");
       world.useSpecs.push(String(tool));
       if (world.failUse) return fail(world.failUse);
+      // Like mise: options a spec leaves out come from the configured entry.
+      const options = spec.match(/\[(.*)\]$/)?.[1].split(",").map((option) => option.split(/=(.*)/s).slice(0, 2)) ?? [];
+      world.toolOptions[name] = { ...world.toolOptions[name], ...Object.fromEntries(options) };
       const install = path.join(DATA_DIR, "installs", name, version);
       const scm = SOURCE_CONTROL.find((entry) => entry.miseTool === name);
       const executable = path.join(install, entryForTool(name)?.executable ?? `bin/${scm?.bin ?? name}`);
@@ -357,6 +361,7 @@ function createWorld(fs, { arch = "x64" } = {}) {
       return ok("");
     }
     if (command === "unuse") {
+      delete world.toolOptions[tool];
       for (const entry of world.tools[tool] ?? []) delete entry.source;
       return ok("");
     }
@@ -510,7 +515,7 @@ test("Copilot, fx and Kiro report their native sign-in state", async () => {
   const copilot = getHarness("copilot");
   const never = { run: async () => { throw new Error("must not run"); } };
   const facts = { executable: "/mise/agent", runnable: true };
-  assert.equal(await detectAuth({ home: HOME, env: { GH_TOKEN: "test" }, ...never }, copilot, facts), true);
+  assert.equal(await detectAuth({ home: HOME, env: { GH_TOKEN: "test" }, ...never }, copilot, facts), null, "T3 Code drops this token");
   assert.equal(await detectAuth({ home: HOME, env: {}, ...never }, copilot, facts), null);
 
   const probe = (stdout, code = 0) => async () => ({ code, stdout, stderr: "", error: null });
@@ -523,6 +528,7 @@ test("Copilot, fx and Kiro report their native sign-in state", async () => {
   assert.equal(await detectAuth({ ...fx, run: probe('{"account":null}', 1) }, kiro, facts), false);
   assert.equal(await detectAuth({ ...fx, run: probe('{"accountType":"ApiKey","email":null}') }, kiro, facts), true);
   assert.equal(await detectAuth({ ...fx, run: probe('{"account":{"email":"a@b"}}') }, kiro, facts), true);
+  assert.equal(await detectAuth({ ...fx, run: probe('{"accountType":"IamIdentityCenter","email":"a@b"}\n\nProfile:\nteam\n') }, kiro, facts), true);
   assert.equal(await detectAuth({ ...fx, run: probe("not json") }, kiro, facts), null);
 });
 
@@ -2736,4 +2742,22 @@ for (const arch of ["x64", "arm64"]) test(`optional agents resolve exact managed
     assert.equal((await manager.uninstall(id)).ok, true);
     assert.equal((await manager.resolve(id)).installed, false);
   }
+});
+
+test("a pinned agent that fails after an image bump goes back to its own archive", async (t) => {
+  const entry = getHarness("fx"), { archive } = entry;
+  const spec = ({ version, url, x64 }) => `${entry.miseTool}[url=${url(version, "x86_64")},checksum=sha256:${x64}]@${version}`;
+  const old = { ...archive, version: "0.0.20", x64: "a".repeat(64) };
+  t.after(() => { entry.archive = archive; });
+  const world = createWorld(new MemoryFs());
+  entry.archive = old;
+  assert.equal((await managerFor(world).install("fx")).ok, true);
+  const before = world.toolOptions[entry.miseTool];
+  entry.archive = archive;
+  world.runVersionOverride[spec(archive)] = "0.0.1";
+  const result = await managerFor(world).update("fx");
+  assert.equal(result.code, "version-mismatch", result.error);
+  assert.deepEqual(world.useSpecs, [spec(old), spec(archive), spec(old)]);
+  assert.deepEqual(world.toolOptions[entry.miseTool], before);
+  assert.equal(result.harness.installedVersion, "0.0.20");
 });

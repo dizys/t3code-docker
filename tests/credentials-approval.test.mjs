@@ -184,6 +184,8 @@ test('saved values stay off the card through quoting, and short ones too', async
   const s = await sandbox(t, () => 'denied'), value = "it's-a-secret-value";
   await s.save({ ...token, secrets: { token: value } }); await s.save({ ...token, id: 'pin', secrets: { token: 'q7z' } });
   await s.cli(['run', 'production-db', 'pin', '--', 'login', value, '--pin', 'q7z'], { input: `${value}\nq7z\n` });
+  await s.cli(['run', 'pin=q7z', '--', 'true']); assert.match(s.asked.at(-1).reason, /pin \(API token\) as \[redacted\]/);
+  await s.save({ ...token, id: 'api', fields: { baseUrl: 'http://127.0.0.1:9/' } }); await s.cli(['http', 'api', secret, 'x']); assert.equal(s.asked.at(-1).prompt, '[redacted] http://127.0.0.1:9/x');
   const { prompt } = s.asked[0]; assert.equal(prompt, "login '[redacted]' --pin '[redacted]'\n\nInput:\n[redacted]\n[redacted]\n");
 });
 
@@ -210,4 +212,12 @@ test('turning it on fails, and changes nothing, if plain ssh cannot be taken awa
   assert.equal((await store.public('prod')).ask, undefined, 'it does not claim to ask while plain ssh still works');
   broken = false; await store.save({ credential: { ...key, ask: true }, revision: credential.revision });
   await assert.rejects(fs.access(path.join(s.directory, 'keys/prod'))); assert.doesNotMatch(await fs.readFile(path.join(s.directory, 'ssh_config'), 'utf8'), /Host prod/);
+});
+
+test('a terminal someone can type into never matches an earlier yes', async t => {
+  const s = await sandbox(t, () => 'allowed'); await s.save(token);
+  const inTerminal = () => new Promise(resolve => { const child = spawn('script', ['-qec', `'${process.execPath}' '${CLI}' run production-db -- echo done`, '/dev/null'], { env: { ...s.env, ...inThread, SHELL: '/bin/sh' }, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; child.stdout.on('data', chunk => { out += chunk; }); child.once('close', code => resolve({ code, out })); });
+  const first = await inTerminal(); assert.equal(first.code, 0); assert.match(first.out, /done/); await inTerminal(); await s.cli(['run', 'production-db', '--', 'echo', 'done']);
+  const [a, b, piped] = s.asked; assert.equal(a.repeatable, false); assert.notEqual(a.operation, b.operation); assert.notEqual(a.operation, piped.operation); assert.equal(piped.repeatable, true);
+  assert.match(a.prompt, /can also read input that isn't shown here/); assert(a.waitMs > piped.waitMs);
 });

@@ -155,6 +155,11 @@ try {
     assert.equal(await ask('two'), 'waiting', 'a yes must not cover a command that only looks the same'); assert.equal((await others()).length, 2);
     assert.equal(await ask('one', true, 5000), 'allowed'); assert.equal(await ask('one'), 'waiting', 'one yes is for one command'); assert.equal((await others()).length, 3);
     assert.equal(await ask('three', false), 'waiting'); assert.equal((await others()).at(-1).status, 'cancelled', 'a card nothing can come back to is closed');
+    for (const delay of [0, 5, 20, 60]) {
+      const gone = http.request({ socketPath: path.join(run, 'approvals.sock'), method: 'POST' }); gone.on('error', () => {});
+      gone.end(JSON.stringify({ threadId: busy, uses: [{ name: 'other', revision: 'r1' }], prompt: 'gone', operation: 'gone-' + delay, repeatable: false, waitMs: 60_000 })); await sleep(delay); gone.destroy();
+    }
+    await until(`${name}: cards of commands that went away to close`, async () => { await sleep(500); return (await requests(busy)).filter(request => request.status === 'pending' && request.nativeRequestRef.nativeId === 'other@r1').length === 2; });
     await api.call('orchestration.dispatchCommand', { type: 'run.interrupt', commandId: 'command:smoke:' + randomUUID(), threadId: busy, runId: (await snapshot(busy)).runs.at(-1).id });
     await until(`${name}: every card to close`, async () => (await requests(busy)).every(request => request.status !== 'pending'));
 

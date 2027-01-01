@@ -1,6 +1,6 @@
 // What a command would read from stdin, so the approval card can show it. Agents
 // often send the real work that way: t3-vault ssh prod -- bash <<'EOF' … EOF.
-import { fstatSync } from 'node:fs';
+import { fstatSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const LIMIT = 1024 * 1024;
@@ -9,12 +9,14 @@ const QUIET_MS = 400;
 /**
  * Reads the input that is already there, without waiting for one that stays open.
  * `attach` gives the command all of it, then whatever comes later. Returns null
- * when there is no input to read, such as a terminal or /dev/null.
+ * when there is no input, such as /dev/null. A terminal is `live`: someone can still
+ * type, so the command keeps it as it is and nothing is read from it here.
  */
 export async function readAhead({ stream = process.stdin, fd = 0, quietMs = QUIET_MS } = {}) {
   let stat;
   try { stat = fstatSync(fd); } catch { return null; }
-  if (stat.isCharacterDevice() || stat.isDirectory()) return null;
+  if (stat.isDirectory()) return null;
+  if (stat.isCharacterDevice()) return stat.rdev === statSync('/dev/null').rdev ? null : { live: true, text: '', ended: false };
   const chunks = []; let size = 0, ended = false;
   await new Promise(resolve => {
     let timer;

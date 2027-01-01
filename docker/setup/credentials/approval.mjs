@@ -15,6 +15,8 @@ import { TYPES } from './types.mjs';
 // Agents' shells often stop a command after two minutes, so end before that and
 // say what to do. Running the same command again picks up the same card.
 const WAIT_MS = 100_000;
+// Nothing can come back to a card that no later command matches, so wait longer.
+const WAIT_ONCE_MS = 10 * 60_000;
 const SHOWN = 6000;
 const session = value => typeof value === 'string' && /^[\w:.-]{1,128}$/.test(value) ? value : null;
 export const approvalSocket = (env = process.env) => path.join(env.T3_RUN_DIR || path.join(env.T3CODE_HOME || path.join(env.HOME || '/home/t3', '.t3'), 'run'), 'approvals.sock');
@@ -83,8 +85,8 @@ export async function requireApproval(credentials, action, { env = process.env, 
     prompt: shownText(action.show(mask)),
     operation: action.exact === undefined ? randomUUID() : createHash('sha256').update(JSON.stringify(action.exact)).digest('hex'),
     repeatable: action.exact !== undefined,
-    reason: `Uses ${listed(asking.map(credential => `${credential.id} (${TYPES[credential.type].label})${action.names?.[credential.id] ? ` as ${action.names[credential.id]}` : ''}`))}${where}. To stop asking, change ${one ? 'it' : 'them'} in Setup → Vault.`.slice(0, 2000),
-    waitMs: WAIT_MS,
+    reason: `Uses ${listed(asking.map(credential => `${credential.id} (${TYPES[credential.type].label})${action.names?.[credential.id] ? ` as ${mask(action.names[credential.id])}` : ''}`))}${where}. To stop asking, change ${one ? 'it' : 'them'} in Setup → Vault.`.slice(0, 2000),
+    waitMs: action.exact === undefined ? WAIT_ONCE_MS : WAIT_MS,
   };
   // Said only if there is a wait, so a use that was already allowed stays quiet.
   const waiting = setTimeout(() => notify(`Waiting for the user to allow ${names} in the chat.`), 1500);

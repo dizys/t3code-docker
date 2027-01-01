@@ -332,37 +332,44 @@ const make = Effect.gen(function* () {
     const uses = ask.uses.filter((use) => !allowed.has(useKey(use)));
     if (uses.length === 0) return "allowed";
     const key = JSON.stringify([found.run.id, found.rootNodeId, uses.map(useKey), ask.operation]);
-    // A command that stopped waiting picks its card up again. Two at once each get their own.
-    let card = [...cards].find((entry) => entry.key === key && !entry.waiting && !entry.used);
-    if (card === undefined) {
-      if (cards.size >= MAX_OPEN) return "unavailable";
-      // Whole, even if the command goes away meanwhile: a card is never left unfollowed.
-      card = yield* show(ask, uses, key, found).pipe(
-        Effect.tap((shown) => {
-          cards.add(shown);
-          return Effect.forkIn(ServerActivation.withoutParentSpan(follow(shown)), scope);
-        }),
-        Effect.uninterruptible,
-      );
-    }
-    const waited = card;
-    waited.waiting = true;
-    return yield* Deferred.await(waited.outcome).pipe(
-      // One answer allows one command.
-      Effect.tap(() => Effect.sync(() => void (waited.used = true))),
-      Effect.timeoutOrElse({
-        duration: Math.min(Math.max(ask.waitMs, 0), MAX_WAIT_MS),
-        orElse: () => Effect.succeed("waiting" as const),
+    // Showing a card and arranging its end happen whole, even if the command goes away meanwhile.
+    // A card is never left without someone to follow it or close it.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        // A command that stopped waiting picks its card up again. Two at once each get their own.
+        let card = [...cards].find((entry) => entry.key === key && !entry.waiting && !entry.used);
+        if (card === undefined) {
+          if (cards.size >= MAX_OPEN) return "unavailable";
+          card = yield* show(ask, uses, key, found);
+          cards.add(card);
+          yield* Effect.forkIn(
+            Effect.interruptible(ServerActivation.withoutParentSpan(follow(card))),
+            scope,
+          );
+        }
+        const waited = card;
+        waited.waiting = true;
+        return yield* restore(
+          Deferred.await(waited.outcome).pipe(
+            // One answer allows one command.
+            Effect.tap(() => Effect.sync(() => void (waited.used = true))),
+            Effect.timeoutOrElse({
+              duration: Math.min(Math.max(ask.waitMs, 0), MAX_WAIT_MS),
+              orElse: () => Effect.succeed("waiting" as const),
+            }),
+          ),
+        ).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => {
+              waited.waiting = false;
+              // No later command can be matched to this card, so an answer would do nothing.
+              if (ask.repeatable || waited.used) return Effect.void;
+              waited.used = true;
+              return close(waited).pipe(Effect.ignoreCause);
+            }),
+          ),
+        );
       }),
-      Effect.ensuring(
-        Effect.suspend(() => {
-          waited.waiting = false;
-          // No later command can be matched to this card, so an answer would do nothing.
-          if (ask.repeatable || waited.used) return Effect.void;
-          waited.used = true;
-          return close(waited).pipe(Effect.ignoreCause);
-        }),
-      ),
     );
   });
 

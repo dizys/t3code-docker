@@ -192,7 +192,7 @@ async function run(args) {
     names: Object.fromEntries(credentials.filter(({ rename }) => rename).map(({ credential, rename }) => [credential.id, rename])),
     exact: exactWith(['run', process.cwd(), credentials.map(({ credential, rename }) => [credential.id, credential.revision, rename ?? null]), command], input),
   });
-  const code = await runWith(credentials, command, { input });
+  const code = await runWith(credentials, command, { input: input?.live ? null : input });
   await Promise.all(credentials.map(({ credential }) => store.usage.record(credential.id, { command: command[0] })));
   process.exitCode = code;
 }
@@ -222,7 +222,7 @@ async function ssh(args) {
     exact: exactWith(['ssh', interactive, command], input),
   });
   const credential = await pinIfNew(name, found);
-  process.exitCode = await sshRequest(credential, command, { interactive, input });
+  process.exitCode = await sshRequest(credential, command, { interactive, input: input?.live ? null : input });
   await store.usage.record(name, { command: 'ssh' });
 }
 
@@ -244,7 +244,7 @@ async function http(args) {
   const store = readOnlyStore(), credential = await forUse(store, name);
   if (credential.ask) {
     const { href } = apiTarget(credential, relative);
-    await approve(store, [credential], { show: mask => `${method} ${mask(href)}${body === undefined ? '' : '\n\n' + mask(body)}`, exact: ['http', method, href, body ?? null] });
+    await approve(store, [credential], { show: mask => `${mask(method)} ${mask(href)}${body === undefined ? '' : '\n\n' + mask(body)}`, exact: ['http', method, href, body ?? null] });
   }
   process.exitCode = await apiRequest(credential, method, relative, { body });
   await store.usage.record(name, { command: 'http' });

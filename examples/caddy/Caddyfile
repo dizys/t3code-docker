@@ -8,6 +8,7 @@
 {$T3_DOMAIN} {
 	encode zstd gzip
 
+	# With T3CODE_TAILSCALE_SERVE=1 and T3_SINGLE_PORT=8080, use t3code:8080.
 	reverse_proxy t3code:3773 {
 		# Agent turns can stream for a long time before the next byte arrives.
 		transport http {

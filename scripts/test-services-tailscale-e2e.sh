@@ -79,10 +79,10 @@ docker exec "${NAME}-control" headscale preauthkeys create --user "$USER_ID" --r
 jq -er '.key' "$SCRATCH/key.json" > "$SCRATCH/authkey"
 chmod 600 "$SCRATCH/authkey" "$SCRATCH/key.json"
 start() {
-  local role="$1"
+  local role="$1" serve="${2:-0}"
   docker run -d --name "${NAME}-${role}" --network "$NAME" --network-alias "$role" \
     --cap-add NET_ADMIN --device /dev/net/tun:/dev/net/tun \
-    -e T3_TAILSCALE_NETWORKING=1 -e T3_PREINSTALL=none -e T3_SETUP_KEY=tailscale-fixture-only \
+    -e T3CODE_TAILSCALE_SERVE="$serve" -e T3_TAILSCALE_NETWORKING=1 -e T3_PREINSTALL=none -e T3_SETUP_KEY=tailscale-fixture-only \
     -v "${NAME}-${role}-home:/home/t3" -v "${NAME}-${role}-system:/var/lib/t3code/services" "$IMAGE" >/dev/null
   docker cp "$SCRIPT_DIR/services-tailscale-smoke.mjs" "${NAME}-${role}:/tmp/services-tailscale-smoke.mjs"
   docker cp "$SCRATCH/authkey" "${NAME}-${role}:/run/tailscale-fixture-authkey"
@@ -94,7 +94,7 @@ docker exec -d -u 0 "${NAME}-peer" /usr/local/bin/node /tmp/services-tailscale-s
 run peer wait-peer
 docker cp "${NAME}-peer:/tmp/tailscale-fixture-peer.json" "$SCRATCH/peer.json"
 docker cp "${NAME}-peer:/tmp/tailscale-fixture-peer.crt" "$SCRATCH/peer.crt"
-start client
+start client 1
 docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
 docker cp "$SCRATCH/peer.crt" "${NAME}-client:/tmp/tailscale-fixture-peer.crt"
 run client install-client
@@ -145,12 +145,15 @@ run client unchecked
 run client capture
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
 docker rm -f "${NAME}-client" >/dev/null
-start client
+start client 1
 docker cp "$SCRATCH/peer.json" "${NAME}-client:/tmp/tailscale-fixture-peer.json"
 docker cp "$SCRATCH/peer.crt" "${NAME}-client:/tmp/tailscale-fixture-peer.crt"
 run client capture
 docker exec -u t3 "${NAME}-client" /usr/local/bin/node /tmp/services-tailscale-smoke.mjs exercise
 run peer incoming
+docker rm -f "${NAME}-client" >/dev/null
+start client 0
+run client operator-off
 run client disable
 docker restart "${NAME}-client" >/dev/null
 run client disabled

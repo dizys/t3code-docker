@@ -6,7 +6,10 @@ import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { ServiceError } from "./store.mjs";
 import { protectedPath, protectedDirectory, protectedWrite } from "./artifacts.mjs";
+import { TAILSCALE_CLI, tailscaleSocket } from "./paths.mjs";
+import { prepareTailscale } from "./tailscale-serve.mjs";
 const exec = promisify(execFile);
+const tailscaleOperator = process.env.T3CODE_TAILSCALE_SERVE === "1" ? "t3" : "";
 const systemEnv = { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", HOME: "/", LANG: "C.UTF-8", LC_ALL: "C.UTF-8" };
 const command = (file, args, options = {}) => exec(file, args, { env: systemEnv, timeout: 10000, maxBuffer: 65536, ...options });
 
@@ -105,7 +108,12 @@ export async function systemCommand(resource, p) {
   const env = { ...systemEnv, LD_LIBRARY_PATH: locations.map(location => location + "/usr/lib/" + (process.arch === "arm64" ? "aarch64-linux-gnu" : "x86_64-linux-gnu")).join(':') };
   const instance = path.join(p.root, "instances", id);
   if (id === "openssh") return { executable: artifact.path + "/usr/sbin/sshd", argv: ["-D", "-e", "-f", instance + "/sshd_config"], env };
-  if (id === "tailscale") return { executable: artifact.path + "/tailscaled", argv: [config.networkMode === 'kernel' ? '--tun=tailscale0' : "--tun=userspace-networking", "--state=" + instance + "/tailscaled.state", "--socket=/run/t3code-services/tailscale.sock", "--statedir=" + instance], env: config.networkMode === 'kernel' ? { ...env, TS_DEBUG_FIREWALL_MODE: 'nftables' } : env };
+  if (id === "tailscale") return {
+    executable: artifact.path + "/tailscaled",
+    argv: [config.networkMode === "kernel" ? "--tun=tailscale0" : "--tun=userspace-networking", "--state=" + instance + "/tailscaled.state", "--socket=" + tailscaleSocket(), "--statedir=" + instance],
+    env: config.networkMode === "kernel" ? { ...env, TS_DEBUG_FIREWALL_MODE: "nftables" } : env,
+    onStart: signal => prepareTailscale({ cli: artifact.path + "/tailscale", destination: TAILSCALE_CLI, record: instance + "/t3-serve-ports.json", operator: tailscaleOperator, port: Number(process.env.T3CODE_PORT) || 3773, command, check: protectedPath, signal }),
+  };
   if (id === "cloudflared") {
     const token = await fs.readFile(instance + "/token", "utf8");
     return { executable: artifact.path + "/cloudflared", argv: ["tunnel", "--no-autoupdate", "run", "--token-file", instance + "/token"], env, masks: [token] };
@@ -114,7 +122,7 @@ export async function systemCommand(resource, p) {
 }
 export async function tailscaleStatus(resource) {
   try {
-    const { stdout } = await command(resource.artifact.path + "/tailscale", ["--socket=/run/t3code-services/tailscale.sock", "status", "--json"]);
+    const { stdout } = await command(resource.artifact.path + "/tailscale", ["--socket=" + tailscaleSocket(), "status", "--json"]);
     const result = JSON.parse(stdout);
     return { state: result.BackendState, ips: result.TailscaleIPs || [], dnsName: result.Self?.DNSName || null, dnsSuffix: result.CurrentTailnet?.MagicDNSSuffix || null, magicDNSEnabled: result.CurrentTailnet?.MagicDNSEnabled === true, exitNodeOffered: result.Self?.ExitNodeOption === true || (result.Self?.AllowedIPs || []).some(prefix => ['0.0.0.0/0', '::/0'].includes(prefix)), authUrl: typeof result.AuthURL === "string" && /^https:\/\/(?:login\.tailscale\.com|controlplane\.tailscale\.com)\//.test(result.AuthURL) ? result.AuthURL : null };
   } catch { return { state: "Unavailable", ips: [], dnsName: null, authUrl: null }; }
@@ -123,7 +131,7 @@ export async function tailscaleStatus(resource) {
 export async function controlTailscale(resource, action, configuration = {}) {
   const cli = resource.artifact.path + '/tailscale';
   await protectedPath(cli, { directory: false });
-  const invoke = args => command(cli, ['--socket=/run/t3code-services/tailscale.sock', ...args], { timeout: 12000 });
+  const invoke = args => command(cli, ['--socket=' + tailscaleSocket(), ...args], { timeout: 12000 });
   if (action === 'sign-in') {
     const state = await tailscaleStatus(resource);
     // Reattach to an existing ceremony after controller/container restart.
@@ -131,7 +139,7 @@ export async function controlTailscale(resource, action, configuration = {}) {
     // `up` refuses to run unless it repeats every non-default preference.
     // Sign in without an exit node; full networking re-advertises it once
     // forwarding is confirmed.
-    try { await invoke(['up', '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--advertise-exit-node=false', '--timeout=5s']); }
+    try { await invoke(['up', '--operator=' + tailscaleOperator, '--hostname=' + resource.config.hostname, '--accept-dns=false', '--accept-routes=false', '--advertise-exit-node=false', '--timeout=5s']); }
     catch { /* up times out normally while waiting for browser sign-in. */ }
     const after = await tailscaleStatus(resource);
     if (!after.authUrl && after.state !== 'Running') throw new ServiceError('authentication', 'Tailnet sign-in could not start. Check connector status before retrying.');

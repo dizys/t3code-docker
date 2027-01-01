@@ -15,6 +15,33 @@ With `T3_SINGLE_PORT`, set the same `https://` address as the
 if you use several. With your own proxy in front of port 3773, make it send
 `X-Forwarded-Proto: https`.
 
+**T3 Code keeps using T3 Connect even though Tailscale comes first.** T3 Connect
+can hide a broken direct route. Check the environment's route panel. The server
+may advertise a Docker bridge address (`172.x`) your device can't reach, or
+Tailscale's inbound filter may block direct HTTP on port 3773. Remove stale or
+refused public routes. Set up [native Tailscale HTTPS](remote-access.md#publish-t3-code-itself-over-tailscale-https)
+with `T3CODE_TAILSCALE_SERVE=1`, `T3CODE_HOST=127.0.0.1` and the
+[single-port router](remote-access.md#exposing-it-through-one-hostname).
+From the affected device, check that
+`https://<host>.<tailnet>.ts.net/.well-known/t3/environment` returns HTTP 200,
+then refresh or reopen the app.
+
+**Tailscale HTTPS says "Not connected", or pairing says "This server only
+issues tokens for `http://.../mcp`".** Run `tailscale status` and
+`tailscale serve status` where Tailscale runs. Check that Tailscale is signed
+in and connected. Serve should list the tailnet HTTPS URL. For managed
+Tailscale, check the [services volume](services.md#storage-and-process-ownership)
+and make sure the T3 Code service user can run the CLI as a Tailscale operator.
+**Published routes only** forwards selected ports. Use
+[full container networking](services.md#full-container-networking-with-tailscale)
+if T3 Code itself needs to reach tailnet devices.
+
+Check the Serve and loopback settings above. If the error names an HTTP URL,
+make sure any proxy preserves `X-Forwarded-Proto` and `X-Forwarded-Host` and
+configure the [router](remote-access.md#exposing-it-through-one-hostname) with
+your HTTPS public URL if the proxy uses the single port.
+Repeat the HTTP 200 check above, remove the stale route and pair again over HTTPS.
+
 **A provider is missing from Settings → Providers.** Each provider must be
 turned on for the environment and signed in on the server; `t3-doctor` shows
 both. Right after a first start, also check the setup page: the agent may still

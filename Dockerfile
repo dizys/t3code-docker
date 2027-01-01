@@ -285,7 +285,7 @@ RUN set -eux; mkdir -p /usr/local/lib/t3-node-runtime; \
 COPY docker/provider-integration/ /opt/t3-provider/
 COPY docker/setup/ /opt/t3-setup/
 COPY docker/services/ /opt/t3-services/
-COPY --chmod=0755 docker/services/tailscale.sh /usr/local/bin/tailscale
+RUN chmod 0755 /opt/t3-services/tailscale.sh
 RUN mkdir -p /usr/local/libexec \
     && cc -std=c11 -Wall -Wextra -Werror -O2 /opt/t3-services/process.c -o /usr/local/libexec/t3-service-process
 # The one-port router (T3_SINGLE_PORT): T3 Code and the setup page behind a

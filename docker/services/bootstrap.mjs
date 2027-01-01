@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { paths, IMAGE_ROOT, containerBoot, TAILSCALE_CLI } from "./paths.mjs";
+import { paths, IMAGE_ROOT, containerBoot, TAILSCALE_CLI, TAILSCALE_PRIVATE } from "./paths.mjs";
 const domain = process.argv[2];
 if (!["system", "user"].includes(domain) || domain === "user" && process.getuid() === 0) process.exit(100);
 // No user-owned path or configuration was opened by root on the user path.
@@ -10,7 +10,10 @@ await fs.mkdir(p.scan, { recursive: true, mode: 0o700 });
 const mark = path.join(p.scan, "boot");
 const previous = await fs.readFile(mark, "utf8").catch(() => null);
 if (previous !== containerBoot()) {
-  if (domain === "system") await fs.rm(TAILSCALE_CLI, { force: true });
+  if (domain === "system") {
+    for (const file of [TAILSCALE_CLI, TAILSCALE_CLI + ".new"]) await fs.rm(file, { force: true });
+    await fs.mkdir(TAILSCALE_PRIVATE, { recursive: true, mode: 0o700 }); await fs.chmod(TAILSCALE_PRIVATE, 0o700);
+  }
   await fs.rm(p.scan, { recursive: true, force: true }); await fs.mkdir(p.scan, { recursive: true, mode: 0o700 });
   await fs.writeFile(mark, containerBoot(), { mode: 0o600 });
 }

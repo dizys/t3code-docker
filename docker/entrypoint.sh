@@ -233,6 +233,14 @@ if [ "$(id -u)" -eq 0 ]; then
     fi
   fi
 
+  # Only with the flag: T3 Code treats a missing command as no Tailscale, and a
+  # failing one as a reason not to start under a local-only policy. A tailscale
+  # someone added to the image themselves stays the one that runs.
+  if [ "${T3CODE_TAILSCALE_SERVE:-}" = 1 ] && { [ -L /usr/local/bin/tailscale ] || ! command -v tailscale >/dev/null; }; then
+    ln -sfnT /opt/t3-services/tailscale.sh /usr/local/bin/tailscale \
+      || log "WARNING: could not link the managed tailscale command."
+  fi
+
   # The image-owned coordinator starts separate system and user supervision.
   # It never opens custom configuration before the worker's full step-down.
   # One-off entrypoint commands keep their existing behavior.

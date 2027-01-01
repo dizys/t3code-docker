@@ -163,10 +163,10 @@ container on TCP port 443.
 **Permissions.** Enabling `T3CODE_TAILSCALE_SERVE=1` makes `t3` the Tailscale
 operator. Any process running as that user, including agents and custom
 services, can change the container's Tailscale settings and publish routes.
-Use this only with trusted workloads. To turn it off, remove the HTTPS route
-with `tailscale serve --https=443 --set-path=/ off` inside the container,
-then unset the flag and recreate. The next managed Tailscale start clears
-the operator and skips the temporary CLI copy.
+Use this only with trusted workloads. To turn it off, unset the flag and
+recreate. When managed Tailscale next starts, it removes the routes pointing at
+T3 Code's own port and takes the permission back. Routes you added for other
+ports stay. Without the flag, only root can reach the Tailscale daemon.
 
 1. Keep a persistent volume at `/var/lib/t3code/services` for Tailscale and
    its identity. The Docker host must provide `/dev/net/tun`. If Docker runs
@@ -201,6 +201,8 @@ Serve forwards HTTPS on port 443 directly to T3 Code at `127.0.0.1:3773`.
 loopback. Keep LAN or public HTTPS proxies pointed at the
 [single-port router](#exposing-it-through-one-hostname) on 8080 for both
 T3 Code and Setup. The mapping above accepts connections from the host only.
+The `tls` profile's `examples/caddy/Caddyfile` proxies to `t3code:3773`, so
+change it to `t3code:8080` if you use both.
 If clients still use T3 Connect, see [Troubleshooting](troubleshooting.md).
 
 ## Exposing it through one hostname

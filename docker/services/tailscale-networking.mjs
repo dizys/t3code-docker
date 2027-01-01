@@ -6,6 +6,7 @@ import net from 'node:net';
 import { ServiceError } from './store.mjs';
 import { createManagedDNS, dnsSuffix } from './managed-dns.mjs';
 import { protectedPath } from './storage.mjs';
+import { tailscaleSocket } from './paths.mjs';
 
 const exec = promisify(execFile), TABLE = 't3code_tailscale', OWNER = 't3code-services-tailscale-v1';
 const INTERFACE = 'tailscale0', KEY = 'network:tailscale:firewall';
@@ -38,7 +39,7 @@ export const BLOCKED_FORWARD = [
   ['ip', '0.0.0.0', 8], ['ip', '10.0.0.0', 8], ['ip', '100.64.0.0', 10], ['ip', '127.0.0.0', 8], ['ip', '168.63.129.16', 32], ['ip', '169.254.0.0', 16], ['ip', '172.16.0.0', 12], ['ip', '192.168.0.0', 16], ['ip', '224.0.0.0', 3],
   ['ip6', 'fc00::', 7], ['ip6', 'fe80::', 10], ['ip6', 'ff00::', 8],
 ];
-const SOCKET = '--socket=/run/t3code-services/tailscale.sock';
+const SOCKET = '--socket=' + tailscaleSocket();
 // Set while this container may still advertise an exit node, so a later
 // published-routes run fails closed when it cannot confirm withdrawal.
 const EXIT_KEY = 'network:tailscale:exit-advertised';

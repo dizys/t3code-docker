@@ -1,4 +1,4 @@
-import { promises as fs, constants } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { ServiceError } from "./store.mjs";
 import { protectedPath, protectedDirectory, protectedWrite } from "./artifacts.mjs";
-import { TAILSCALE_CLI } from "./paths.mjs";
+import { TAILSCALE_CLI, tailscaleSocket } from "./paths.mjs";
+import { prepareTailscale } from "./tailscale-serve.mjs";
 const exec = promisify(execFile);
 const tailscaleOperator = process.env.T3CODE_TAILSCALE_SERVE === "1" ? "t3" : "";
 const systemEnv = { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", HOME: "/", LANG: "C.UTF-8", LC_ALL: "C.UTF-8" };
@@ -109,9 +110,9 @@ export async function systemCommand(resource, p) {
   if (id === "openssh") return { executable: artifact.path + "/usr/sbin/sshd", argv: ["-D", "-e", "-f", instance + "/sshd_config"], env };
   if (id === "tailscale") return {
     executable: artifact.path + "/tailscaled",
-    argv: [config.networkMode === "kernel" ? "--tun=tailscale0" : "--tun=userspace-networking", "--state=" + instance + "/tailscaled.state", "--socket=/run/t3code-services/tailscale.sock", "--statedir=" + instance],
+    argv: [config.networkMode === "kernel" ? "--tun=tailscale0" : "--tun=userspace-networking", "--state=" + instance + "/tailscaled.state", "--socket=" + tailscaleSocket(), "--statedir=" + instance],
     env: config.networkMode === "kernel" ? { ...env, TS_DEBUG_FIREWALL_MODE: "nftables" } : env,
-    onStart: child => prepareTailscaleCli(resource, child),
+    onStart: signal => prepareTailscale({ cli: artifact.path + "/tailscale", destination: TAILSCALE_CLI, operator: tailscaleOperator, port: Number(process.env.T3CODE_PORT) || 3773, command, check: protectedPath, signal }),
   };
   if (id === "cloudflared") {
     const token = await fs.readFile(instance + "/token", "utf8");
@@ -119,33 +120,9 @@ export async function systemCommand(resource, p) {
   }
   throw new ServiceError("invalid", "Unknown system service.");
 }
-async function prepareTailscaleCli(resource, child) {
-  const cli = resource.artifact.path + "/tailscale";
-  await protectedPath(cli, { directory: false });
-  await protectedPath(path.dirname(TAILSCALE_CLI));
-  // The daemon persists the operator across recreations, so clear it on opt-out.
-  const deadline = Date.now() + resource.config.health.graceMs;
-  for (;;) {
-    try {
-      await command(cli, ["--socket=/run/t3code-services/tailscale.sock", "set", "--operator=" + tailscaleOperator], { timeout: 1500 });
-      break;
-    } catch (error) {
-      if (child.exitCode !== null || child.signalCode || child.killed || Date.now() >= deadline) throw error;
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-  }
-  if (!tailscaleOperator) return;
-  const temporary = TAILSCALE_CLI + ".new";
-  await fs.rm(temporary, { force: true });
-  try {
-    await fs.copyFile(cli, temporary, constants.COPYFILE_EXCL);
-    await fs.chmod(temporary, 0o755);
-    await fs.rename(temporary, TAILSCALE_CLI);
-  } finally { await fs.rm(temporary, { force: true }); }
-}
 export async function tailscaleStatus(resource) {
   try {
-    const { stdout } = await command(resource.artifact.path + "/tailscale", ["--socket=/run/t3code-services/tailscale.sock", "status", "--json"]);
+    const { stdout } = await command(resource.artifact.path + "/tailscale", ["--socket=" + tailscaleSocket(), "status", "--json"]);
     const result = JSON.parse(stdout);
     return { state: result.BackendState, ips: result.TailscaleIPs || [], dnsName: result.Self?.DNSName || null, dnsSuffix: result.CurrentTailnet?.MagicDNSSuffix || null, magicDNSEnabled: result.CurrentTailnet?.MagicDNSEnabled === true, exitNodeOffered: result.Self?.ExitNodeOption === true || (result.Self?.AllowedIPs || []).some(prefix => ['0.0.0.0/0', '::/0'].includes(prefix)), authUrl: typeof result.AuthURL === "string" && /^https:\/\/(?:login\.tailscale\.com|controlplane\.tailscale\.com)\//.test(result.AuthURL) ? result.AuthURL : null };
   } catch { return { state: "Unavailable", ips: [], dnsName: null, authUrl: null }; }
@@ -154,7 +131,7 @@ export async function tailscaleStatus(resource) {
 export async function controlTailscale(resource, action, configuration = {}) {
   const cli = resource.artifact.path + '/tailscale';
   await protectedPath(cli, { directory: false });
-  const invoke = args => command(cli, ['--socket=/run/t3code-services/tailscale.sock', ...args], { timeout: 12000 });
+  const invoke = args => command(cli, ['--socket=' + tailscaleSocket(), ...args], { timeout: 12000 });
   if (action === 'sign-in') {
     const state = await tailscaleStatus(resource);
     // Reattach to an existing ceremony after controller/container restart.

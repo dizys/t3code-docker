@@ -46,7 +46,7 @@ export async function createServicesFixtures({ secrets } = {}) {
     if (action === 'plan') return controller.plan(input);
     if (action === 'apply') return controller.apply(input);
     if (action === 'operation') return controller.operation(input.id);
-    if (action === 'logs') return { entries: [{ at: Date.now(), stream: 'stdout', sequence: 1, runId: 'fixture', text: 'Serving the selected folder on loopback.' }], bounded: true };
+    if (action === 'logs') return { entries: [{ at: Date.now(), stream: 'stdout', sequence: 1, runId: 'fixture', text: input.id === 'cloudflared' ? 'Cloudflare Tunnel connector started.' : 'Serving the selected folder on loopback.' }], bounded: true };
     if (action === 'events') return { events: controller.events(input.after) };
     throw new Error('Unsupported fixture operation.');
   };

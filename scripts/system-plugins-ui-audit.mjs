@@ -26,6 +26,8 @@ try {
   const btn = (name) => page.getByRole('button', { name, exact: true });
   const tab = (name) => page.getByRole('tab', { name, exact: true }).click();
   await page.locator('.tc-system-plugin-card').first().waitFor();
+  const search = page.locator('#service-search');
+  const searchX = (await search.boundingBox()).x;
   await shot('discover');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
@@ -48,7 +50,12 @@ try {
         ]);
       await page.locator('#svc-keys').fill('ssh-ed25519 ' + blob.toString('base64') + ' test client');
     }
-    if (name === 'Cloudflare Tunnel') await page.locator('#svc-token').fill('x'.repeat(100));
+    if (name === 'Cloudflare Tunnel') {
+      const box = await page.locator('.tc-service-editor').boundingBox();
+      assert.ok(Math.abs(box.x * 2 + box.width - page.viewportSize().width) < 2);
+      assert.ok(box.height < page.viewportSize().height * 0.75);
+      await page.locator('#svc-token').fill('x'.repeat(100));
+    }
     await btn('Review changes').click();
     await btn(name === 'Folder preview' ? 'Add and enable' : 'Install and enable').click();
     await btn(name).waitFor();
@@ -57,7 +64,6 @@ try {
     assert.equal(await page.locator('article').filter({ hasText: name }).count(), 0);
   }
   await open('Mailpit');
-  await page.locator('[role=dialog] [data-cmd="package.add"]').click();
   await page.locator('[data-key=tool-install]').click();
   await page.locator('[name=version]').waitFor();
   await shot('mailpit-settings');
@@ -69,6 +75,7 @@ try {
   await btn('Add and enable').click();
   await btn('Mailpit').waitFor();
   await page.waitForTimeout(4700);
+  assert.ok(Math.abs((await search.boundingBox()).x - searchX) < 2);
   await shot('installed');
   await tab('Discover');
   for (const name of ['Mailpit', 'Tailscale', 'Cloudflare Tunnel', 'SSH', 'Folder preview'])
@@ -104,7 +111,6 @@ try {
   await page.reload();
   await tab('Discover');
   await open(extra.name);
-  await page.locator('[role=dialog] [data-cmd="package.add"]').click();
   await page.locator('[data-key=tool-install]').click();
   await page.locator('[name=events]').fill('19000');
   const plan = page.waitForRequest((req) => req.url().endsWith('/services/plan'));

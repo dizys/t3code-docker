@@ -1779,7 +1779,6 @@
   "On the state volume": "On the state volume",
   "On {managed}": "On {managed}",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.",
-  "On-demand Mise packages": "On-demand Mise packages",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.",
   "One port": "One port",
   "One selected agent has no compatible package. Deselect it to continue.": "One selected agent has no compatible package. Deselect it to continue.",

@@ -1,4 +1,4 @@
-const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blocked, deployment, paint }) => {
+const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect, editor, blocked, deployment, paint }) => {
   const { html, icon, raw } = Kit;
   const groups = [
     [t('Network'), ['managed']],
@@ -79,28 +79,19 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
   };
   const card = (p) => {
     const installing = ['running', 'queued'].includes(getStatus()?.operations?.['package:' + p.id]?.state);
-    const note =
-      p.adapter === 'managed' && blocked('system')
-        ? t('Deployment change needed before installation.')
-        : {
-            managed: t('On-demand Mise packages'),
-            preview: '127.0.0.1',
-            service: 'Mise · ' + p.tool,
-            tool: 'Mise · ' + p.id,
-          }[p.adapter];
-    return html`<article class="tc-card tc-system-plugin-card" data-key="catalogue-${p.id}">
-      <div class="tc-card-body">
-        <div class="tc-service-inline">
-          <span class="tc-tile tc-tile--icon">${icon(icons[p.id] || 'package')}</span>
-          <h3>${p.name}</h3>
-        </div>
-        <p>${p.description}</p>
+    const unavailable = p.adapter === 'managed' && blocked('system');
+    return html`<article class="tc-card tc-system-plugin-card" data-key="catalogue-${p.id}" aria-labelledby="plugin-title-${p.id}">
+      <div class="tc-service-inline">
+        <span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(icons[p.id] || 'package')}</span>
+        <h3 id="plugin-title-${p.id}">${p.name}</h3>
+        ${installing ? html`<button type="button" disabled class="tc-btn tc-btn--sm">${t('Installing')}</button>`
+          : p.adapter === 'tool' ? toolButton(p.id)
+          : html`<button type="button" class="tc-btn tc-btn--sm" aria-haspopup="dialog" aria-describedby="plugin-title-${p.id}" data-key="install-${p.id}" data-service-action="plugin" data-id="${p.id}">
+            ${unavailable ? t('Persistent service storage') : html`${icon('download')}${tc('button','Install')}`}
+          </button>`}
       </div>
-      <div class="tc-card-foot">
-        <span class="tc-hint">${note}</span
-        ><span class="tc-spacer"></span>
-        ${installing ? html`<button type="button" disabled class="tc-btn tc-btn--sm">${t('Installing')}</button>` : p.adapter === 'tool' ? toolButton(p.id) : html`<button class="tc-btn tc-btn--sm" data-service-action="plugin" data-id="${p.id}">${icon('download')}${tc('button', 'Install')}</button>`}
-      </div>
+      <p>${p.description}</p>
+      ${unavailable ? html`<span class="tc-hint">${t('Deployment change needed before installation.')}</span>` : ''}
     </article>`;
   };
   const catalogue = (query) => {
@@ -132,7 +123,7 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
       </div>
       ${source === 'fallback' ? html`<p class="tc-hint">${t('GitHub is unavailable. Showing the built-in catalogue.')}</p>` : ''}`;
   };
-  const settings = async (p, item) => {
+  const settings = async (p, item, trigger) => {
     const needsTool = p.adapter === 'service';
     const cfg = item?.config;
     const values = {
@@ -163,11 +154,11 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
       /></label>`;
     const render = () =>
       html`<div class="tc-service-dialog-head">
-          <h2 class="tc-dialog-title" id="tc-system-plugin-title">${p.name}</h2>
+          <h2 class="tc-dialog-title tc-service-inline" id="tc-system-plugin-title">${icon(icons[p.id] || 'package')}${p.name}</h2>
         </div>
         <div class="tc-dialog-body tc-service-form">
           <p class="tc-hint">
-            ${needsTool ? '127.0.0.1' : t('Choose a public folder. Anyone with access to this port can read its files and follow symbolic links.')}
+            ${needsTool ? p.description : t('Choose a public folder. Anyone with access to this port can read its files and follow symbolic links.')}
           </p>
           ${
             needsTool
@@ -279,18 +270,23 @@ const SystemPluginLibrary = ({ api, getStatus, row, review, inspect, editor, blo
         return;
       }
       versions = (res.data?.tools || []).filter((t) => t.tool === p.tool).map((t) => t.version);
+      if (trigger && !versions.length) {
+        layer.close('replaced');
+        installTool(p.tool, trigger);
+        return;
+      }
       values.version = versions.includes(cfg?.tools?.[0]?.version) ? cfg.tools[0].version : versions[0];
       layer.render();
     }
   };
-  const open = (id) => {
+  const open = (id, trigger) => {
     const p = systemPlugins.find((p) => p.id === id);
     if (!p || p.adapter === 'tool') return;
     const existing = resource(p);
     if (existing && !existing.uninstalled) return inspect(existing);
     if (p.adapter === 'managed') return blocked('system') ? deployment() : editor.open(existing, id);
-    return settings(p);
+    return settings(p, null, trigger);
   };
   const isService = id => systemPlugins.some(p => p.adapter === 'service' && p.tool === id);
-  return { catalogue, isService, open, edit, extras, load, iconFor, started: () => started };
+  return { catalogue, find, isService, open, edit, extras, load, iconFor, started: () => started };
 };

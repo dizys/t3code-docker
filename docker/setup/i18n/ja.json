@@ -1746,7 +1746,6 @@
   "On the state volume": "状態ボリューム上",
   "On {managed}": "{managed} 上",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "現在は {version} です。選択したリリースのインストールと起動が完了すると {product} が切り替わります。それまでは {current} が動作します。",
-  "On-demand Mise packages": "オンデマンドの Mise パッケージ",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "各欄に引数を 1 つずつ入力します。空欄は空の引数になります。引用符やシェルの特殊文字もそのまま渡されます。",
   "One port": "1 ポート",
   "One selected agent has no compatible package. Deselect it to continue.": "選択したエージェントのうち 1 つに互換パッケージがありません。選択を解除して続行してください。",

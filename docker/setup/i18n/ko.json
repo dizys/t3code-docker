@@ -1746,7 +1746,6 @@
   "On the state volume": "상태 볼륨에 있음",
   "On {managed}": "{managed}에서",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "현재 {version}입니다. 선택한 릴리스가 설치되고 실행되면 {product}에서 해당 릴리스로 전환합니다. 그때까지 {current}이(가) 계속 작동합니다.",
-  "On-demand Mise packages": "주문형 Mise 패키지",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "필드마다 인수를 하나씩 입력합니다. 빈 필드는 빈 인수가 됩니다. 따옴표와 셸 문자도 그대로 전달됩니다.",
   "One port": "포트 1개",
   "One selected agent has no compatible package. Deselect it to continue.": "선택한 에이전트 중 하나에 호환 패키지가 없습니다. 선택을 해제하고 계속하세요.",

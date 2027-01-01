@@ -1845,7 +1845,6 @@
   "On the state volume": "Na woluminie stanu",
   "On {managed}": "Na {managed}",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "Obecna wersja to {version}. Po zainstalowaniu i uruchomieniu wybranego wydania {product} przełączy się na nie. Do tego czasu działa {current}.",
-  "On-demand Mise packages": "Pakiety mise na żądanie",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "Po jednym argumencie w polu. Puste pola oznaczają puste argumenty. Cudzysłowy i znaki specjalne powłoki są przekazywane dosłownie.",
   "One port": "Jeden port",
   "One selected agent has no compatible package. Deselect it to continue.": "Dla jednego z wybranych agentów brakuje zgodnego pakietu. Odznacz go, aby kontynuować.",

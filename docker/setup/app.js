@@ -198,7 +198,7 @@
   const mcpUI = T3McpUI.create({ api, getStatus: () => state.status, render: () => render() });
   const credentialsUI = T3CredentialsUI.create({ api, getStatus: () => state.status, render: () => render(), onChange: () => loadStatus(true) });
   const gatewaysUI = T3GatewaysUI.create({ api, getStatus: () => state.status, render: () => render(), onChange: () => loadStatus(true), go: (route) => go(route) });
-  const servicesUI = T3ServicesUI.create({ api, getStatus: () => state.status, render: () => render(), go: route => go(route) });
+  const servicesUI = T3ServicesUI.create({ api, installTool: (id, trigger) => openToolSheet({ id, trigger }), getStatus: () => state.status, render: () => render(), go: route => go(route) });
   const filesUI = T3FilesUI.create({ api, base: BASE, getStatus: () => state.status, getRoute: () => state.route, render: () => render(), go: route => go(route) });
 
   /** Whether this browser came in on its T3 Code session rather than the key, so Lock would end nothing. */
@@ -3638,9 +3638,10 @@
     if (toolSheet.layer) return;
     const agent = target === 'harness';
     Object.assign(toolSheet, { target, mode: agent ? 'version' : mode || 'add', query: '', active: 0, tool: null, saving: false, error: null, versionMode: 'latest' });
+    const plugin = !agent && state.route === 'services';
     toolSheet.layer = Kit.open({
-      kind: 'sheet',
-      panel: { tag: 'form', class: 'tc-sheet ' + (Kit.isPhone() ? 'tc-sheet--bottom' : 'tc-sheet--inset'), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tool-title', novalidate: true },
+      kind: plugin ? 'center' : 'sheet',
+      panel: { tag: 'form', class: plugin ? 'tc-dialog tc-service-editor' : 'tc-sheet ' + (Kit.isPhone() ? 'tc-sheet--bottom' : 'tc-sheet--inset'), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tool-title', novalidate: true },
       returnTo: trigger,
       backdrop: 'ignore',
       render: toolSheetBody,

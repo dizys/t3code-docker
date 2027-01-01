@@ -1845,7 +1845,6 @@
   "On the state volume": "На томе состояния",
   "On {managed}": "На {managed}",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "Сейчас используется {version}. Когда выбранная версия установится и запустится, {product} переключится на неё. До этого продолжит работать {current}.",
-  "On-demand Mise packages": "Пакеты mise по запросу",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "По одному аргументу в поле. Пустые поля передаются как пустые аргументы. Кавычки и специальные символы оболочки передаются буквально.",
   "One port": "Один порт",
   "One selected agent has no compatible package. Deselect it to continue.": "Для одного из выбранных агентов нет совместимого пакета. Снимите с него отметку, чтобы продолжить.",

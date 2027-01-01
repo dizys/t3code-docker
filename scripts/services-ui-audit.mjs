@@ -36,6 +36,10 @@ const geometry = () => {
     }
   }
   for (const header of document.querySelectorAll('.tc-service-editor > .tc-sheet-head')) {
+    const panel = header.parentElement.getBoundingClientRect();
+    if (document.documentElement.hasAttribute('data-compact')) {
+      if (Math.abs(panel.bottom - innerHeight) > 1) issues.push('compact editor must sit at the bottom');
+    } else if (Math.abs(panel.left + panel.right - innerWidth) > 2) issues.push('editor must be centered');
     const close = header.querySelector('[data-service-edit=close]'), title = header.querySelector('.tc-sheet-head-text');
     const edge = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
     const rect = close.getBoundingClientRect();

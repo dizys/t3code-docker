@@ -1746,7 +1746,6 @@
   "On the state volume": "位于状态卷上",
   "On {managed}": "位于 {managed}",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "当前为 {version}。所选版本安装并运行后，{product} 会切换到该版本。在此之前 {current} 会继续运行。",
-  "On-demand Mise packages": "按需安装的 Mise 软件包",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "每个字段对应一个原样传递的参数。空字段表示空参数。引号和 shell 特殊字符都会原样传递。",
   "One port": "一个端口",
   "One selected agent has no compatible package. Deselect it to continue.": "一个选中的智能体没有兼容的软件包。请取消选中后继续。",

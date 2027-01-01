@@ -1779,7 +1779,6 @@
   "On the state volume": "På tillståndsvolymen",
   "On {managed}": "På {managed}",
   "On {version}. {product} switches to the release you pick once it is installed and runs; {current} keeps working until then.": "På {version}. {product} byter till den version du väljer när den är installerad och körs; {current} fortsätter fungera tills dess.",
-  "On-demand Mise packages": "Mise-paket vid behov",
   "One literal argument per field. Empty fields are empty arguments. Quotes and shell characters are passed literally.": "Ett bokstavligt argument per fält. Tomma fält är tomma argument. Citattecken och skaltecken skickas bokstavligt.",
   "One port": "En port",
   "One selected agent has no compatible package. Deselect it to continue.": "En vald agent har inget kompatibelt paket. Avmarkera den för att fortsätta.",

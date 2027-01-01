@@ -63,7 +63,7 @@ export function createPathPolicy({ home = os.homedir(), workspace = '/workspace'
       .map(root => ({ root, tag: 'Caches', pages: ['storage'], title: 'Caches managed in Storage', body: guarded.managed[3].banner.body })),
   ];
   const piAgentDir = env.PI_CODING_AGENT_DIR?.replace(/^~(?=\/|$)/, () => home);
-  const both = (key, fallback) => [...new Set([configured(key, fallback), fallback])];
+  const both = (key, fallback, ...more) => [...new Set([configured(key, fallback), fallback, ...more])];
   const profileFiles = [
     ['Codex', configured('CODEX_HOME', '.codex'), 'auth.json'],
     ['Claude Code', configured('CLAUDE_CONFIG_DIR', '.claude'), '.credentials.json'],
@@ -76,7 +76,7 @@ export function createPathPolicy({ home = os.homedir(), workspace = '/workspace'
     ...both('COPILOT_HOME', path.join(home, '.copilot')).flatMap(root => ['config.json', 'providers.json'].map(file => ['GitHub Copilot', root, file])),
     ...(env.COPILOT_PROVIDERS_CONFIG ? [['GitHub Copilot', path.dirname(path.resolve(home, env.COPILOT_PROVIDERS_CONFIG)), path.basename(env.COPILOT_PROVIDERS_CONFIG)]] : []),
     // SQLite keeps recent writes, including a new sign-in, beside the database.
-    ...both('KIRO_DATA_DIR', path.join(dataHome, 'kiro-cli')).flatMap(root => ['', '-wal', '-shm', '-journal'].map(suffix => ['Kiro', root, 'data.sqlite3' + suffix])),
+    ...both('KIRO_DATA_DIR', path.join(dataHome, 'kiro-cli'), path.join(home, '.local/share/kiro-cli')).flatMap(root => ['', '-wal', '-shm', '-journal'].map(suffix => ['Kiro', root, 'data.sqlite3' + suffix])),
     ...both('FX_HOME', path.join(home, '.fx')).flatMap(root => ['credentials-v3.json', 'settings.json', 'chatgpt-auth.json', 'google-auth.json', 'grok-auth.json'].map(file => ['fx', root, file])),
     ['Muse Code', path.join(configHome, 'muse'), 'auth.json'],
     ['Pi', path.join(home, '.pi'), 'agent/auth.json'],

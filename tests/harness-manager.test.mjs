@@ -2761,3 +2761,16 @@ test("a pinned agent that fails after an image bump goes back to its own archive
   assert.deepEqual(world.toolOptions[entry.miseTool], before);
   assert.equal(result.harness.installedVersion, "0.0.20");
 });
+
+test("the JSON viewer named fx can still be updated and removed once added, but not newly added", async () => {
+  const world = createWorld(new MemoryFs()), manager = managerFor(world);
+  world.versions.fx = ["39.0.0", "39.1.0"]; world.latest.fx = "39.1.0";
+  assert.equal((await manager.packages.install("fx")).code, "managed-elsewhere");
+  await world.run(["mise", "-C", HOME, "use", "-g", "fx@39.0.0"]);
+  const updated = await manager.packages.update("fx");
+  assert.equal(updated.ok, true, updated.error);
+  assert.ok(world.useSpecs.includes("fx@39.1.0"));
+  const removed = await manager.packages.uninstall("fx");
+  assert.equal(removed.ok, true, removed.error);
+  assert.equal((await manager.packages.update("fx")).code, "managed-elsewhere");
+});

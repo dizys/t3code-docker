@@ -18,7 +18,7 @@ import { createFs, createRunner, isExecutable, processAlive, processStartTime } 
 import * as lock from "./lock.mjs";
 import * as mise from "./mise.mjs";
 import {
-  canonicalTool, displayName, indexRegistry, isReservedTool, isVersionSpec, managedElsewhere,
+  canonicalTool, displayName, indexRegistry, isRedirectedTool, isReservedTool, isVersionSpec, managedElsewhere,
   parseDuration, parseRegistry, parseReleases, parseToolInfo, parseToolSpec,
 } from "./packages.mjs";
 import { credentialSurface, detectAuth, probeVersion } from "./probe.mjs";
@@ -823,6 +823,9 @@ export function createHarnessManager(options = {}) {
     return registryIndexLoad;
   }
 
+  /** A tool added before its name was redirected can still be updated and removed. */
+  const keptPackage = async (id) => isRedirectedTool(id) && Boolean(await globalVersion(id));
+
   /**
    * A tool name as it should be configured, or the reason it cannot be: not a
    * valid name, or one an agent or toolchain is managed under (in any spelling:
@@ -834,7 +837,7 @@ export function createHarnessManager(options = {}) {
     if (!parsed.ok) return { ok: false, code: "invalid-tool", error: parsed.error };
     const index = await registryIndex().catch(() => null);
     const owner = managedElsewhere(parsed.id, index);
-    if (owner) {
+    if (owner && !(await keptPackage(parsed.id))) {
       return {
         ok: false,
         code: "managed-elsewhere",
@@ -1013,7 +1016,7 @@ export function createHarnessManager(options = {}) {
     if (!parsed.ok) return { ok: false, code: "invalid-tool", error: parsed.error };
     const index = await registryIndex().catch(() => null);
     const id = canonicalTool(parsed.id, index);
-    if (managedElsewhere(id, index)) return normalizePackage(id);
+    if (managedElsewhere(id, index) && !(await keptPackage(id))) return normalizePackage(id);
     return runPackage(id, "uninstall", async (entry, previous, op) => {
       op.phase("removing");
       const listing = await mise.listTools(ctx);

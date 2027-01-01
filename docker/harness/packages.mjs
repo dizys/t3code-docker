@@ -122,6 +122,8 @@ export const isReservedTool = (id) => RESERVED.has(String(id ?? ""));
 // refused like a reserved name, but one already added stays an added tool.
 const REDIRECTS = new Map([["agent", CATALOGUE], ["source-control", SOURCE_CONTROL]].flatMap(([kind, entries]) =>
   entries.flatMap((entry) => (entry.registryNames ?? []).map((name) => [name, { kind, id: entry.id, name: entry.name }]))));
+/** Whether a name is refused when adding a tool, but kept when one is already added. */
+export const isRedirectedTool = (id) => REDIRECTS.has(String(id ?? ""));
 const ownerOf = (name) => RESERVED.get(name) ?? REDIRECTS.get(name) ?? null;
 
 /**

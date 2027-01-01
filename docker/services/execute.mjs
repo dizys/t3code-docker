@@ -40,7 +40,12 @@ try {
   let stopping = false;
   const stop = () => { if (!stopping) { stopping = true; child.kill("SIGTERM"); } };
   process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("SIGHUP", stop);
-  const code = await new Promise(resolve => { child.once("error", () => resolve(126)); child.once("close", (status, signal) => resolve(status ?? (signal ? 128 : 1))); });
+  const exited = new Promise(resolve => { child.once("error", () => resolve(126)); child.once("close", (status, signal) => resolve(status ?? (signal ? 128 : 1))); });
+  // Runs beside the daemon and ends with it. Connectivity never waits for it.
+  const ended = new AbortController();
+  const started = child.pid && command.onStart ? command.onStart(ended.signal).catch(() => err.write(Buffer.from("Could not apply T3CODE_TAILSCALE_SERVE.\n"))) : null;
+  const code = await exited;
+  ended.abort(); await started;
   out.end(); err.end();
   store.setMeta("exit:" + id, { ...run, exitCode: code, stopped: stopping, endedAt: Date.now() });
   store.close(); process.exitCode = code;

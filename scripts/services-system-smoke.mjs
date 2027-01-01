@@ -92,7 +92,20 @@ if (phase === 'prepare') {
   const tail = await saved('system', 'tailscale');
   const { stdout: tailCli } = await exec(process.execPath, [fileURLToPath(new URL('./services-tailscale-cli-smoke.mjs', import.meta.url)), tail.artifact.path + '/tailscale'], { timeout: 30000 });
   process.stdout.write(tailCli);
+  // Without T3CODE_TAILSCALE_SERVE, t3 gets neither the command nor the socket.
+  const { tailscaleSocket } = await import('/opt/t3-services/paths.mjs'), socket = '--socket=' + tailscaleSocket();
+  const unavailable = async () => {
+    for (const file of ['/usr/local/bin/tailscale', '/run/t3code-services/tailscale', '/run/t3code-services/tailscale.sock']) await assert.rejects(fs.access(file), { code: 'ENOENT' });
+    await assert.rejects(exec('/usr/sbin/gosu', ['t3', 'ls', '/run/t3code-services/private'], { timeout: 10000 }));
+  };
+  await unavailable();
+  await edit('system', 'tailscale', 'enable');
+  await unavailable();
+  const prefs = await exec(tail.artifact.path + '/tailscale', [socket, 'debug', 'prefs']);
+  assert.ok(!JSON.parse(prefs.stdout).OperatorUser);
+  await edit('system', 'tailscale', 'disable');
   await edit('system', 'tailscale', 'uninstall');
+  await unavailable();
   for (const item of tail.artifact.components) await assert.rejects(fs.access(item.path));
   const token = 'services-test-canary-'.replaceAll('-', '_').repeat(6);
   await apply('system', { action: 'install', id: 'cloudflared', expectedRevision: 0, configuration: { token, enabled: false } });

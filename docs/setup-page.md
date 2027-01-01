@@ -100,6 +100,14 @@ styles from anywhere else, which helps over a slow tunnel.
 
 `T3_SETUP_ENABLED=0` turns the setup page off.
 
+## Upgrading an existing deployment
+
+If **Services** reports missing storage, choose **Review requirement** for a
+copyable Compose example. SSH, Tailscale and Cloudflare Tunnel require the
+named volume shown there or a bind mount such as `./services:/var/lib/t3code/services`.
+Keep your existing mounts and [recreate the container](../README.md#upgrading-an-existing-deployment).
+Core T3 and custom services remain available without this mount.
+
 ## Language
 
 Setup speaks the language T3 Code is set to: English, Deutsch, Español,

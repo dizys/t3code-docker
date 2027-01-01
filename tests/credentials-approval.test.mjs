@@ -138,3 +138,21 @@ test('agents can turn it on and see it, and it takes plain ssh away', async t =>
   assert.match(inside.out, /^user deploy$/m); assert.match(inside.out, /^hostname 192\.0\.2\.1$/m); assert.match(inside.out, /^identityfile .*\/ssh\/keys\/asks$/m);
   await assert.rejects(fs.access(inside.out.trim().split('\n').at(-1)), 'the temporary config is gone');
 });
+
+test('input sent to a command is on the card, and still reaches the command whole', async t => {
+  const s = await sandbox(t, () => 'allowed'); await s.save(token);
+  const script = 'delete from orders;\n' + 'x'.repeat(200_000) + '\n';
+  const counted = await s.cli(['run', 'production-db', '--', 'wc', '-c'], { input: script });
+  assert.equal(counted.out.trim(), String(script.length)); assert.match(s.asked[0].prompt, /wc -c\n\nInput:\ndelete from orders;/); assert(s.asked[0].prompt.length < 16_000);
+  assert.equal((await s.cli(['run', 'production-db', '--', 'cat'], { input: 'short\n' })).out, 'short\n'); assert.equal(s.asked[1].prompt, 'cat\n\nInput:\nshort\n');
+  await s.cli(['run', 'production-db', '--', 'true']); assert.equal(s.asked[2].prompt, 'true', 'no input, nothing said about it');
+  assert.equal((await s.cli(['run', 'production-db', '--', 'true'], { input: '' })).code, 0); assert.equal(s.asked[3].prompt, 'true');
+});
+
+test('an input that stays open is mentioned, and never keeps t3-vault running', async t => {
+  const s = await sandbox(t, () => 'allowed'); await s.save(token);
+  const child = spawn(process.execPath, [CLI, 'run', 'production-db', '--', 'echo', 'done'], { env: { ...s.env, ...inThread }, stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = ''; child.stdout.on('data', chunk => { out += chunk; });
+  const code = await new Promise((resolve, reject) => { const timer = setTimeout(() => { child.kill(); reject(new Error('still running')); }, 10_000); child.once('close', value => { clearTimeout(timer); resolve(value); }); });
+  assert.equal(code, 0); assert.equal(out, 'done\n'); assert.match(s.asked[0].prompt, /^echo done\n\n\[It can also read input that isn't shown here\]$/);
+});

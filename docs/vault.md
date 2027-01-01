@@ -129,7 +129,8 @@ T3 Code shows the card itself, so it works with every agent, and in the web,
 desktop and mobile apps. If you don't answer, the card waits until the agent's
 turn ends, and nothing runs without a yes.
 
-The card covers `t3-vault run`, `ssh`, `http` and `use-key`. Plain `ssh NAME` can't
+The card shows the exact command, and any input piped into it. It covers
+`t3-vault run`, `ssh`, `http` and `use-key`. Plain `ssh NAME` can't
 ask, so it's turned off for these servers: agents use `t3-vault ssh`, or
 `t3-vault run NAME -- scp …`. **Test** and services you've given the credential to
 in **Setup → Services** don't ask. Outside a running chat there's nobody to ask, so

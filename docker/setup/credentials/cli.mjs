@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createCredentialStore, credentialFailure, CredentialError } from '../credentials.mjs';
 import { apiRequest, canTest, runWith, sshRequest } from './run.mjs';
 import { commandText, requireApproval } from './approval.mjs';
+import { readAhead, withInput } from './input.mjs';
 import { apiTarget } from './model.mjs';
 import { callerThread } from './state.mjs';
 import { detect } from './detect.mjs';
@@ -185,8 +186,9 @@ async function run(args) {
     credentials.push({ credential: await forUse(store, name), rename });
   }
   const command = args.slice(split + 1);
-  await approve(store, credentials.map(({ credential }) => credential), commandText(command));
-  const code = await runWith(credentials, command);
+  const input = credentials.some(({ credential }) => credential.ask) ? await readAhead() : null;
+  await approve(store, credentials.map(({ credential }) => credential), withInput(commandText(command), input));
+  const code = await runWith(credentials, command, { input });
   await Promise.all(credentials.map(({ credential }) => store.usage.record(credential.id, { command: command[0] })));
   process.exitCode = code;
 }
@@ -207,9 +209,10 @@ async function ssh(args) {
   const store = readOnlyStore(), interactive = !command.length && process.stdin.isTTY && process.stdout.isTTY;
   if (!command.length && !interactive) fail(`Supply a command, such as t3-vault ssh ${name} -- uptime.`);
   const found = await forUse(store, name);
-  if (found.type === 'ssh') await approve(store, [found], `On ${describeTarget(found).replace(/, (?:key|password)$/, '')}:\n${command.length ? command.join(' ') : 'Open a shell'}`);
+  const input = found.ask && !interactive ? await readAhead() : null;
+  if (found.type === 'ssh') await approve(store, [found], withInput(`On ${describeTarget(found).replace(/, (?:key|password)$/, '')}:\n${command.length ? command.join(' ') : 'Open a shell'}`, input));
   const credential = await pinIfNew(name, found);
-  process.exitCode = await sshRequest(credential, command, { interactive });
+  process.exitCode = await sshRequest(credential, command, { interactive, input });
   await store.usage.record(name, { command: 'ssh' });
 }
 

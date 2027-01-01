@@ -99,7 +99,7 @@ test('drafts and payloads hold only what each type needs, and a saved secret is 
   const custom = S.draftOf({ id: 'mixed', type: 'custom', fields: { REGION: 'eu' }, secretNames: ['API_KEY'] });
   assert.deepEqual(plain(custom.vars), [{ name: 'REGION', value: 'eu', secret: false }, { name: 'API_KEY', value: '', secret: true, saved: true }]);
   assert.deepEqual(plain(S.validate(custom)), {});
-  assert.deepEqual(plain(S.payload(custom)), { id: 'mixed', type: 'custom', description: '', fields: { REGION: 'eu' }, secretNames: ['API_KEY'], secrets: {} });
+  assert.deepEqual(plain(S.payload(custom)), { id: 'mixed', type: 'custom', description: '', ask: false, fields: { REGION: 'eu' }, secretNames: ['API_KEY'], secrets: {} });
   assert.match(S.validate({ ...custom, vars: [] }).vars, /at least one/);
   assert.match(S.validate({ ...custom, vars: [{ name: 'PATH', value: 'x', secret: true }] }).vars, /letters, numbers/);
   assert.match(S.validate({ ...custom, vars: [{ name: 'SAME', value: 'x' }, { name: 'SAME', value: 'y' }] }).vars, /twice/);
@@ -175,4 +175,13 @@ test('each credential describes its target without revealing anything it shouldn
   assert.equal(S.threadUrl({ threadId: 'thread/1' }, 'env one'), '/env%20one/thread%2F1');
   assert.equal(S.threadUrl({ threadId: 'thread' }, null), null); assert.equal(S.threadUrl({}, 'env'), null);
   assert.equal(S.installLine('ssh-ed25519 AAAA'), "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'ssh-ed25519 AAAA' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys");
+});
+
+test('a credential that asks first keeps saying so in drafts, and never offers plain ssh', () => {
+  const box = { id: 'box', type: 'ssh', ask: true, fields: { host: 'example.net', port: 22, username: 'deploy', auth: 'key' } };
+  assert.equal(S.defaults('token').ask, false);
+  assert.equal(plain(S.payload(S.draftOf(box))).ask, true);
+  assert.equal(S.usesPlainSsh(box, true), false); assert.equal(S.usesPlainSsh({ ...box, ask: false }, true), true);
+  assert.deepEqual(plain(S.commands(box)), ['t3-vault ssh box -- uptime', 't3-vault run box -- scp app.tar box:/srv/']);
+  assert.match(S.snippet(box), /t3-vault ssh box -- '<command>'/);
 });

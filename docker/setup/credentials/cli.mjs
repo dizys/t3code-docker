@@ -5,6 +5,8 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { createCredentialStore, credentialFailure, CredentialError } from '../credentials.mjs';
 import { apiRequest, canTest, runWith, sshRequest } from './run.mjs';
+import { commandText, requireApproval } from './approval.mjs';
+import { apiTarget } from './model.mjs';
 import { callerThread } from './state.mjs';
 import { detect } from './detect.mjs';
 import { TYPES, publicTypes, primarySecret, isType, withDefaults } from './types.mjs';
@@ -108,7 +110,7 @@ const stringFlag = (flags, name) => { const value = flags.get(name); if (value =
 // ---- what agents read -------------------------------------------------------------
 // Plain ssh can't answer a password prompt, so only key sign-ins get the short form.
 function howToUse(credential, sshAliases) {
-  if (credential.type === 'ssh') return (sshAliases && credential.fields?.auth === 'key' ? [`ssh ${credential.id} <command>`] : []).concat(`t3-vault ssh ${credential.id} -- <command>`);
+  if (credential.type === 'ssh') return (sshAliases && !credential.ask && credential.fields?.auth === 'key' ? [`ssh ${credential.id} <command>`] : []).concat(`t3-vault ssh ${credential.id} -- <command>`);
   const lines = [`t3-vault run ${credential.id} -- <command>`];
   if (credential.fields?.baseUrl) lines.push(`t3-vault http ${credential.id} GET ${credential.fields.testPath || '<path>'}`);
   return lines;
@@ -126,7 +128,7 @@ const sshState = credential => {
 async function list(args) {
   const { flags } = parseFlags(args);
   const { credentials, sshAliases } = await readOnlyStore().list();
-  if (flags.has('json')) { out(JSON.stringify({ credentials: credentials.map(row => ({ name: row.id, type: row.type, description: row.description || undefined, gives: row.delivers, use: howToUse(row, sshAliases) })) }, null, 2)); return; }
+  if (flags.has('json')) { out(JSON.stringify({ credentials: credentials.map(row => ({ name: row.id, type: row.type, description: row.description || undefined, gives: row.delivers, ...(row.ask ? { asksBeforeUse: true } : {}), use: howToUse(row, sshAliases) })) }, null, 2)); return; }
   if (!credentials.length) {
     out(`The vault is empty.\n${ASK}\nThen save it: t3-vault add NAME --secret-file <file>`);
     return;
@@ -134,7 +136,7 @@ async function list(args) {
   const rows = [...credentials].sort((a, b) => a.id.localeCompare(b.id, 'en'));
   const width = Math.max(...rows.map(row => row.id.length));
   for (const row of rows) {
-    out(`${row.id.padEnd(width)}  ${TYPES[row.type].badge.padEnd(10)} ${describeTarget(row)}${sshState(row)}${row.description ? ' - ' + row.description : ''}`);
+    out(`${row.id.padEnd(width)}  ${TYPES[row.type].badge.padEnd(10)} ${describeTarget(row)}${sshState(row)}${row.ask ? ' (asks the user before each use)' : ''}${row.description ? ' - ' + row.description : ''}`);
     out(`${' '.repeat(width)}  use: ${howToUse(row, sshAliases)[0]}`);
   }
 }
@@ -150,6 +152,7 @@ async function show([name]) {
   if (row.delivers?.length) lines.push(`  gives commands: ${row.delivers.join(', ')}`);
   if (row.hostKey) lines.push(`  server's key: ${row.hostKey.type} ${row.hostKey.fingerprint}`);
   if (row.fields?.publicKey) lines.push(`  public key: ${row.fields.publicKey}`);
+  if (row.ask) lines.push('  asks before use: yes, in the chat');
   if (row.test) lines.push(`  last test: ${row.test.ok ? 'passed' : row.test.code}`);
   lines.push('Use it with:', ...howToUse(row, sshAliases).map(line => '  ' + line));
   out(lines.join('\n'));
@@ -163,6 +166,14 @@ const forUse = async (store, name) => {
   try { return await store.forUse(name); }
   catch (error) { if (error.code === 'not-found') throw notFound(name); throw error; }
 };
+/** Asks first where a credential says to, and makes sure the answer was about what's saved now. */
+async function approve(store, credentials, action) {
+  if (!credentials.some(credential => credential.ask)) return;
+  await requireApproval(credentials, action);
+  for (const credential of credentials) {
+    if ((await forUse(store, credential.id)).revision !== credential.revision) fail(`${credential.id} changed while the user was deciding. Run this again.`, 409, 'changed');
+  }
+}
 
 async function run(args) {
   const split = args.indexOf('--');
@@ -174,6 +185,7 @@ async function run(args) {
     credentials.push({ credential: await forUse(store, name), rename });
   }
   const command = args.slice(split + 1);
+  await approve(store, credentials.map(({ credential }) => credential), commandText(command));
   const code = await runWith(credentials, command);
   await Promise.all(credentials.map(({ credential }) => store.usage.record(credential.id, { command: command[0] })));
   process.exitCode = code;
@@ -194,7 +206,9 @@ async function ssh(args) {
   const command = rest[0] === '--' ? rest.slice(1) : rest;
   const store = readOnlyStore(), interactive = !command.length && process.stdin.isTTY && process.stdout.isTTY;
   if (!command.length && !interactive) fail(`Supply a command, such as t3-vault ssh ${name} -- uptime.`);
-  const credential = await pinIfNew(name, await forUse(store, name));
+  const found = await forUse(store, name);
+  if (found.type === 'ssh') await approve(store, [found], `On ${describeTarget(found).replace(/, (?:key|password)$/, '')}:\n${command.length ? command.join(' ') : 'Open a shell'}`);
+  const credential = await pinIfNew(name, found);
   process.exitCode = await sshRequest(credential, command, { interactive });
   await store.usage.record(name, { command: 'ssh' });
 }
@@ -215,6 +229,7 @@ async function http(args) {
     try { JSON.parse(body); } catch { fail('Supply a valid JSON request body on stdin.'); }
   }
   const store = readOnlyStore(), credential = await forUse(store, name);
+  if (credential.ask) await approve(store, [credential], `${method} ${apiTarget(credential, relative).href}${body === undefined ? '' : '\n\n' + body}`);
   process.exitCode = await apiRequest(credential, method, relative, { body });
   await store.usage.record(name, { command: 'http' });
 }
@@ -234,7 +249,7 @@ function types() {
     out(`${type.id}: ${type.label}`);
     for (const line of typeOptions(type.id)) out('  ' + line);
   }
-  out(`\nFor any type, --secret-file FILE reads the main secret. Without --type, a recognized secret picks its own type.\nSSH also takes --generate-key, --passphrase-file FILE, --install-with-password-file FILE and --trust FINGERPRINT.`);
+  out(`\nFor any type, --secret-file FILE reads the main secret. Without --type, a recognized secret picks its own type.\n--ask makes agents ask the user in the chat before each use.\nSSH also takes --generate-key, --passphrase-file FILE, --install-with-password-file FILE and --trust FINGERPRINT.`);
 }
 
 async function gatherSecret(flags, label) {
@@ -261,7 +276,7 @@ async function add(args) {
   const type = requested ?? (sshHinted ? 'ssh' : detected?.type ?? 'token');
   const spec = TYPES[type], usable = detected?.type === type ? detected : null;
   const fields = { ...usable?.fields }, secrets = { ...usable?.secrets }, env = { ...usable?.env };
-  const consumed = new Set(['type', 'secret-file', 'stdin', 'description', 'env', 'generate-key', 'install-with-password-file', 'trust', 'passphrase-file']);
+  const consumed = new Set(['type', 'secret-file', 'stdin', 'description', 'env', 'ask', 'generate-key', 'install-with-password-file', 'trust', 'passphrase-file']);
 
   for (const entry of spec.fields) {
     // --user is what anyone used to ssh will type.
@@ -307,7 +322,7 @@ async function add(args) {
   const passphrase = passphraseFile === undefined ? undefined : (await readSecretFile(passphraseFile)).replace(/\r?\n$/, '');
   if (passphraseFile) fromFiles.push(passphraseFile);
   const trust = stringFlag(flags, 'trust');
-  const credential = { id: name, type, description: stringFlag(flags, 'description') ?? '', fields: withDefault, secrets, env };
+  const credential = { id: name, type, description: stringFlag(flags, 'description') ?? '', fields: withDefault, secrets, env, ask: flags.has('ask') };
   const { service, store } = await writeService();
   const input = { credential, generate: generating || installFile !== undefined || undefined, passphrase, ...(trust ? { trust: { fingerprint: trust } } : {}) };
 
@@ -352,6 +367,7 @@ const scanFailure = (host, code) => {
 
 function report({ credential, trust, signIn, sshAliases = true }, deleted) {
   const { id, fields = {} } = credential, lines = [`Saved ${id}${deleted ? ' and deleted the file' : ''}.`];
+  if (credential.ask) lines.push('The user is asked in the chat before each use.');
   if (credential.type === 'ssh') {
     if (credential.hostKey) lines.push(`Server's key: ${credential.hostKey.type} ${credential.hostKey.fingerprint}${credential.hostKey.firstUse ? ' (pinned on first use)' : ''}`);
     else if (trust?.code && fields.auth === 'key') lines.push(`Couldn't reach ${fields.host} yet (${trust.code}). Its key gets pinned on the first connection.`);
@@ -442,8 +458,10 @@ async function useKey([name]) {
   if (!name) fail('Use t3-vault use-key NAME.');
   const { service } = await writeService();
   try {
+    const current = await forUse(readOnlyStore(), name);
+    await approve(readOnlyStore(), [current], `Sign in to ${current.fields.host} with the saved password, add a new key there, then delete the password`);
     await service.installKey({ id: name }, { origin: origin() });
-    const { sshAliases } = await readOnlyStore().list();
+    const sshAliases = (await readOnlyStore().list()).sshAliases && !(await readOnlyStore().public(name)).ask;
     out(`${name} now signs in with a new key, and its password has been deleted.\nUse it with: ${sshAliases ? `ssh ${name} <command>` : `t3-vault ssh ${name} -- <command>`}`);
   } catch (error) { if (error.code === 'not-found') throw notFound(name); throw error; }
 }

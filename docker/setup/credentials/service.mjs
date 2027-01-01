@@ -12,6 +12,7 @@ import { generateKey, installCommand, openPrivateKey } from './keys.mjs';
 import { publicTypes, withDefaults } from './types.mjs';
 import { secretValues } from './deliver.mjs';
 import { normalize } from './model.mjs';
+import { canAsk } from './approval.mjs';
 
 export const CREDENTIAL_ROUTES = ['/credentials', '/credentials/create', '/credentials/save', '/credentials/remove', '/credentials/scan', '/credentials/test', '/credentials/trust', '/credentials/forget-host-key', '/credentials/detect', '/credentials/generate-key', '/credentials/install-key'];
 const PENDING_KEY_MS = 30 * 60_000;
@@ -24,7 +25,7 @@ const INSTALL_PROBLEMS = {
   timeout: 'The server took too long to respond.',
 };
 
-export function createCredentialsService({ store = createCredentialStore(), usage = createCredentialUsage(), test = testCredential, ssh = sshRequest, clock = Date.now, environmentId = async () => null, keygen = generateKey, keyOpener = openPrivateKey } = {}) {
+export function createCredentialsService({ store = createCredentialStore(), usage = createCredentialUsage(), test = testCredential, ssh = sshRequest, clock = Date.now, environmentId = async () => null, keygen = generateKey, keyOpener = openPrivateKey, approvals = canAsk } = {}) {
   let running = 0;
   const shutdown = new AbortController(), keys = store.hostKeys, pending = new Map();
   const network = async work => {
@@ -206,7 +207,7 @@ export function createCredentialsService({ store = createCredentialStore(), usag
     async handle(route, input = {}) {
       if (route === '/credentials') {
         const listed = await store.list();
-        return { ok: true, ...await usage.annotate(listed.credentials), sshAliases: listed.sshAliases, types: publicTypes(), environmentId: await environmentId().catch(() => null) };
+        return { ok: true, ...await usage.annotate(listed.credentials), sshAliases: listed.sshAliases, canAsk: await approvals(), types: publicTypes(), environmentId: await environmentId().catch(() => null) };
       }
       if (route === '/credentials/create' || route === '/credentials/save') return save(input, { create: route === '/credentials/create' });
       if (route === '/credentials/remove') return { ok: true, ...await store.remove(input) };

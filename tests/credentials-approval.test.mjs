@@ -15,6 +15,7 @@ const secret = 'fixture-approval-secret-123';
 const token = { id: 'production-db', type: 'token', ask: true, revision: 'a'.repeat(16), fields: {}, env: {}, secrets: { token: secret } };
 const inThread = { T3CODE_THREAD_ID: 'thread:one' };
 const quiet = { env: inThread, notify() {} };
+const say = (text, exact = [text]) => ({ show: mask => mask(text), exact });
 
 /** A home with a Vault, and a stand-in for the T3 Code patch that gives `answer`. */
 async function sandbox(t, answer) {
@@ -58,13 +59,13 @@ test('the setting is saved, kept by edits that do not mention it, and changes th
 });
 
 test('a credential that does not ask is used without a question', async () => {
-  await requireApproval([{ ...token, ask: undefined }], 'true', { ...quiet, ask: () => assert.fail('asked') });
+  await requireApproval([{ ...token, ask: undefined }], say('true'), { ...quiet, ask: () => assert.fail('asked') });
 });
 
 test('one question names every credential that asks, and shows the command without secrets', async () => {
   let sent;
   const other = { ...token, id: 'billing-api', revision: 'b'.repeat(16) }, free = { ...token, id: 'free', ask: undefined, secrets: { token: 'another-saved-secret' } };
-  await requireApproval([token, free, other, token], `curl -H ${secret} -d another-saved-secret`, { ...quiet, env: { ...inThread, OPENCODE_SESSION_ID: 'ses_1' }, ask: async body => { sent = body; return { status: 'allowed' }; } });
+  await requireApproval([token, free, other, token], say(`curl -H ${secret} -d another-saved-secret`), { ...quiet, env: { ...inThread, OPENCODE_SESSION_ID: 'ses_1' }, ask: async body => { sent = body; return { status: 'allowed' }; } });
   assert.deepEqual(sent.uses, [{ name: 'production-db', revision: 'a'.repeat(16) }, { name: 'billing-api', revision: 'b'.repeat(16) }]);
   assert.equal(sent.threadId, 'thread:one'); assert.equal(sent.openCodeSessionId, 'ses_1');
   assert.equal(sent.prompt, 'curl -H [redacted] -d [redacted]');
@@ -74,10 +75,10 @@ test('one question names every credential that asks, and shows the command witho
 test('anything but yes stops the command, and says what to do next', async () => {
   for (const [status, code, message] of [['denied', 'approval-denied', /Don't try again/], ['waiting', 'approval-waiting', /run this same command again/], ['unavailable', 'approval-unavailable', /no running chat/],
     ['ended', 'approval-ended', /nothing ran/], ['failed', 'approval-ended', /nothing ran/], [undefined, 'approval-ended', /nothing ran/], ['ALLOWED', 'approval-ended', /nothing ran/]]) {
-    await assert.rejects(requireApproval([token], 'true', { ...quiet, ask: async () => ({ status }) }), error => { assert.equal(error.code, code, String(status)); assert.match(error.message, message); return true; });
+    await assert.rejects(requireApproval([token], say('true'), { ...quiet, ask: async () => ({ status }) }), error => { assert.equal(error.code, code, String(status)); assert.match(error.message, message); return true; });
   }
-  await assert.rejects(requireApproval([token], 'true', { ...quiet, ask: async () => null }), { code: 'approval-unavailable', message: /can't ask.*Setup → Updates/ });
-  await assert.rejects(requireApproval([token], 'true', { ...quiet, env: {}, ask: () => assert.fail('asked outside a chat') }), { code: 'approval-unavailable' });
+  await assert.rejects(requireApproval([token], say('true'), { ...quiet, ask: async () => null }), { code: 'approval-unavailable', message: /can't ask.*Setup → Updates/ });
+  await assert.rejects(requireApproval([token], say('true'), { ...quiet, env: {}, ask: () => assert.fail('asked outside a chat') }), { code: 'approval-unavailable' });
 });
 
 test('the card shows what would run, and nothing in it can hide or reorder text', () => {
@@ -155,4 +156,58 @@ test('an input that stays open is mentioned, and never keeps t3-vault running', 
   let out = ''; child.stdout.on('data', chunk => { out += chunk; });
   const code = await new Promise((resolve, reject) => { const timer = setTimeout(() => { child.kill(); reject(new Error('still running')); }, 10_000); child.once('close', value => { clearTimeout(timer); resolve(value); }); });
   assert.equal(code, 0); assert.equal(out, 'done\n'); assert.match(s.asked[0].prompt, /^echo done\n\n\[It can also read input that isn't shown here\]$/);
+});
+
+test('a retry only matches the very same operation, however alike the cards look', async t => {
+  const s = await sandbox(t, () => 'allowed'); await s.save({ ...token, fields: { baseUrl: 'http://127.0.0.1:9/v1/' } });
+  const other = path.join(s.root, 'other'); await fs.mkdir(other);
+  const body = amount => JSON.stringify({ pad: 'x'.repeat(5000), amount, tail: 'y'.repeat(5000) });
+  const last = async (args, options) => { await s.cli(args, options); return s.asked.at(-1); };
+  const http = amount => last(['http', 'production-db', 'POST', 'refunds', '--stdin'], { input: body(amount) });
+  const small = await http(5), large = await http(9);
+  assert.equal(small.prompt, large.prompt, 'the difference falls in the part that is left out'); assert.notEqual(small.operation, large.operation); assert.equal((await http(5)).operation, small.operation);
+  const run = (names, command, options) => last(['run', names, '--', ...command], options);
+  const base = await run('production-db', ['echo', 'a b']), seen = [base.operation];
+  assert.equal((await run('production-db', ['echo', 'a b'])).operation, base.operation);
+  for (const different of [await run('production-db=OTHER', ['echo', 'a b']), await run('production-db', ['echo', 'a', 'b']), await run('production-db', ['echo', 'a b'], { input: 'text' }), await run('production-db', ['echo', 'a b'], { input: 'texT' })]) { assert(!seen.includes(different.operation)); seen.push(different.operation); }
+  assert.match((await run('production-db=OTHER', ['true'])).reason, /production-db \(API token\) as OTHER/);
+  assert.match(base.reason, new RegExp(`in ${process.cwd().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.`));
+  const get = await last(['http', 'production-db', 'GET', 'x']), alike = await run('production-db', ['GET', 'http://127.0.0.1:9/v1/x']);
+  assert.equal(get.prompt, alike.prompt); assert.notEqual(get.operation, alike.operation);
+  // The credential, not only its name, is part of what was asked.
+  const before = (await s.store.public(token.id)).revision; await s.store.save({ credential: { id: token.id, type: 'token', description: 'edited' }, revision: before });
+  assert.notEqual((await run('production-db', ['echo', 'a b'])).operation, base.operation);
+  assert.equal(base.repeatable, true);
+});
+
+test('saved values stay off the card through quoting, and short ones too', async t => {
+  const s = await sandbox(t, () => 'denied'), value = "it's-a-secret-value";
+  await s.save({ ...token, secrets: { token: value } }); await s.save({ ...token, id: 'pin', secrets: { token: 'q7z' } });
+  await s.cli(['run', 'production-db', 'pin', '--', 'login', value, '--pin', 'q7z'], { input: `${value}\nq7z\n` });
+  const { prompt } = s.asked[0]; assert.equal(prompt, "login '[redacted]' --pin '[redacted]'\n\nInput:\n[redacted]\n[redacted]\n");
+});
+
+test('an SSH credential replaced after the yes never connects', async t => {
+  const key = { id: 'prod', type: 'ssh', ask: true, fields: { host: '127.0.0.1', port: 1, username: 'deploy', auth: 'password' }, secrets: { password: secret } };
+  const s = await sandbox(t), { createCredentialsService } = await import('../docker/setup/credentials/service.mjs');
+  const saved = await s.save(key); const contacted = [];
+  const service = createCredentialsService({ store: s.store, usage: { annotate: async credentials => ({ credentials }), invalidate() {} }, ssh: async credential => { contacted.push(credential.id); return { ok: true }; } });
+  await s.store.save({ credential: { ...key, fields: { ...key.fields, username: 'root' } }, revision: saved.revision });
+  await assert.rejects(service.pinFirstUse('prod', saved.revision), { code: 'changed' });
+  await s.store.trust({ id: 'prod', revision: (await s.store.public('prod')).revision, key: (await import('./fixtures/credential-keys.mjs')).credentialKey() });
+  await assert.rejects(service.installKey({ id: 'prod', revision: saved.revision }), { code: 'changed' });
+  assert.deepEqual(contacted, []);
+});
+
+test('turning it on fails, and changes nothing, if plain ssh cannot be taken away', async t => {
+  const s = await sandbox(t), { createCredentialIO } = await import('../docker/setup/credentials/io.mjs');
+  let broken = false;
+  const io = createCredentialIO({ directory: s.directory, effects: { ...fs, rm: async (target, options) => { if (broken && target.endsWith('/keys/prod')) throw new Error('injected'); return fs.rm(target, options); } } });
+  const store = createCredentialStore({ directory: s.directory, home: s.home, io });
+  const key = { id: 'prod', type: 'ssh', fields: { host: '192.0.2.1', port: 22, username: 'deploy', auth: 'key', publicKey: 'ssh-ed25519 AAAA' }, secrets: { privateKey: 'fixture-key\n' } };
+  const { credential } = await store.save({ credential: key, create: true }); broken = true;
+  await assert.rejects(store.save({ credential: { ...key, ask: true }, revision: credential.revision }));
+  assert.equal((await store.public('prod')).ask, undefined, 'it does not claim to ask while plain ssh still works');
+  broken = false; await store.save({ credential: { ...key, ask: true }, revision: credential.revision });
+  await assert.rejects(fs.access(path.join(s.directory, 'keys/prod'))); assert.doesNotMatch(await fs.readFile(path.join(s.directory, 'ssh_config'), 'utf8'), /Host prod/);
 });

@@ -5,8 +5,9 @@
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { CredentialError } from './errors.mjs';
-import { redactText } from './redact.mjs';
+import { REDACTED, maskValues } from './redact.mjs';
 import { secretValues } from './deliver.mjs';
 import { callerThread } from './state.mjs';
 import { TYPES } from './types.mjs';
@@ -24,8 +25,8 @@ const HIDDEN = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\u061c\u115f\u1160\u180e\u200b
 const plain = text => text.toWellFormed().replace(HIDDEN, character => `\\u{${character.codePointAt(0).toString(16)}}`);
 const quote = word => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 export const commandText = words => words.map(quote).join(' ');
-export function shownText(text, secrets = []) {
-  const shown = plain(redactText(text, secrets));
+export function shownText(text) {
+  const shown = plain(text);
   if (shown.length <= SHOWN) return shown;
   return `[Too long to show in full: ${shown.length - SHOWN} characters are left out]\n${shown.slice(0, SHOWN - 1500)}\n[…]\n${shown.slice(-1500)}`;
 }
@@ -58,7 +59,11 @@ function send(body, { socketPath, signal }) {
 
 /**
  * Returns once every credential may be used for `action`, and throws otherwise.
- * `action` is what the card shows, such as the command about to run.
+ *
+ * `action.show` writes what the card says, given a function that hides saved values.
+ * `action.exact` holds everything about the command, because the card may shorten or
+ * hide parts: an answer only counts for a command that matches all of it. Without
+ * `exact`, no other command matches, not even the same one again.
  */
 export async function requireApproval(credentials, action, { env = process.env, notify = text => process.stderr.write(text + '\n'), ask = send, signal } = {}) {
   const asking = [...new Map(credentials.filter(credential => credential.ask).map(credential => [credential.id, credential])).values()];
@@ -67,11 +72,18 @@ export async function requireApproval(credentials, action, { env = process.env, 
   const threadId = callerThread(env), openCodeSessionId = session(env.OPENCODE_SESSION_ID);
   const nobody = () => new CredentialError(`${names} ${one ? 'asks' : 'ask'} before each use, and there's no running chat to ask in. Use ${one ? 'it' : 'them'} from an agent's chat, or ask the user to turn off Ask before use in Setup → Vault.`, 409, 'approval-unavailable');
   if (!threadId && !openCodeSessionId) throw nobody();
+  // Values are hidden before the text is put together, where quoting would disguise them.
+  // Short ones count here too: a card is kept in the thread.
+  const masks = maskValues(credentials.flatMap(secretValues), { minimumLength: 3 });
+  const mask = text => masks.reduce((shown, value) => shown.replaceAll(value, REDACTED), String(text));
+  const where = action.directory ? ` in ${shownText(mask(action.directory))}` : '';
   const body = {
     ...(threadId ? { threadId } : {}), ...(openCodeSessionId ? { openCodeSessionId } : {}),
     uses: asking.map(credential => ({ name: credential.id, revision: credential.revision })),
-    prompt: shownText(action, credentials.flatMap(secretValues)),
-    reason: `Uses ${listed(asking.map(credential => `${credential.id} (${TYPES[credential.type].label})`))}. To stop asking, change ${one ? 'it' : 'them'} in Setup → Vault.`.slice(0, 2000),
+    prompt: shownText(action.show(mask)),
+    operation: action.exact === undefined ? randomUUID() : createHash('sha256').update(JSON.stringify(action.exact)).digest('hex'),
+    repeatable: action.exact !== undefined,
+    reason: `Uses ${listed(asking.map(credential => `${credential.id} (${TYPES[credential.type].label})${action.names?.[credential.id] ? ` as ${action.names[credential.id]}` : ''}`))}${where}. To stop asking, change ${one ? 'it' : 'them'} in Setup → Vault.`.slice(0, 2000),
     waitMs: WAIT_MS,
   };
   // Said only if there is a wait, so a use that was already allowed stays quiet.
@@ -82,7 +94,7 @@ export async function requireApproval(credentials, action, { env = process.env, 
   if (answer === null) throw new CredentialError(`${names} ${one ? 'asks' : 'ask'} before each use, but this version of T3 Code can't ask. Tell the user to update it in Setup → Updates.`, 409, 'approval-unavailable');
   if (answer.status === 'allowed') return;
   if (answer.status === 'denied') throw new CredentialError(`The user didn't allow ${names} for this. Don't try again or get the secret another way. Ask them what to do instead.`, 403, 'approval-denied');
-  if (answer.status === 'waiting') throw new CredentialError(`The user hasn't answered yet. Tell them you need ${names}, and run this same command again to keep waiting. The card stays open until your turn ends.`, 409, 'approval-waiting');
+  if (answer.status === 'waiting') throw new CredentialError(`The user hasn't answered yet. Tell them you need ${names}, and ${body.repeatable ? 'run this same command again to keep waiting. The card stays open until your turn ends' : 'run this again to ask again'}.`, 409, 'approval-waiting');
   if (answer.status === 'unavailable') throw nobody();
   throw new CredentialError(`T3 Code stopped asking before the user answered, so nothing ran. Run this again if it's still needed.`, 409, 'approval-ended');
 }

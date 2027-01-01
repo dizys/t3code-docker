@@ -92,7 +92,9 @@ clients show their own card and no client code changes. Shells name their thread
 with `T3CODE_THREAD_ID`. OpenCode's only know their session, which T3 maps to a
 thread. A subagent without a run of its own asks in its parent thread. "Allow in
 this thread" is read back from the thread's answered requests, which name the
-credential and its revision. `RuntimeRequestService` skips delivery for these
+credential and its revision. A command that stopped waiting gets its card back only
+if its `operation` matches, a hash of everything about it including what the card
+leaves out, and one yes allows one command. `RuntimeRequestService` skips delivery for these
 requests, since no agent session is waiting for them. Cards close when their run
 ends. Clients that restart or lose the socket get no answer, which `t3-vault`
 treats as a refusal. Builds strip types without checking them, so the patch also

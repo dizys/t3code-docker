@@ -52,8 +52,9 @@ export function createCredentialsService({ store = createCredentialStore(), usag
 
   // A key sign-in can't hand the key to an impostor, so a new host is pinned the
   // first time it's reached. From then on, a different key blocks it.
-  const pinFirstUse = async (id, signal) => {
+  const pinFirstUse = async (id, signal, revision) => {
     const credential = await store.public(id);
+    if (revision !== undefined && revision !== credential.revision) throw new CredentialError(`${id} changed in the meantime. Run this again.`, 409, 'changed');
     if (credential.type !== 'ssh' || credential.fields.auth !== 'key') return { ok: false, code: 'host-key-untrusted' };
     if (credential.hostKey) return { ok: true, hostKey: credential.hostKey };
     const scanned = await scan(target(credential), signal);
@@ -201,7 +202,7 @@ export function createCredentialsService({ store = createCredentialStore(), usag
     summary: store.summary,
     invalidateUsage: () => usage.invalidate(),
     close: () => shutdown.abort(),
-    save, installKey, testInput: input => network(signal => testInput(input, signal)), pinFirstUse: id => network(signal => pinFirstUse(id, signal)),
+    save, installKey, testInput: input => network(signal => testInput(input, signal)), pinFirstUse: (id, revision) => network(signal => pinFirstUse(id, signal, revision)),
     trust: (id, expected, revision) => network(signal => trustSaved(id, expected, signal, revision)),
     scan: id => network(async signal => { const credential = await store.public(id); return scan(target(credential), signal); }),
     async handle(route, input = {}) {

@@ -1,8 +1,9 @@
 // What a command would read from stdin, so the approval card can show it. Agents
 // often send the real work that way: t3-vault ssh prod -- bash <<'EOF' … EOF.
 import { fstatSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
-const LIMIT = 64 * 1024;
+const LIMIT = 1024 * 1024;
 const QUIET_MS = 400;
 
 /**
@@ -25,7 +26,7 @@ export async function readAhead({ stream = process.stdin, fd = 0, quietMs = QUIE
   });
   const head = Buffer.concat(chunks);
   return {
-    text: head.toString('utf8'), ended,
+    text: head.toString('utf8'), digest: createHash('sha256').update(head).digest('hex'), ended,
     attach(target) {
       // A command may finish without reading everything, which isn't an error here.
       target.on('error', () => {});
@@ -37,8 +38,10 @@ export async function readAhead({ stream = process.stdin, fd = 0, quietMs = QUIE
   };
 }
 
-/** The card's text for a command and its input. */
-export const withInput = (action, input) => {
-  if (!input || (!input.text && input.ended)) return action;
-  return `${action}${input.text ? `\n\nInput:\n${input.text}` : ''}${input.ended ? '' : '\n\n[It can also read input that isn\'t shown here]'}`;
+/** What the card says about a command's input. */
+export const shownInput = (input, mask) => {
+  if (!input) return '';
+  return `${input.text ? `\n\nInput:\n${mask(input.text)}` : ''}${input.ended ? '' : '\n\n[It can also read input that isn\'t shown here]'}`;
 };
+/** An input that hasn't ended can't be compared, so the command that reads it can't be either. */
+export const exactWith = (exact, input) => input && !input.ended ? undefined : [...exact, input?.text ? input.digest : null];

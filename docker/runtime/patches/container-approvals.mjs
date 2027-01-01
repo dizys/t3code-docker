@@ -10,7 +10,7 @@ const requestsFile = "apps/server/src/orchestration-v2/RuntimeRequestService.ts"
 const uses = {
   "apps/server/src/orchestration-v2/ProjectionStore.ts": ["readonly getThreadRecords: ", "readonly getRuntimeRequest: (", "readonly getNextTurnItemOrdinal: (", "orchestration_v2_projection_provider_threads"],
   "apps/server/src/orchestration-v2/EventSink.ts": ["export class EventSinkV2 ", "readonly guardPendingRequestCancellations?: boolean;"],
-  "apps/server/src/orchestration-v2/ThreadManagementService.ts": ["export function latestActiveRun("],
+  "apps/server/src/orchestration-v2/ThreadManagementService.ts": ["export const ACTIVE_RUN_STATUSES = ", "export function isActiveRun(", "export function latestActiveRun("],
   "apps/server/src/serverActivation.ts": ["export const forkParked = ", "export const withoutParentSpan = "],
   "packages/provider-core/src/server/IdAllocator.ts": ["export class IdAllocatorV2 ", "readonly approvalNode: (", "readonly approvalTurnItem: ("],
 };

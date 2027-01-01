@@ -143,11 +143,26 @@ try {
     const refusal = await finished(denied, `${name} denied`);
     assert.match(refusal, /didn't allow production-db/); assert(!refusal.includes('orders 1284 ['));
 
+    // A command that stopped waiting can pick its own card up again, and no other one.
+    const busy = await start(`${name} retries`); await card(busy, `${name} retries`);
+    const ask = (operation, repeatable = true, waitMs = 0) => new Promise((resolve, reject) => {
+      const request = http.request({ socketPath: path.join(run, 'approvals.sock'), method: 'POST' }, response => { let text = ''; response.on('data', chunk => { text += chunk; }); response.on('end', () => resolve(JSON.parse(text).status)); });
+      request.on('error', reject); request.end(JSON.stringify({ threadId: busy, uses: [{ name: 'other', revision: 'r1' }], prompt: 'the same words', operation, repeatable, waitMs }));
+    });
+    const others = async () => (await requests(busy)).filter(request => request.nativeRequestRef.nativeId === 'other@r1');
+    assert.equal(await ask('one'), 'waiting'); assert.equal(await ask('one'), 'waiting'); assert.equal((await others()).length, 1, 'the same command reuses its card');
+    await respond(busy, (await others())[0].id, 'accept');
+    assert.equal(await ask('two'), 'waiting', 'a yes must not cover a command that only looks the same'); assert.equal((await others()).length, 2);
+    assert.equal(await ask('one', true, 5000), 'allowed'); assert.equal(await ask('one'), 'waiting', 'one yes is for one command'); assert.equal((await others()).length, 3);
+    assert.equal(await ask('three', false), 'waiting'); assert.equal((await others()).at(-1).status, 'cancelled', 'a card nothing can come back to is closed');
+    await api.call('orchestration.dispatchCommand', { type: 'run.interrupt', commandId: 'command:smoke:' + randomUUID(), threadId: busy, runId: (await snapshot(busy)).runs.at(-1).id });
+    await until(`${name}: every card to close`, async () => (await requests(busy)).every(request => request.status !== 'pending'));
+
     // A card must not outlive the turn that asked.
     const stopped = await start(`${name} stops`), open = await card(stopped, `${name} stopped`);
     await api.call('orchestration.dispatchCommand', { type: 'run.interrupt', commandId: 'command:smoke:' + randomUUID(), threadId: stopped, runId: (await snapshot(stopped)).runs.at(-1).id });
     await until(`${name}: the card to close`, async () => (await requests(stopped)).find(request => request.id === open.id).status === 'cancelled');
-    console.log(`PASS ${name}: allow once, allow in this thread, deny and stop`);
+    console.log(`PASS ${name}: allow once, allow in this thread, deny, retry and stop`);
   }));
   failed = false;
 } finally {

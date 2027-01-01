@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createCredentialStore, credentialFailure, CredentialError } from '../credentials.mjs';
 import { apiRequest, canTest, runWith, sshRequest } from './run.mjs';
 import { commandText, requireApproval } from './approval.mjs';
-import { readAhead, withInput } from './input.mjs';
+import { exactWith, readAhead, shownInput } from './input.mjs';
 import { apiTarget } from './model.mjs';
 import { callerThread } from './state.mjs';
 import { detect } from './detect.mjs';
@@ -187,7 +187,11 @@ async function run(args) {
   }
   const command = args.slice(split + 1);
   const input = credentials.some(({ credential }) => credential.ask) ? await readAhead() : null;
-  await approve(store, credentials.map(({ credential }) => credential), withInput(commandText(command), input));
+  await approve(store, credentials.map(({ credential }) => credential), {
+    show: mask => commandText(command.map(mask)) + shownInput(input, mask), directory: process.cwd(),
+    names: Object.fromEntries(credentials.filter(({ rename }) => rename).map(({ credential, rename }) => [credential.id, rename])),
+    exact: exactWith(['run', process.cwd(), credentials.map(({ credential, rename }) => [credential.id, credential.revision, rename ?? null]), command], input),
+  });
   const code = await runWith(credentials, command, { input });
   await Promise.all(credentials.map(({ credential }) => store.usage.record(credential.id, { command: command[0] })));
   process.exitCode = code;
@@ -196,10 +200,13 @@ async function run(args) {
 async function pinIfNew(name, credential) {
   if (credential.knownHostsFile || credential.fields.auth !== 'key') return credential;
   const { store, service } = await writeService();
-  const pinned = await service.pinFirstUse(name);
+  const pinned = await service.pinFirstUse(name, credential.revision);
   if (!pinned.ok) return credential;
   process.stderr.write(`First connection to ${name}. Pinned its key: ${pinned.hostKey.type} ${pinned.hostKey.fingerprint}\n`);
-  return store.forUse(name);
+  const found = await store.forUse(name);
+  // What was allowed is what connects, even if someone saves a change right now.
+  if (found.revision !== credential.revision) fail(`${name} changed while connecting. Run this again.`, 409, 'changed');
+  return found;
 }
 
 async function ssh(args) {
@@ -210,7 +217,10 @@ async function ssh(args) {
   if (!command.length && !interactive) fail(`Supply a command, such as t3-vault ssh ${name} -- uptime.`);
   const found = await forUse(store, name);
   const input = found.ask && !interactive ? await readAhead() : null;
-  if (found.type === 'ssh') await approve(store, [found], withInput(`On ${describeTarget(found).replace(/, (?:key|password)$/, '')}:\n${command.length ? command.join(' ') : 'Open a shell'}`, input));
+  if (found.type === 'ssh') await approve(store, [found], {
+    show: mask => `On ${describeTarget(found).replace(/, (?:key|password)$/, '')}:\n${command.length ? mask(command.join(' ')) : 'Open a shell'}${shownInput(input, mask)}`,
+    exact: exactWith(['ssh', interactive, command], input),
+  });
   const credential = await pinIfNew(name, found);
   process.exitCode = await sshRequest(credential, command, { interactive, input });
   await store.usage.record(name, { command: 'ssh' });
@@ -232,7 +242,10 @@ async function http(args) {
     try { JSON.parse(body); } catch { fail('Supply a valid JSON request body on stdin.'); }
   }
   const store = readOnlyStore(), credential = await forUse(store, name);
-  if (credential.ask) await approve(store, [credential], `${method} ${apiTarget(credential, relative).href}${body === undefined ? '' : '\n\n' + body}`);
+  if (credential.ask) {
+    const { href } = apiTarget(credential, relative);
+    await approve(store, [credential], { show: mask => `${method} ${mask(href)}${body === undefined ? '' : '\n\n' + mask(body)}`, exact: ['http', method, href, body ?? null] });
+  }
   process.exitCode = await apiRequest(credential, method, relative, { body });
   await store.usage.record(name, { command: 'http' });
 }
@@ -462,8 +475,8 @@ async function useKey([name]) {
   const { service } = await writeService();
   try {
     const current = await forUse(readOnlyStore(), name);
-    await approve(readOnlyStore(), [current], `Sign in to ${current.fields.host} with the saved password, add a new key there, then delete the password`);
-    await service.installKey({ id: name }, { origin: origin() });
+    await approve(readOnlyStore(), [current], { show: () => `Sign in to ${current.fields.host} with the saved password, add a new key there, then delete the password`, exact: ['use-key'] });
+    await service.installKey({ id: name, revision: current.revision }, { origin: origin() });
     const sshAliases = (await readOnlyStore().list()).sshAliases && !(await readOnlyStore().public(name)).ask;
     out(`${name} now signs in with a new key, and its password has been deleted.\nUse it with: ${sshAliases ? `ssh ${name} <command>` : `t3-vault ssh ${name} -- <command>`}`);
   } catch (error) { if (error.code === 'not-found') throw notFound(name); throw error; }

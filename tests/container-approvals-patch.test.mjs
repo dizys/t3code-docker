@@ -10,7 +10,7 @@ const source = {
   [requests]: 'import * as ProjectionStore from "./ProjectionStore.ts";\n          const session = yield* sessions.get(input.providerSessionId);\n          yield* session.value.respondToRuntimeRequest({});\n',
   [projections]: '  readonly getThreadRecords: <\n  readonly getRuntimeRequest: (\n  readonly getNextTurnItemOrdinal: (\n orchestration_v2_projection_provider_threads',
   [sink]: 'export class EventSinkV2 extends\n    readonly guardPendingRequestCancellations?: boolean;',
-  [threads]: 'export function latestActiveRun(',
+  [threads]: 'export const ACTIVE_RUN_STATUSES = [\nexport function isActiveRun(\nexport function latestActiveRun(',
   [activation]: 'export const forkParked = <A>\nexport const withoutParentSpan = <A>',
   [ids]: '  readonly approvalNode: (\n  readonly approvalTurnItem: (\nexport class IdAllocatorV2 extends',
 };

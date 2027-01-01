@@ -54,6 +54,15 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
     } catch { return false; }
   };
 
+  // A credential that starts asking must lose its plain ssh name first. Unlike the
+  // rest of syncSsh, failing here fails the save.
+  const withdrawSsh = async credentials => {
+    const asking = credentials.filter(row => row.type === 'ssh' && row.ask);
+    if (!asking.length) return;
+    for (const row of asking) await io.remove('keys/' + row.id);
+    if (await io.read('ssh_config')) await io.write('ssh_config', sshConfigText(credentials, { root: io.directory }), { recover: true });
+  };
+
   const commit = async (data, credentials, metadata, keys = new Map(), writeStore = true) => {
     if (io.readOnly) throw new CredentialError('This command can\'t change saved credentials.', 500, 'read-only');
     // In-memory recovery only: never make another plaintext credential backup.
@@ -64,6 +73,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
     try {
       for (const [id, key] of keys) { if (key) await hostKeys.write(id, key); else await hostKeys.forget(id); }
       await state.write(metadata);
+      await withdrawSsh(credentials);
       if (writeStore) { attemptedStore = true; await io.write('credentials.json', serialize(credentials)); }
     } catch (error) {
       let restored = true;
@@ -78,6 +88,7 @@ export function createCredentialStore({ directory = credentialDirectory(), readO
         try {
           for (const [id, key] of previousKeys) { if (key) await io.write(keyFile(id), key.text, { maxBytes: 64 * 1024, recover: true }); else await hostKeys.forget(id); }
           if (previousState) await io.write('state.json', previousState.text, { recover: true }); else await io.remove('state.json');
+          if (data.credentials) await syncSsh(data.credentials);
         } catch { restored = false; }
       }
       if (!restored) {

@@ -27,7 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerActivation from "../serverActivation.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { latestActiveRun } from "./ThreadManagementService.ts";
+import { ACTIVE_RUN_STATUSES, isActiveRun, latestActiveRun } from "./ThreadManagementService.ts";
 
 const REQUEST_PREFIX = "runtime-request:container-approval:";
 /** No agent waits for these answers, so nothing is sent to a provider session. */
@@ -37,6 +37,7 @@ const MAX_BODY = 64 * 1024;
 const MAX_WAIT_MS = 10 * 60_000;
 const MAX_OPEN = 64;
 const POLL = "400 millis";
+const MAX_FAILED_POLLS = 5;
 
 interface Use {
   readonly name: string;
@@ -48,6 +49,10 @@ interface Ask {
   readonly uses: ReadonlyArray<Use>;
   readonly prompt: string;
   readonly reason?: string;
+  /** Names everything about the command, including what the card cannot show in full. */
+  readonly operation: string;
+  /** Whether the same command can be recognized again, and so pick its card up again. */
+  readonly repeatable: boolean;
   readonly waitMs: number;
 }
 type Outcome = "allowed" | "denied" | "ended";
@@ -84,6 +89,8 @@ function readAsk(text: string): Ask | undefined {
     ask.uses.every((use) => isText(use?.name, 64) && isText(use?.revision, 64)) &&
     isText(ask.prompt, 16_000) &&
     isOptionalText(ask.reason, 2_000) &&
+    isText(ask.operation, 128) &&
+    typeof ask.repeatable === "boolean" &&
     Number.isFinite(ask.waitMs)
     ? ask
     : undefined;
@@ -111,7 +118,9 @@ const make = Effect.gen(function* () {
       if (rows[0] !== undefined) threadId = ThreadId.make(rows[0].thread_id);
     }
     for (let depth = 0; threadId !== undefined && depth < 8; depth += 1) {
-      const records = yield* projections.getThreadRecords(threadId, ["runs", "providerThreads"]);
+      const records = yield* projections.getThreadRecords(threadId, ["runs", "providerThreads"], {
+        runStatuses: ACTIVE_RUN_STATUSES,
+      });
       const run = latestActiveRun(records);
       const providerSessionId = records.providerThreads.find(
         (entry) => entry.id === run?.providerThreadId,
@@ -181,27 +190,53 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Whether the turn that asked still runs. Steering can restart a run under a new root. */
+  const isAsking = Effect.fn("containerApprovals.isAsking")(function* (card: Card) {
+    const records = yield* projections.getThreadRecords(card.threadId, ["runs"], {
+      runIds: [card.run.id],
+    });
+    const run = records.runs.find((entry) => entry.id === card.run.id);
+    return run !== undefined && isActiveRun(run) && run.rootNodeId === card.run.rootNodeId;
+  });
+
+  /** Returns whether the card still needs following. */
+  const check = Effect.fn("containerApprovals.check")(function* (card: Card) {
+    const request = yield* projections.getRuntimeRequest(card.threadId, card.request.id);
+    if (request?.status !== "pending" && request?.status !== "resolved") return false;
+    // Before the answer counts: a yes that arrives with the end of the turn runs nothing.
+    if (!(yield* isAsking(card))) {
+      if (request.status === "pending") yield* close(card);
+      return false;
+    }
+    if (request.status === "resolved") {
+      const allowed = request.decision === "accept" || request.decision === "acceptForSession";
+      yield* Deferred.succeed(card.outcome, allowed ? "allowed" : "denied");
+    }
+    return true;
+  });
+
   const follow = Effect.fn("containerApprovals.follow")(
     function* (card: Card) {
+      let failed = 0;
       while (!card.used) {
         yield* Effect.sleep(POLL);
-        const request = yield* projections.getRuntimeRequest(card.threadId, card.request.id);
-        if (request?.status === "resolved") {
-          const allowed = request.decision === "accept" || request.decision === "acceptForSession";
-          yield* Deferred.succeed(card.outcome, allowed ? "allowed" : "denied");
-        } else if (request?.status !== "pending") {
-          return;
-        }
-        const records = yield* projections.getThreadRecords(card.threadId, ["runs"]);
-        if (latestActiveRun(records)?.id === card.run.id) continue;
-        if (request.status === "pending") yield* close(card);
-        return;
+        const more = yield* check(card).pipe(
+          Effect.tap(() => Effect.sync(() => void (failed = 0))),
+          Effect.catch((error) =>
+            (failed += 1) < MAX_FAILED_POLLS ? Effect.succeed(true) : Effect.fail(error),
+          ),
+        );
+        if (!more) return;
       }
     },
     (effect, card) =>
       effect.pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Could not follow a container approval", { cause }),
+          Effect.logWarning("Could not follow a container approval", { cause }).pipe(
+            // A card nobody follows would keep the thread waiting.
+            Effect.andThen(close(card)),
+            Effect.ignoreCause,
+          ),
         ),
         Effect.ensuring(
           Effect.suspend(() => {
@@ -296,14 +331,19 @@ const make = Effect.gen(function* () {
     const allowed = yield* allowedInThread(found.threadId);
     const uses = ask.uses.filter((use) => !allowed.has(useKey(use)));
     if (uses.length === 0) return "allowed";
-    const key = JSON.stringify([found.run.id, uses.map(useKey), ask.prompt, ask.reason ?? null]);
+    const key = JSON.stringify([found.run.id, found.rootNodeId, uses.map(useKey), ask.operation]);
     // A command that stopped waiting picks its card up again. Two at once each get their own.
     let card = [...cards].find((entry) => entry.key === key && !entry.waiting && !entry.used);
     if (card === undefined) {
       if (cards.size >= MAX_OPEN) return "unavailable";
-      card = yield* show(ask, uses, key, found);
-      cards.add(card);
-      yield* Effect.forkIn(ServerActivation.withoutParentSpan(follow(card)), scope);
+      // Whole, even if the command goes away meanwhile: a card is never left unfollowed.
+      card = yield* show(ask, uses, key, found).pipe(
+        Effect.tap((shown) => {
+          cards.add(shown);
+          return Effect.forkIn(ServerActivation.withoutParentSpan(follow(shown)), scope);
+        }),
+        Effect.uninterruptible,
+      );
     }
     const waited = card;
     waited.waiting = true;
@@ -314,7 +354,15 @@ const make = Effect.gen(function* () {
         duration: Math.min(Math.max(ask.waitMs, 0), MAX_WAIT_MS),
         orElse: () => Effect.succeed("waiting" as const),
       }),
-      Effect.ensuring(Effect.sync(() => void (waited.waiting = false))),
+      Effect.ensuring(
+        Effect.suspend(() => {
+          waited.waiting = false;
+          // No later command can be matched to this card, so an answer would do nothing.
+          if (ask.repeatable || waited.used) return Effect.void;
+          waited.used = true;
+          return close(waited).pipe(Effect.ignoreCause);
+        }),
+      ),
     );
   });
 

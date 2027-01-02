@@ -331,3 +331,31 @@ export const legacyAdapterSource = fixture => {
   const { 'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts': adapter, ...rest } = fixture;
   return { ...rest, 'apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts': adapter };
 };
+
+// v0.1.19-nightly.20270102.7157 (03895970524b70e5c4ebb07dbcf57450e59ead74)
+const codexAdapter = 'apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts';
+export const optionDefaultSource = {
+  ...nightlySource,
+  [codexAdapter]: nightlySource[codexAdapter].replace(/function codexReasoningEffort\([\s\S]*?\n}/, `function codexOptionDefault(
+  models: ReadonlyArray<ServerProviderModel>,
+  model: string,
+  id: "reasoningEffort" | "serviceTier",
+): string | undefined {
+  const descriptor = models
+    .find((candidate) => candidate.slug === model)
+    ?.capabilities?.optionDescriptors?.find((candidate) => candidate.id === id);
+  return descriptor?.type === "select" ? descriptor.currentValue : undefined;
+}
+
+function codexReasoningEffort(
+  models: ReadonlyArray<ServerProviderModel>,
+  modelSelection: ModelSelection,
+): string | undefined {
+  return (
+    getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
+    codexOptionDefault(models, modelSelection.model, "reasoningEffort") ??
+    codexDefaultReasoningEffortOverride(modelSelection.model)
+  );
+}`) +
+    '\nfunction turnOptions() { const effort = codexReasoningEffort(models, modelSelection); }',
+};

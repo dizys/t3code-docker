@@ -70,8 +70,18 @@ export function patchGatewayQuota(source) {
   project_id: Schema.optional(Schema.String),`);
   }
   change(files[0], 'const AuthFiles = Schema.Struct({ files: Schema.Array(AuthFile) });', 'const AuthFiles = Schema.Struct({ files: Schema.Array(Schema.Unknown) });');
-  change(files[0], '    return (yield* decodeAuthFiles(response)).files;', `    return (yield* decodeAuthFiles(response)).files.filter(Schema.is(AuthFile))
-      .filter((account) => account.id.trim() && account.auth_index.trim() && account.provider.trim());`);
+  const connected = source[files[0]].includes("type ConnectedHub =");
+  const hubType = connected ? "ConnectedHub" : "CliproxyHub";
+  const decoded = "(yield* decodeAuthFiles(response)).files";
+  const filtered = `${decoded}.filter(Schema.is(AuthFile))
+      .filter((account) => account.id.trim() && account.auth_index.trim() && account.provider.trim())`;
+  if (connected) {
+    const routes = 'const V8_ROUTES: typeof V0_ROUTES = {';
+    change(files[0], routes, routes);
+    change(files[0], `    return { hub: connected, files: ${decoded} };`, `    return { hub: connected, files: ${filtered} };`);
+  } else {
+    change(files[0], `    return ${decoded};`, `    return ${filtered};`);
+  }
   if (providerTable) {
     // Keep the native provider table, transport, TLS diagnostics and reset-credit
     // calls intact. Only accounts without a native reader use our extension.
@@ -81,7 +91,7 @@ export function patchGatewayQuota(source) {
       'const HUB_PROVIDERS = new Map<string, HubProvider>([',
       rateLimited ? rateLimitCall : accountHeader ? modernCall : platformCall,
       `  const apiCall = Effect.fn("CliproxyApi.apiCall")(function* (
-    hub: CliproxyHub,
+    hub: ${hubType},
     account: AuthFile,
     header: Record<string, string>,
     url: string,${rateLimited ? "\n    rateLimitDetail: string," : ""}
@@ -89,13 +99,13 @@ export function patchGatewayQuota(source) {
   ) {`,
     ]) change(files[0], anchor, anchor);
     change(files[0], `  const readAccount = Effect.fn("CliproxyApi.readAccount")(function* (
-    hub: CliproxyHub,
+    hub: ${hubType},
     account: AuthFile,
     provider: HubProvider,
   ) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
 ${headerCall}`, `  const readAccount = Effect.fn("CliproxyApi.readAccount")(function* (
-    hub: CliproxyHub,
+    hub: ${hubType},
     account: AuthFile,
     provider: HubProvider | undefined,
   ) {
@@ -103,7 +113,7 @@ ${headerCall}`, `  const readAccount = Effect.fn("CliproxyApi.readAccount")(func
     if (!provider) {
       const readAdditionalQuota = makeAdditionalQuotaReader(
         (path, body) => management(hub, path, body),
-        (entry, url, data, headers) => apiCall(hub, { ...account, ...entry }, headers, url, ${rateLimited ? `${rateLimitDetail}, ` : ""}data),
+        (entry, url, data, headers) => apiCall(hub, { ...account, ...entry }, headers, url, ${rateLimited ? `${rateLimitDetail}, ` : ""}data),${connected ? '\n        hub.routes === V8_ROUTES ? "v8" : "v0",' : ""}
       );
       return {
         id: account.id,

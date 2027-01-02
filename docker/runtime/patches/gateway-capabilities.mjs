@@ -66,11 +66,17 @@ export function patchGatewayCapabilities(source) {
   if (next[adapterFile]?.includes('function codexReasoningEffort(')) {
     change(adapterFile, '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;',
       '    readonly modelSelection: ModelSelection;\n    readonly models?: ReadonlyArray<ServerProviderModel>;\n    readonly customModels?: CodexSettings["customModels"];');
+    const optionDefault = next[adapterFile].includes('function codexOptionDefault(');
+    const fallback = optionDefault ? `  return (
+    getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
+    codexOptionDefault(models, modelSelection.model, "reasoningEffort") ??
+    codexDefaultReasoningEffortOverride(modelSelection.model)
+  );` : '  const descriptor = models';
     change(adapterFile, `function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
   modelSelection: ModelSelection,
 ): string | undefined {
-  const descriptor = models`, `function codexReasoningEffort(
+${fallback}`, `function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
   modelSelection: ModelSelection,
   customModels?: CodexSettings["customModels"],
@@ -89,7 +95,11 @@ export function patchGatewayCapabilities(source) {
     );
     return typeof explicitEffort === "string" ? explicitEffort : undefined;
   }
-  const descriptor = models`);
+${fallback}`);
+    if (optionDefault) {
+      change(adapterFile, 'const effort = codexReasoningEffort(models, modelSelection);',
+        'const effort = codexReasoningEffort(models, modelSelection, adapterOptions.settings.customModels);');
+    }
     change(adapterFile, '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);',
       '    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection, input.customModels);');
     change(adapterFile, '                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),',

@@ -64,6 +64,26 @@ export function patchGatewayContext(source) {
               ? {}
               : { ENABLE_TOOL_SEARCH: input.toolSearchOverride }),
           },
+        } as ClaudeSdkSettings);`,
+  // Nightly 7146 resolves the captain override before constructing the settings.
+  `  // A settings file path cannot take extra keys, so it goes through unchanged.
+  const effectiveQuerySettings =
+    (toolSearchOverride === undefined &&
+      aliasOverrideEnv === undefined &&
+      autoCompactWindow === undefined) ||
+    typeof compactQuerySettings === "string"
+      ? compactQuerySettings
+      : ({
+          ...compactQuerySettings,
+          env: {
+            ...compactQuerySettings?.env,
+            ...aliasOverrideEnv,
+            // Claude Code ranks this env var above the autoCompactWindow setting.
+            ...(autoCompactWindow === undefined
+              ? {}
+              : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: autoCompactWindow }),
+            ...(toolSearchOverride === undefined ? {} : { ENABLE_TOOL_SEARCH: toolSearchOverride }),
+          },
         } as ClaudeSdkSettings);`];
   const matching = settingsVariants.filter(before => next[adapterFile].includes(before));
   if (matching.length !== 1) throw new Error(`The gateway-context patch no longer matches ${adapterFile}. Review the upstream source before publishing this runtime.`);

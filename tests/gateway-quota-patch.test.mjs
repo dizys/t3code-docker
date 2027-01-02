@@ -13,7 +13,7 @@ const localizedNoticesFile = 'packages/shared/src/usageLimitsCopy.ts';
 // Run the production parsers directly, with erased type-only imports. The
 // runtime integration smoke covers their real Effect transport and contracts.
 const pure = quotaSource.slice(quotaSource.indexOf('// These responses'), quotaSource.indexOf('interface QuotaAccount'));
-const { parseGroupedQuota, parseMetaQuota, quotaDriver } = new Function(stripTypeScriptTypes(pure.replaceAll('export ', ''), { mode: 'transform' }) + '\nreturn {parseGroupedQuota, parseMetaQuota, quotaDriver};')();
+const { parseGroupedQuota, parseMetaQuota, quotaDriver, quotaPath } = new Function(stripTypeScriptTypes(pure.replaceAll('export ', ''), { mode: 'transform' }) + '\nreturn {parseGroupedQuota, parseMetaQuota, quotaDriver, quotaPath};')();
 const reset = '2026-11-08T03:00:00.000Z';
 const group = buckets => ({ groups: [{ displayName: 'Claude models', buckets }] });
 
@@ -146,6 +146,13 @@ test('current gateway readers retain model routing and report custom accounts th
   assert.throws(() => patchGatewayQuota({ ...input, [api]: input[api].replace('].toSorted();', '].sort();') }), /no longer matches/);
 });
 
+test('quota requests use the connected management API and require a single v8 plugin path segment', () => {
+  assert.equal(quotaPath(undefined), 'quota/fetch');
+  assert.equal(quotaPath('v0'), 'v0/management/quota/fetch');
+  assert.equal(quotaPath('v8', 'opencode-go'), 'v8/management/plugins/opencode-go/quota');
+  for (const id of [undefined, '', '..', 'x/y', 'x?other', '%2f']) assert.equal(quotaPath('v8', id), undefined);
+});
+
 test('Nightly 6701 call messages, contract entry points and shared notices keep the additional reader', () => {
   const [api, shared] = files;
   const detail = '"The provider is rate-limiting usage checks for this account. T3 Code retries on the next refresh."';
@@ -169,6 +176,12 @@ test('Nightly 6701 call messages, contract entry points and shared notices keep 
   const failedAccounts = unshownFailedHubAccounts(presentations);`,
     [localizedNoticesFile]: '  return collectLimitNoticesWith(presentations, limitNoticeCopy(resolve));',
   };
+  const connected = 'const V8_ROUTES: typeof V0_ROUTES = {};\ntype ConnectedHub = CliproxyHub & { readonly routes: typeof V0_ROUTES };\n' +
+    input[api].replaceAll('hub: CliproxyHub,', 'hub: ConnectedHub,')
+      .replace('return (yield* decodeAuthFiles(response)).files;', 'return { hub: connected, files: (yield* decodeAuthFiles(response)).files };');
+  const routed = patchGatewayQuota({ ...input, [api]: connected })[api];
+  assert.ok(routed.includes('hub.routes === V8_ROUTES ? "v8" : "v0"'));
+  assert.ok(routed.includes('hub: connected, files: (yield* decodeAuthFiles(response)).files.filter(Schema.is(AuthFile))'));
   const patched = patchGatewayQuota(input);
   assert.ok(patched[api].includes(call), 'native accounts keep their own call');
   assert.ok(patched[api].includes(`apiCall(hub, { ...account, ...entry }, headers, url, ${detail}, data)`), 'request data never lands in the message argument');

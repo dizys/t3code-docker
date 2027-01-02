@@ -90,6 +90,16 @@ export function parseMetaQuota(value: unknown): Pick<ServerProviderUsageLimits, 
   return { windows, ...(plan ? { plan } : {}) };
 }
 
+type ManagementVersion = "v0" | "v8" | undefined;
+
+function quotaPath(routes: ManagementVersion, plugin?: string) {
+  if (routes === "v8") {
+    return plugin && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(plugin)
+      ? `v8/management/plugins/${plugin}/quota` : undefined;
+  }
+  return routes === "v0" ? "v0/management/quota/fetch" : "quota/fetch";
+}
+
 interface QuotaAccount {
   readonly id: string;
   readonly provider: string;
@@ -111,7 +121,7 @@ const antigravityHeaders = {
 };
 const antigravityHosts = ["daily-cloudcode-pa.googleapis.com", "daily-cloudcode-pa.sandbox.googleapis.com", "cloudcode-pa.googleapis.com"];
 
-export function makeAdditionalQuotaReader(management: Management, apiCall: ApiCall) {
+export function makeAdditionalQuotaReader(management: Management, apiCall: ApiCall, routes?: ManagementVersion) {
   const read = Effect.fn("CliproxyApi.additionalQuota")(function* (account: QuotaAccount) {
     if (account.provider === "antigravity") {
       let project = text(account.project_id);
@@ -136,7 +146,8 @@ export function makeAdditionalQuotaReader(management: Management, apiCall: ApiCa
       if (account.runtime_only) return yield* Effect.fail(new QuotaUnavailable("unsupported", "Muse quota needs an OAuth account with a saved DCA token in CLIProxyAPI."));
       // $TOKEN$ resolves to the inference key for Meta, not its quota credential.
       // Keep the downloaded DCA token inside this request. Never return or log it.
-      const auth = record(yield* management(`auth-files/download?name=${encodeURIComponent(account.name ?? account.id)}`));
+      const files = routes === "v8" ? "v8/management/credentials" : routes === "v0" ? "v0/management/auth-files" : "auth-files";
+      const auth = record(yield* management(`${files}/download?name=${encodeURIComponent(account.name ?? account.id)}`));
       const token = typeof auth.dca_token === "string" ? auth.dca_token.trim() : "";
       if (!/^dca:[^\s]+$/.test(token)) return yield* Effect.fail(new QuotaUnavailable("unsupported", "Muse quota needs an OAuth account with a saved DCA token in CLIProxyAPI."));
       const body = yield* apiCall(account, "https://api.meta.ai/muse-code/key", {}, {
@@ -144,9 +155,11 @@ export function makeAdditionalQuotaReader(management: Management, apiCall: ApiCa
       });
       return yield* Effect.try(() => parseMetaQuota(body));
     }
-    // Let the hub select the registered provider, including OpenCode-Go and
-    // declarative probes. Pin its advertised plugin when supplied by v8.
-    const result = yield* management("quota/fetch", {
+    const path = quotaPath(routes, account.quota_plugin_id);
+    if (!path) {
+      return yield* Effect.fail(new QuotaUnavailable("unsupported", "CLIProxyAPI has no quota reader for this account."));
+    }
+    const result = yield* management(path, {
       auth_index: account.auth_index,
       ...(account.quota_plugin_id ? { plugin_id: account.quota_plugin_id } : {}),
     }).pipe(Effect.result);

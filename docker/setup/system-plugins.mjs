@@ -13,7 +13,7 @@ export function validate(id, value) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,36}$/.test(id) || !value || value.schema !== 1) bad();
   const { name, description, adapter, tool } = value;
   if (typeof adapter !== 'string' || !Object.hasOwn(adapters, adapter)) bad();
-  if (!name || !description || [name, description].some((s) => typeof s !== 'string' || !s.trim() || s.length > 160))
+  if (!name || !description || [name, description].some((s) => typeof s !== 'string' || !s.trim() || s.includes('\0') || s.length > 160))
     bad();
   if (['service', 'preview'].includes(adapter) && name.length > 100) bad();
   if (Object.keys(value).some((k) => !['schema', 'name', 'description', 'adapter', 'tool', 'ports'].includes(k))) bad();

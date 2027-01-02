@@ -86,6 +86,17 @@ try {
   await page.locator('[name=smtp]').waitFor();
   assert.equal(await page.locator('[name=smtp]').inputValue(), '2525');
   await page.keyboard.press('Escape');
+  await page.route('**/services/inventory', route => route.fulfill({
+    json: { tools: [{ tool: 'mailpit', version: '9.9.9' }] },
+  }), { times: 1 });
+  await btn('Mailpit').click();
+  await page.locator('[data-service-inspect=edit]').click();
+  const version = page.locator('select[name=version]');
+  assert.equal(await version.inputValue(), '');
+  assert.equal(await version.evaluate(select => select.validity.valueMissing), true);
+  await version.selectOption('9.9.9');
+  assert.equal(await version.evaluate(select => select.checkValidity()), true);
+  await page.keyboard.press('Escape');
   await btn('Folder preview').click();
   await page.locator('[data-service-inspect=edit]').click();
   assert.equal(await page.locator('[name=port]').inputValue(), '9090');

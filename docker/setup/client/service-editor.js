@@ -65,7 +65,7 @@ const T3ServiceEditor = (() => {
         if (view.health !== 'process' && !endpoints.some(item => item.port === Number(view.port))) endpoints.push({ port: Number(view.port), protocol: view.health === 'http' ? 'http' : 'tcp' });
         return { name: view.name, mode: view.mode, executable: view.mode === 'script' ? view.shell : view.executable, ...(view.mode === 'script' ? { shell: view.shell, script: view.script } : {}),
           argv: view.args, cwd: view.cwd, tools, env, secrets, endpoints, enabled: view.enabled, restart: view.restart, shutdownMs: Number(view.shutdownMs),
-          health: { kind: view.health, ...(view.health !== 'process' ? { port: Number(view.port), path: view.healthPath } : {}), intervalMs: 15000, graceMs: 10000 } };
+          health: { kind: view.health, ...(view.health !== 'process' ? { port: Number(view.port), path: view.healthPath } : {}), intervalMs: config?.health?.intervalMs ?? 15000, graceMs: config?.health?.graceMs ?? 10000 } };
       };
       const field = (name, label, control, help) => html`<div class="tc-field" data-key="svc-field-${name}"><label class="tc-label" for="svc-${name}">${label}</label>${control}${help ? html`<span class="tc-hint">${help}</span>` : ''}${view.field === name ? html`<span id="svc-${name}-error" class="tc-field-error" role="alert">${view.error}</span>` : ''}</div>`;
       const input = (name, value, type = 'text') => html`<input class="tc-input" id="svc-${name}" data-service-field="${name}" data-key="svc-${name}" type="${type}" value="${value}" autocomplete="off" spellcheck="false"${view.field === name ? raw(' aria-invalid="true" aria-describedby="svc-' + name + '-error"') : ''}>`;

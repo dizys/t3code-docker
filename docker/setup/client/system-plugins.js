@@ -186,7 +186,10 @@ const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect
                   ? ''
                   : versions.length
                     ? html`<label class="tc-field"
-                        >${t('Version')}<select name="version" class="tc-select">
+                        >${t('Version')}<select name="version" class="tc-select" required>
+                          ${cfg && !versions.includes(cfg.tools[0].version)
+                            ? html`<option value="" disabled ${values.version === '' ? raw('selected') : ''}>${t('{spec} · unavailable', { spec: cfg.tools[0].version })}</option>`
+                            : ''}
                           ${versions.map((v) => html`<option ${values.version === v ? raw('selected') : ''}>${v}</option>`)}
                         </select></label
                       >`
@@ -292,7 +295,8 @@ const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect
         installTool(p.tool, trigger);
         return;
       }
-      values.version = versions.includes(cfg?.tools?.[0]?.version) ? cfg.tools[0].version : versions[0];
+      const pinned = cfg?.tools[0].version;
+      values.version = pinned && !versions.includes(pinned) ? '' : pinned ?? versions[0];
       layer.render();
     }
   };

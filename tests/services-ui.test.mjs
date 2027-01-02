@@ -170,18 +170,8 @@ test('recent operations show the newest four across both service domains', async
   assert.match(markup, /time-5/);
 });
 
-test('plugin edits keep custom settings and fall back to the full editor for changed commands', async () => {
+const editPlugin = async (item, tools = []) => {
   const { plugins } = JSON.parse(await readFile(new URL('../docker/setup/system-plugins.v1.json', import.meta.url)));
-  const item = {
-    domain: 'user', id: 'plugin-http-preview', revision: 2, enabled: true,
-    config: {
-      name: 'Docs', cwd: '/workspace/docs', mode: 'executable', executable: '/usr/bin/python3',
-      argv: ['-m', 'http.server', '8081', '--bind', '127.0.0.1'], tools: [],
-      env: { T3_SYSTEM_PLUGIN: 'http-preview', LANG: 'en_US' }, secrets: { TOKEN: 'docs-token' },
-      restart: 'never', shutdownMs: 5000, endpoints: [{ port: 8081, protocol: 'http' }],
-      health: { kind: 'http', port: 8081, path: '/index.html', intervalMs: 3000 },
-    },
-  };
   let planned, edited;
   const handlers = {};
   const Kit = { open: () => ({
@@ -195,6 +185,7 @@ test('plugin edits keep custom settings and fall back to the full editor for cha
     paint() {},
     api: async (path, options) => {
       if (path === '/system-plugins') return { ok: true, data: { plugins } };
+      if (path === '/services/inventory') return { ok: true, data: { tools } };
       assert.equal(path, '/services/plan');
       planned = options.body.configuration;
       return { ok: false, error: 'Stop at review' };
@@ -202,13 +193,57 @@ test('plugin edits keep custom settings and fall back to the full editor for cha
   });
   await library.load();
   await library.edit(item);
-  handlers.input({ target: { name: 'port', value: '8082' } });
-  await handlers.submit({ preventDefault() {} });
+  return {
+    input: (name, value) => handlers.input({ target: { name, value } }),
+    async submit() {
+      await handlers.submit({ preventDefault() {} });
+      return planned;
+    },
+    async reopen() {
+      await library.edit(item);
+      return edited;
+    },
+  };
+};
+
+test('plugin edits keep custom settings and fall back to the full editor for changed commands', async () => {
+  const item = {
+    domain: 'user', id: 'plugin-http-preview', revision: 2, enabled: true,
+    config: {
+      name: 'Docs', cwd: '/workspace/docs', mode: 'executable', executable: '/usr/bin/python3',
+      argv: ['-m', 'http.server', '8081', '--bind', '127.0.0.1'], tools: [],
+      env: { T3_SYSTEM_PLUGIN: 'http-preview', LANG: 'en_US' }, secrets: { TOKEN: 'docs-token' },
+      restart: 'never', shutdownMs: 5000, endpoints: [{ port: 8081, protocol: 'http' }],
+      health: { kind: 'http', port: 8081, path: '/index.html', intervalMs: 3000 },
+    },
+  };
+  const editor = await editPlugin(item);
+  editor.input('port', '8082');
+  const planned = await editor.submit();
   assert.deepEqual(JSON.parse(JSON.stringify(planned)), {
     ...item.config, enabled: true, argv: ['-m', 'http.server', '8082', '--bind', '127.0.0.1'],
     endpoints: [{ port: 8082, protocol: 'http' }], health: { ...item.config.health, port: 8082 },
   });
   item.config.argv.push('--directory', 'public');
-  await library.edit(item);
-  assert.equal(edited, item);
+  assert.equal(await editor.reopen(), item);
+});
+
+test('editing a plugin with a missing pinned version requires an explicit replacement', async () => {
+  const item = {
+    domain: 'user', id: 'plugin-mailpit', revision: 1, enabled: true,
+    config: {
+      name: 'Mailpit', cwd: '/workspace', mode: 'mise', executable: 'mailpit',
+      argv: ['--listen', '127.0.0.1:8025', '--smtp', '127.0.0.1:1025'],
+      tools: [{ tool: 'mailpit', version: '1.1' }],
+      env: { T3_SYSTEM_PLUGIN: 'mailpit' }, secrets: { TOKEN: 'mail-token' },
+      endpoints: [{ port: 8025, protocol: 'http' }, { port: 1025, protocol: 'tcp' }],
+      health: { kind: 'http', port: 8025 },
+    },
+  };
+  const editor = await editPlugin(item, [{ tool: 'mailpit', version: '1.2' }]);
+  assert.equal(await editor.submit(), undefined);
+  editor.input('version', '1.2');
+  const planned = await editor.submit();
+  assert.equal(planned.tools[0].version, '1.2');
+  assert.deepEqual(planned.secrets, item.config.secrets);
 });

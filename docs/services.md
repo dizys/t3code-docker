@@ -11,6 +11,8 @@ Open **Installed** to inspect services, change settings, check logs or manage to
 - **Mailpit** captures test email. Install its command first, then set the loopback SMTP and inbox ports. Point your app at the SMTP port and use Ports to open the inbox.
 - Use **Toolchains** to install standalone commands such as Just, Watchexec and Lazygit. They stay there when you upgrade. An existing Playwright MCP installation appears under Installed when detected.
 
+To change an existing plugin, open **Setup → Plugins → Installed**, select it and choose **Edit**. If the saved command differs from the catalogue, Setup opens the full service editor. If the pinned tool version is unavailable, reinstall it in **Toolchains** or explicitly choose another installed version before reviewing changes.
+
 Published images check GitHub for additions to the v1 catalogue when you open Plugins. Setup keeps the built-in entries offline and in local dev builds. Opening Discover never installs software. Set `T3_PLUGIN_CATALOGUE=OWNER/REPO@FULL_COMMIT_SHA` to use a reviewed public catalogue. See [Create and test a system plugin](../plugins/AUTHORING.md) for local testing, distribution and the supported settings.
 
 SSH, Tailscale and Cloudflare Tunnel payloads download only when you apply an

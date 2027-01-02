@@ -54,7 +54,7 @@ For the browser regression suite, point `NODE_PATH` at a development installatio
 ## Supported fields and limits
 
 - The folder name is the stable ID. Start with a lowercase letter and use up to 36 more lowercase letters, digits or hyphens. Keep the tool ID and flag meanings stable across updates.
-- Use numeric schema 1. Service and preview names allow up to 100 characters. Other names and all descriptions allow up to 160. The tool must match the folder ID.
+- Use numeric schema 1. Service and preview names allow up to 100 characters. Other names and all descriptions allow up to 160. Names and descriptions cannot be blank or contain a null character. The tool must match the folder ID.
 - The service adapter generates a version selector, one to eight port fields, an enable switch and a review. Each port key starts with a lowercase letter and can have up to 30 more lowercase letters, digits or hyphens. Reserve `port` for the primary health endpoint. Avoid `cwd`, `version`, `enabled` and `constructor`.
 - Each port has a label of at most 60 characters, a distinct integer default from 1024 through 65535, a distinct lowercase long flag such as `--listen`, and protocol `http` or `tcp`. HTTP health checks request `/`. TCP checks connect to the port. Setup passes literal arguments, pins the selected version and restarts on failure.
 - The optional `node plugins/author.mjs new <id>` command creates a tool-only entry for a curated catalogue. These entries use Toolchains and omit ports.

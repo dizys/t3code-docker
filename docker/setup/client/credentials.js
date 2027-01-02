@@ -44,7 +44,7 @@ const T3CredentialsUI = (() => {
       const profile = id ? row(id) : null; if (id && !profile) return;
       inspector.close('edit'); await editor.open(profile, { replace });
     };
-    const ctx = { api, busy, errors, rows, row, usageWarnings, sshAliases: () => data?.sshAliases !== false, environmentId: () => data?.environmentId || null, inspect, loadError: () => error, refresh: () => load(true), request,
+    const ctx = { api, busy, errors, rows, row, usageWarnings, sshAliases: () => data?.sshAliases !== false, canAsk: () => data?.canAsk, environmentId: () => data?.environmentId || null, inspect, loadError: () => error, refresh: () => load(true), request,
       saved: async credential => {
         if (data) data.credentials = [...data.credentials.filter(row => row.id !== credential.id), { ...credential, usedIn: row(credential.id)?.usedIn || [] }];
         errors.delete(credential.id); const [loaded] = await Promise.all([load(true), onChange()]); return loaded;
@@ -95,7 +95,7 @@ const T3CredentialsUI = (() => {
       { sep: true }, { label: t('Delete…'), icon: 'trash-2', danger: true, disabled: busy.has(profile.id), run: () => dialogs.remove(profile.id) },
     ] });
     const footer = () => html`<div class="tc-card-foot tc-cred-storage">${icon('lock', 'tc-icon--sm')}<span>${Kit.isPhone() ? t('Saved in plain text on this server. Chats and skills only need the name.') : t('Saved in plain text on this server’s volume. Anything running here can read them; chats and skills only need the name.')}</span></div>`;
-    const nameBadge = profile => html`<span class="tc-badge">${S.badge(profile.type)}</span>`;
+    const nameBadge = profile => html`<span class="tc-badge">${S.badge(profile.type)}</span>${profile.ask ? html`<span class="tc-badge" data-ask>${t('Asks first')}</span>` : ''}`;
     const rowState = profile => S.state(profile, { busy: busy.get(profile.id)?.kind === 'test' });
     const dot = tone => html`<span class="tc-dot${['ok', 'warn', 'danger'].includes(tone) ? ' tc-dot--' + tone : ''}" aria-hidden="true"></span>`;
     const primary = profile => {

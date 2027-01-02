@@ -101,7 +101,9 @@ export function normalize(input, previous) {
   if (previous && previous.id !== input.id) fail('The credential name cannot change.', 'id');
   const description = input.description ?? previous?.description ?? '';
   if (typeof description !== 'string' || description.length > 200 || (description && !text(description, 200))) fail('Use up to 200 characters for the description, on one line.', 'description');
-  const base = { id: input.id, type: input.type, description };
+  const ask = input.ask ?? previous?.ask ?? false;
+  if (typeof ask !== 'boolean') fail('Choose whether to ask before each use.', 'ask');
+  const base = { id: input.id, type: input.type, description, ...(ask ? { ask } : {}) };
   const spec = TYPES[input.type];
   if (spec.dynamic) return { ...base, ...normalizeCustom(input, previous) };
   const raw = withDefaults(input.type, object(input.fields) ? { ...previous?.fields, ...input.fields } : previous?.fields);

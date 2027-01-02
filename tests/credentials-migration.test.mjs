@@ -134,7 +134,7 @@ test('a read-only store refuses to migrate, and leaves the old file exactly as i
 test('an unreadable old store is an error and is left for repair, never overwritten', async t => {
   for (const damaged of [
     { version: 2, profiles: [{ id: 'x', type: 'ssh' }] }, { version: 2, profiles: [{ ...v2Ssh, host: '-oProxyCommand=bad' }] }, { version: 2, profiles: [v2Ssh, v2Ssh] }, { version: 2, profiles: 'nope' },
-    { version: 2, credentials: [] }, { version: 1, profiles: [null] }, { version: 4, credentials: [] }, { version: 0, profiles: [] }, { profiles: [] }, [], 'not json',
+    { version: 2, credentials: [] }, { version: 1, profiles: [null] }, { version: 5, credentials: [] }, { version: 0, profiles: [] }, { profiles: [] }, [], 'not json',
   ]) {
     const f = await fixture(t), before = await f.write(damaged);
     await assert.rejects(f.open().list(), { code: 'store', status: 500 }, JSON.stringify(damaged));

@@ -112,6 +112,35 @@ so confirm its fingerprint out of band with the command shown (or your
 provider's console). Never bypass trust with `StrictHostKeyChecking=no`,
 edited `known_hosts` files, or relaxed sshd throttling to make scans pass.
 
+## Ask before use
+
+For credentials that could do real damage, such as a production password, turn on
+**Ask before use** when you add or edit them. Agents then wait for your answer in
+the chat each time, even in Full Access:
+
+![The approval card in a chat, showing the exact command an agent wants to run](media/vault/ask-card-light.png)
+
+- **Allow once** lets that one command run.
+- **Allow in this thread**, under **…** on the web, stops asking in that thread
+  until the credential changes. Other threads still ask.
+- **Deny** stops the command and tells the agent not to work around it.
+
+T3 Code shows the card itself, so it works with every agent, and in the web,
+desktop and mobile apps. If you don't answer, the card waits until the agent's
+turn ends, and nothing runs without a yes.
+
+The card shows the exact command, and any input piped into it. A very long one is
+shortened, and the card says so. It covers `t3-vault run`, `ssh`, `http` and
+`use-key`. Plain `ssh NAME` can't ask, so it's turned off for these servers: agents
+use `t3-vault ssh`, or `t3-vault run NAME -- scp …`. **Test** and services you've given the credential to
+in **Setup → Services** don't ask. Outside a running chat there's nobody to ask, so
+the command is refused, including in a terminal of your own.
+
+Agents can turn this on with `t3-vault add NAME --ask`, but only Setup turns it off.
+Older images can't read the Vault while any credential asks, so turn it off
+everywhere before going back to one. It's a guardrail, not a lock: see
+[what's protected](#whats-protected-and-what-isnt).
+
 ## From a terminal or a skill
 
 ```sh
@@ -149,7 +178,9 @@ skill's history, rotate it: removing the text doesn't remove earlier copies.
 Secrets are saved in **plain text** on the state volume, in an owner-only folder.
 Agents run as the same user, so **any agent can read them** if it sets out to. The
 Vault keeps secrets out of chats, skill files and command lines. It doesn't lock
-them away from a misbehaving agent, or from text that tricks one.
+them away from a misbehaving agent, or from text that tricks one. **Ask before use**
+doesn't change that: it stops agents that follow the rules, not one that reads the
+file directly.
 
 Output from `run`, `ssh` and `http` hides saved values in their literal,
 JSON-escaped, URL-encoded and Base64 forms, and long lines of a key or file. That

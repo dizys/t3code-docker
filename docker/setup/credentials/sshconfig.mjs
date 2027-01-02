@@ -10,7 +10,8 @@ const quoted = value => `"${String(value).replace(/["\\]/g, '\\$&')}"`;
 const literal = value => String(value).replace(/%/g, '%%');
 
 export function sshConfigText(credentials, { root }) {
-  const blocks = credentials.filter(row => row.type === 'ssh').sort((a, b) => a.id.localeCompare(b.id, 'en')).map(row => {
+  // Plain ssh can't ask first, so a credential that asks only works through t3-vault.
+  const blocks = credentials.filter(row => row.type === 'ssh' && !row.ask).sort((a, b) => a.id.localeCompare(b.id, 'en')).map(row => {
     const { host, port, username, auth } = row.fields;
     const touch = path.join(root, 'usage', row.id + '.touch');
     const lines = [`Host ${row.id}`, `  HostName ${host}`, `  Port ${port}`, `  User ${username}`,

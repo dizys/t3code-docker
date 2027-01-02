@@ -79,9 +79,10 @@ test('a landing-page redirect does not reject working API paths or send a key to
 });
 
 test('management credentials use a pinned transport and never follow redirects', async t => {
-  const target = await server(t, api); let redirect = false, lookups = 0;
+  const target = await server(t, api); let redirect = null, lookups = 0;
   const peer = await server(t, (request, response) => {
-    if (request.url === '/v0/management/auth-files' && redirect) { response.writeHead(302, { location: `http://127.0.0.1:${target.port}` }); response.end(); }
+    if (request.url === redirect) { response.writeHead(302, { location: `http://127.0.0.1:${target.port}` }); response.end(); }
+    else if (request.url === '/v0/management/auth-files' && redirect) { response.writeHead(404); response.end(); }
     else json(response, { files: [{ provider: 'claude', token: 'must-not-leave-probe' }] });
   });
   const input = { url: `http://management.invalid:${peer.port}`, key: 'fixture-management', allowPrivateHost: true, lookup: async () => { lookups++; return '127.0.0.1'; } };
@@ -90,7 +91,9 @@ test('management credentials use a pinned transport and never follow redirects',
   assert.equal(peer.requests[0].headers.authorization, undefined);
   assert.equal(peer.requests[1].headers.authorization, 'Bearer fixture-management');
   assert.ok(!JSON.stringify(result).includes('must-not-leave-probe'));
-  redirect = true; assert.equal((await probeHub(input)).ok, false); assert.equal(target.requests.length, 0);
+  for (redirect of ['/v0/management/auth-files', '/v8/management/credentials']) {
+    assert.equal((await probeHub(input)).ok, false, redirect); assert.equal(target.requests.length, 0);
+  }
 });
 
 test('a pinned probe cannot send a key to a different origin', async t => {

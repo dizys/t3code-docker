@@ -82,6 +82,8 @@ test('new services use literal loopback flags and unique port settings', () => {
   const { id, ...recipe } = catalogue().find((p) => p.id === 'mailpit');
   recipe.tool = 'example';
   assert.equal(validate('example', recipe).adapter, 'service');
+  assert.doesNotThrow(() => validate('example', { ...recipe, name: 'a'.repeat(100) }));
+  assert.throws(() => validate('example', { ...recipe, name: 'a'.repeat(101) }));
   for (const field of [
     { flag: '--listen' },
     { flag: '--exec hello' },

@@ -15,6 +15,7 @@ export function validate(id, value) {
   if (typeof adapter !== 'string' || !Object.hasOwn(adapters, adapter)) bad();
   if (!name || !description || [name, description].some((s) => typeof s !== 'string' || !s.trim() || s.length > 160))
     bad();
+  if (['service', 'preview'].includes(adapter) && name.length > 100) bad();
   if (Object.keys(value).some((k) => !['schema', 'name', 'description', 'adapter', 'tool', 'ports'].includes(k))) bad();
   if (adapter === 'tool' || adapter === 'service') {
     if (

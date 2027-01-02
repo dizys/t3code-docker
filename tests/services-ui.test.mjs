@@ -169,3 +169,46 @@ test('recent operations show the newest four across both service domains', async
   assert.match(markup, /Install and enable/);
   assert.match(markup, /time-5/);
 });
+
+test('plugin edits keep custom settings and fall back to the full editor for changed commands', async () => {
+  const { plugins } = JSON.parse(await readFile(new URL('../docker/setup/system-plugins.v1.json', import.meta.url)));
+  const item = {
+    domain: 'user', id: 'plugin-http-preview', revision: 2, enabled: true,
+    config: {
+      name: 'Docs', cwd: '/workspace/docs', mode: 'executable', executable: '/usr/bin/python3',
+      argv: ['-m', 'http.server', '8081', '--bind', '127.0.0.1'], tools: [],
+      env: { T3_SYSTEM_PLUGIN: 'http-preview', LANG: 'en_US' }, secrets: { TOKEN: 'docs-token' },
+      restart: 'never', shutdownMs: 5000, endpoints: [{ port: 8081, protocol: 'http' }],
+      health: { kind: 'http', port: 8081, path: '/index.html', intervalMs: 3000 },
+    },
+  };
+  let planned, edited;
+  const handlers = {};
+  const Kit = { open: () => ({
+    render() {}, panel: { addEventListener: (key, handler) => { handlers[key] = handler; } },
+  }) };
+  const context = withI18n(vm.createContext({ Kit }));
+  const create = vm.runInContext(pluginSource + '\nSystemPluginLibrary;', context);
+  const library = create({
+    row: (_, id) => id === item.id ? item : null,
+    editor: { open(resource) { edited = resource; } },
+    paint() {},
+    api: async (path, options) => {
+      if (path === '/system-plugins') return { ok: true, data: { plugins } };
+      assert.equal(path, '/services/plan');
+      planned = options.body.configuration;
+      return { ok: false, error: 'Stop at review' };
+    },
+  });
+  await library.load();
+  await library.edit(item);
+  handlers.input({ target: { name: 'port', value: '8082' } });
+  await handlers.submit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(JSON.stringify(planned)), {
+    ...item.config, enabled: true, argv: ['-m', 'http.server', '8082', '--bind', '127.0.0.1'],
+    endpoints: [{ port: 8082, protocol: 'http' }], health: { ...item.config.health, port: 8082 },
+  });
+  item.config.argv.push('--directory', 'public');
+  await library.edit(item);
+  assert.equal(edited, item);
+});

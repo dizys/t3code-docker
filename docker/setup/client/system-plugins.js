@@ -43,7 +43,13 @@ const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect
         ['preview', 'service'].includes(p.adapter) && resource(p) === item && item.config.env?.T3_SYSTEM_PLUGIN === p.id,
     );
   const iconFor = (item) => icon(icons[item.domain === 'system' ? item.id : find(item)?.id] || 'terminal');
-  const edit = (item) => (find(item) ? settings(find(item), item) : editor.open(item));
+  const commandArgs = (p, values) => p.adapter === 'service'
+    ? Object.entries(p.ports).flatMap(([key, spec]) => [spec.flag, '127.0.0.1:' + Number(values[key])])
+    : ['-m', 'http.server', String(Number(values.port)), '--bind', '127.0.0.1'];
+  const edit = (item) => {
+    const plugin = find(item);
+    return plugin ? settings(plugin, item) : editor.open(item);
+  };
   const toolButton = (id) =>
     html`<button type="button" class="tc-btn tc-btn--sm" data-cmd="package.add" data-id="${id}">
       ${icon('download')}${tc('button', 'Install')}
@@ -136,6 +142,18 @@ const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect
       const prior = /^127\.0\.0\.1:(\d+)$/.exec(address)?.[1];
       values[key] = prior ?? (key === 'port' ? cfg?.health?.port : undefined) ?? field.default;
     }
+    // A service may have been customized while its catalogue entry was unavailable.
+    if (cfg && (
+      cfg.mode !== (needsTool ? 'mise' : 'executable') ||
+      cfg.executable !== (needsTool ? p.tool : '/usr/bin/python3') ||
+      JSON.stringify(cfg.argv) !== JSON.stringify(commandArgs(p, values)) ||
+      cfg.tools.length !== (needsTool ? 1 : 0) ||
+      (needsTool && cfg.tools[0].tool !== p.tool) ||
+      cfg.endpoints.length !== Object.keys(p.ports).length ||
+      Object.entries(p.ports).some(([key, spec]) => !cfg.endpoints.some(e =>
+        e.port === Number(values[key]) && e.protocol === (spec.protocol || 'http'))) ||
+      cfg.health.kind !== (p.ports.port.protocol || 'http') || cfg.health.port !== Number(values.port)
+    )) return editor.open(item);
     let issue = '',
       busy = false,
       versions = [],
@@ -224,19 +242,18 @@ const SystemPluginLibrary = ({ api, installTool, getStatus, row, review, inspect
       }
       const port = Number(values.port);
       const configuration = {
-        name: p.name,
-        env: { T3_SYSTEM_PLUGIN: p.id },
+        ...cfg,
+        name: cfg?.name ?? p.name,
+        env: cfg?.env ?? { T3_SYSTEM_PLUGIN: p.id },
         cwd: values.cwd,
         enabled: values.enabled,
         mode: needsTool ? 'mise' : 'executable',
         executable: needsTool ? p.tool : '/usr/bin/python3',
-        argv: needsTool
-          ? Object.entries(p.ports).flatMap(([key, spec]) => [spec.flag, '127.0.0.1:' + Number(values[key])])
-          : ['-m', 'http.server', String(port), '--bind', '127.0.0.1'],
+        argv: commandArgs(p, values),
         tools: needsTool ? [{ tool: p.tool, version: values.version }] : [],
         endpoints,
-        health: p.ports.port.protocol === 'tcp' ? {kind:'tcp', port} : { kind: 'http', port, path: '/' },
-        restart: 'on-failure',
+        health: { ...cfg?.health, kind: p.ports.port.protocol || 'http', port },
+        restart: cfg?.restart ?? 'on-failure',
       };
       busy = true;
       issue = '';

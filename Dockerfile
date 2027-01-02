@@ -57,7 +57,7 @@ RUN set -eux; \
     apt-get -o Acquire::Retries=8 update; \
     apt-get install -y --no-install-recommends \
         ca-certificates curl wget gnupg \
-        git git-lfs openssh-client \
+        git git-lfs openssh-client rsync \
         build-essential python3 python3-dev python3-venv pipx \
         tini gosu s6 util-linux \
         jq ripgrep fd-find bat sqlite3 \

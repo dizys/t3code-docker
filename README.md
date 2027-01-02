@@ -174,7 +174,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 | | `browser` (`latest`) | `core` |
 | --- | :---: | :---: |
 | T3 Code server and web app | ✅ | ✅ |
-| git, gh, ssh, Node, Python, clang, ffmpeg, ImageMagick, psql | ✅ | ✅ |
+| git, gh, ssh, rsync, Node, Python, clang, ffmpeg, ImageMagick, psql | ✅ | ✅ |
 | Docker CLI, Buildx, Compose and a daemon ([optional sidecar](docs/docker.md)) | opt-in | opt-in |
 | Claude Code, Codex, OpenCode | first start | first start |
 | Grok, Cursor, Muse Code, Pi, GitHub Copilot, fx, Kiro, Antigravity | one click | one click |

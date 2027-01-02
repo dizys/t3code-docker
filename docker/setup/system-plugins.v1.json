@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "cloudflared",
+      "schema": 1,
+      "name": "Cloudflare Tunnel",
+      "adapter": "managed",
+      "description": "Connect a named tunnel to Cloudflare Access without opening an inbound port."
+    },
+    {
+      "id": "http-preview",
+      "schema": 1,
+      "name": "Folder preview",
+      "adapter": "preview",
+      "description": "Serve a local folder over HTTP. Choose a folder and port, then preview it from Ports.",
+      "ports": {
+        "port": {
+          "label": "HTTP port",
+          "default": 8080
+        }
+      }
+    },
+    {
+      "id": "mailpit",
+      "schema": 1,
+      "name": "Mailpit",
+      "adapter": "service",
+      "description": "Catch development email locally. Choose separate ports for SMTP and the web inbox.",
+      "ports": {
+        "port": {
+          "label": "Inbox HTTP port",
+          "default": 8025,
+          "flag": "--listen",
+          "protocol": "http"
+        },
+        "smtp": {
+          "label": "SMTP port",
+          "default": 1025,
+          "flag": "--smtp",
+          "protocol": "tcp"
+        }
+      },
+      "tool": "mailpit"
+    },
+    {
+      "id": "openssh",
+      "schema": 1,
+      "name": "SSH",
+      "adapter": "managed",
+      "description": "Connect a terminal or editor using public keys and a persistent host identity."
+    },
+    {
+      "id": "tailscale",
+      "schema": 1,
+      "name": "Tailscale",
+      "adapter": "managed",
+      "description": "Connect to your tailnet. Publish individual routes or enable full container networking."
+    }
+  ]
+}

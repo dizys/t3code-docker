@@ -133,7 +133,7 @@ The card shows the exact command, and any input piped into it. A very long one i
 shortened, and the card says so. It covers `t3-vault run`, `ssh`, `http` and
 `use-key`. Plain `ssh NAME` can't ask, so it's turned off for these servers: agents
 use `t3-vault ssh`, or `t3-vault run NAME -- scp …`. **Test** and services you've given the credential to
-in **Setup → Services** don't ask. Outside a running chat there's nobody to ask, so
+in **Setup → Plugins** don't ask. Outside a running chat there's nobody to ask, so
 the command is refused, including in a terminal of your own.
 
 Agents can turn this on with `t3-vault add NAME --ask`, but only Setup turns it off.

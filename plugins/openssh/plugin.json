@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "name": "SSH",
+  "adapter": "managed",
+  "description": "Connect a terminal or editor using public keys and a persistent host identity."
+}

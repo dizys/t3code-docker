@@ -154,7 +154,7 @@ and to GHCR as `ghcr.io/dizys/t3code-docker`, each for `linux/amd64` and
 - **Toolchains that survive upgrades.** Go, Rust, Bun, Deno and uv, plus about
   a thousand more tools through mise, live on the volume at exact versions.
 - **Optional services.** Install SSH, Tailscale or Cloudflare Tunnel, or run a
-  custom command, from [Setup → Services](docs/services.md). Service packages
+  custom command, from [Setup → Plugins](docs/services.md). Service packages
   are managed through Mise and visible in Toolchains.
   Tailscale can optionally provide [full container networking](docs/services.md#full-container-networking-with-tailscale)
   for SSH, HTTP and other TCP/UDP clients, with MagicDNS and a separate deployment override.
@@ -241,7 +241,7 @@ instead. Details: [Reaching the server from a phone](docs/remote-access.md).
 | [Agents](docs/agents.md) | Installing, signing in and updating each agent |
 | [Upgrading T3 Code](docs/t3code-updates.md) | Stable and Nightly, auto-update, rollback |
 | [Toolchains](docs/toolchains.md) | Go, Rust and friends, any mise tool, per-project versions |
-| [Services](docs/services.md) | Optional SSH, Tailscale, Cloudflare Tunnel, custom commands and service packages |
+| [Plugins](docs/services.md) | Optional services, developer tools, custom commands and [creating a plugin](plugins/AUTHORING.md) |
 | [Source control](docs/source-control.md) | gh, glab, fj, tea and az sign-in |
 | [Vault](docs/vault.md) | Saved keys, tokens and passwords that every agent can use by name, added in Setup or from chat |
 | [Docker for agents](docs/docker.md) | Optional sidecar daemon, its ports, limits and security |
@@ -276,9 +276,9 @@ the only boundary.
 - **Don't publish port 3773, 3774 or `T3_SINGLE_PORT` unencrypted.** The
   examples above bind to localhost for that reason; use TLS or a tunnel.
 - **SSH and network connectors are optional downloads.** Set them up from
-  **Setup → Access → SSH** or **Services**. SSH accepts your public keys and
+  **Setup → Access → SSH** or **Plugins**. SSH accepts your public keys and
   exposes no host port automatically. Keep its protected services volume.
-  See [Services](docs/services.md) for SSH, tunnels and custom mise commands.
+  See [Plugins](docs/services.md) for SSH, tunnels and custom mise commands.
 - **A browser paired with T3 Code can open the setup page without the key**
   when both share a hostname, because T3 Code already gives it a terminal.
   `T3_SETUP_ACCEPT_T3_SESSIONS=0` turns this off.

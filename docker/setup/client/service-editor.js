@@ -13,7 +13,7 @@ const T3ServiceEditor = (() => {
       const id = resource?.id || (system ? catalogue : null), config = resource?.config;
       const view = kept && !resource && !system ? kept : {
         domain: system ? 'system' : 'user', id, revision: resource?.revision || 0, editing: Boolean(resource) && !resource.uninstalled, step: 0,
-        name: config?.name || (catalogue === 'http-preview' ? t('Python preview') : ''), mode: config?.mode || 'executable',
+        name: config?.name || '', mode: config?.mode || 'executable',
         executable: config?.executable || '', shell: config?.shell || '/bin/bash', script: config?.script || '', args: [...(config?.argv || [])],
         cwd: config?.cwd || ctx.workspace(), tools: (config?.tools || []).map(item => item.tool + '@' + item.version),
         restart: config?.restart || 'on-failure', enabled: resource && !resource.uninstalled ? resource.enabled : true, health: config?.health?.kind || 'process', port: config?.health?.port || 8080,
@@ -65,7 +65,7 @@ const T3ServiceEditor = (() => {
         if (view.health !== 'process' && !endpoints.some(item => item.port === Number(view.port))) endpoints.push({ port: Number(view.port), protocol: view.health === 'http' ? 'http' : 'tcp' });
         return { name: view.name, mode: view.mode, executable: view.mode === 'script' ? view.shell : view.executable, ...(view.mode === 'script' ? { shell: view.shell, script: view.script } : {}),
           argv: view.args, cwd: view.cwd, tools, env, secrets, endpoints, enabled: view.enabled, restart: view.restart, shutdownMs: Number(view.shutdownMs),
-          health: { kind: view.health, ...(view.health !== 'process' ? { port: Number(view.port), path: view.healthPath } : {}), intervalMs: 15000, graceMs: 10000 } };
+          health: { kind: view.health, ...(view.health !== 'process' ? { port: Number(view.port), path: view.healthPath } : {}), intervalMs: config?.health?.intervalMs ?? 15000, graceMs: config?.health?.graceMs ?? 10000 } };
       };
       const field = (name, label, control, help) => html`<div class="tc-field" data-key="svc-field-${name}"><label class="tc-label" for="svc-${name}">${label}</label>${control}${help ? html`<span class="tc-hint">${help}</span>` : ''}${view.field === name ? html`<span id="svc-${name}-error" class="tc-field-error" role="alert">${view.error}</span>` : ''}</div>`;
       const input = (name, value, type = 'text') => html`<input class="tc-input" id="svc-${name}" data-service-field="${name}" data-key="svc-${name}" type="${type}" value="${value}" autocomplete="off" spellcheck="false"${view.field === name ? raw(' aria-invalid="true" aria-describedby="svc-' + name + '-error"') : ''}>`;
@@ -121,10 +121,10 @@ const T3ServiceEditor = (() => {
         <label class="tc-check"><input type="checkbox" data-service-field="enabled"${checked(view.enabled)}>${t('Enable SSH after saving')}</label>`
         : id === 'tailscale' ? tailscaleForm()
         : html`<p class="tc-hint">${t('Use a named Cloudflare Tunnel connector token. Configure its hostname, SSH origin and Access policy in Cloudflare. T3’s existing HTTP quick tunnels keep their own lifecycle.')}</p>${field('token', resource ? t('Replace connector token (optional)') : t('Connector token'), input('token', view.token, 'password'), resource ? t('Leave blank to keep the saved token.') : t('This is saved in protected system service storage and never returned to the browser.'))}<label class="tc-check"><input type="checkbox" data-service-field="enabled"${checked(view.enabled)}>${t('Enable connector')}</label>`;
-      const render = () => html`<div class="tc-sheet-head"><div class="tc-sheet-head-text"><h2 id="svc-editor-title" class="tc-sheet-title">${view.editing ? t('Edit {name}', { name: config.name || id }) : system ? t('Set up {product}', { product: ({ openssh: 'SSH', tailscale: 'Tailscale', cloudflared: 'Cloudflare Tunnel' })[id] }) : t('Add a custom service')}</h2><span class="tc-small tc-muted">${system ? t('Optional installation · protected storage') : [t('1. Command'), t('2. Behavior'), t('3. Review')][view.step]}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon" type="button" data-service-edit="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button></div>
+      const render = () => html`<div class="tc-sheet-head">${system ? html`<span class="tc-tile tc-tile--icon" aria-hidden="true">${icon(({cloudflared:"cloud",tailscale:"waypoints",openssh:"terminal"})[id])}</span>` : ''}<div class="tc-sheet-head-text"><h2 id="svc-editor-title" class="tc-sheet-title">${view.editing ? t('Edit {name}', { name: config.name || id }) : system ? t('Set up {product}', { product: ({ openssh: 'SSH', tailscale: 'Tailscale', cloudflared: 'Cloudflare Tunnel' })[id] }) : t('Add a custom service')}</h2><span class="tc-small tc-muted">${system ? t('Optional installation · protected storage') : [t('1. Command'), t('2. Behavior'), t('3. Review')][view.step]}</span></div><span class="tc-spacer"></span><button class="tc-btn tc-btn--ghost tc-btn--icon" type="button" data-service-edit="close" aria-label="${tc('button', 'Close')}">${icon('x')}</button></div>
         <div class="tc-sheet-body tc-service-form">${view.error && !view.field ? html`<div class="tc-notice tc-notice--danger" role="alert">${view.error}</div>` : ''}${system ? systemForm() : view.step === 0 ? command() : behavior()}</div>
         <div class="tc-sheet-foot"><span class="tc-hint">${id === 'tailscale' && view.networkMode === 'kernel' ? t('Affects networking for all programs.') : system ? t('{product} keeps running.', { product: 'T3' }) : t('Runs as your user account.')}</span><span class="tc-spacer"></span>${!system && view.step > 0 ? html`<button class="tc-btn" type="button" data-service-edit="back"${disabled(view.busy)}>${t('Back')}</button>` : ''}<button class="tc-btn tc-btn--primary" type="button" data-service-edit="next"${disabled(view.busy || id === 'tailscale' && view.networkMode === 'kernel' && !view.requirements?.ready || exitBlocked())}>${view.busy ? html`<span class="tc-spinner" aria-hidden="true"></span>${t('Checking…')}` : system || view.step > 0 ? t('Review changes') : t('Continue')}</button></div>`;
-      view.layer = Kit.open({ kind: 'sheet', panel: { class: 'tc-sheet tc-service-editor' + (Kit.isPhone() ? ' tc-sheet--bottom' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'svc-editor-title' }, render, backdrop: 'ignore', onEscape: () => void view.requestClose(), onClose: () => { if (active === view) active = null; } });
+      view.layer = Kit.open({ kind: 'center', panel: { class: 'tc-dialog tc-service-editor', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'svc-editor-title' }, render, backdrop: 'ignore', onEscape: () => void view.requestClose(), onClose: () => { if (active === view) active = null; } });
       // Compare serializable fields only; the layer contains DOM cycles.
       const formSignature = () => JSON.stringify({ name: view.name, mode: view.mode, executable: view.executable, shell: view.shell, script: view.script, args: view.args, cwd: view.cwd, tools: view.tools, restart: view.restart, enabled: view.enabled, health: view.health, port: view.port, healthPath: view.healthPath, variables: view.variables, endpoints: view.endpoints, shutdownMs: view.shutdownMs, listen: view.listen, sshPort: view.sshPort, keys: view.keys, hostname: view.hostname, token: view.token, networkMode: view.networkMode, exitNode: view.exitNode });
       view.original ??= formSignature();
@@ -137,18 +137,10 @@ const T3ServiceEditor = (() => {
         view.inventoryLoading = true; paint(); const response = await ctx.api('/services/inventory', { body: { domain: 'user' } });
         if (active !== view) return;
         view.inventoryLoading = false; view.inventoryError = response.ok ? null : response.error; view.inventory = response.data?.tools || [];
-        if (catalogue === 'http-preview' && !view.editing && !view.nameChanged) {
-          const python = view.inventory.find(item => item.tool === 'python');
-          if (python) { view.mode = 'mise'; view.tools = ['python@' + python.version]; view.executable = 'python'; }
-          else { view.mode = 'executable'; view.executable = '/usr/bin/python3'; }
-          view.args = ['-m', 'http.server', '8080', '--bind', '127.0.0.1']; view.health = 'http'; view.port = 8080;
-          view.original = formSignature();
-        }
         paint();
       };
       view.layer.panel.addEventListener('input', event => {
         const name = event.target.dataset.serviceField;
-        if (name) view.nameChanged = true;
         if (name) { view[name] = event.target.type === 'checkbox' ? event.target.checked : event.target.value; view.error = null; view.field = null; }
         if (event.target.hasAttribute('data-service-arg')) view.args[Number(event.target.dataset.serviceArg)] = event.target.value;
         if (event.target.hasAttribute('data-service-variable')) view.variables[Number(event.target.dataset.index)][event.target.dataset.serviceVariable] = event.target.value;

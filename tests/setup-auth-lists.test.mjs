@@ -35,7 +35,7 @@ if(action==='list') {
     ...process.env, HOME: home, T3CODE_HOME: path.join(home, '.t3'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), T3_WORKSPACE: root,
     MISE_DATA_DIR: path.join(root, 'mise-data'), MISE_STATE_DIR: path.join(root, 'mise-state'), MISE_CONFIG_DIR: path.join(root, 'mise-config'),
     T3_HARNESS_MODULE: fileURLToPath(new URL('../docker/harness/index.mjs', import.meta.url)),
-    T3_SETUP_KEY: 'fixture', T3_SETUP_KEY_SOURCE: 'env', T3_SETUP_PORT: String(port), T3CODE_PORT: '1', T3_INFRA_LAUNCHER: launcher,
+    T3_PLUGIN_CATALOGUE: '', T3_IMAGE_VERSION: 'dev', T3_SETUP_KEY: 'fixture', T3_SETUP_KEY_SOURCE: 'env', T3_SETUP_PORT: String(port), T3CODE_PORT: '1', T3_INFRA_LAUNCHER: launcher,
   }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', (x) => { logs += x; }); child.stderr.on('data', (x) => { logs += x; });
   t.after(async () => { if(child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;} await fs.rm(root,{recursive:true,force:true}); });
@@ -44,6 +44,10 @@ if(action==='list') {
     assert.equal(response.status, 200); return response.json();
   };
   for(let i=0;i<200;i++){if(child.exitCode!==null)throw new Error(logs);try{await fetch(`http://127.0.0.1:${port}/hello`);break}catch{await pause(20)}}
+  assert.equal((await fetch(`http://127.0.0.1:${port}/system-plugins`)).status, 401);
+  const catalogue = await request('/system-plugins');
+  assert.equal(catalogue.source, 'image');
+  assert.ok(catalogue.plugins.some(plugin => plugin.id === 'tailscale'));
   const initial = await Promise.all([request('/status'),request('/status')]);
   for(const s of initial){assert.equal(s.authLists.session.available,false);assert.equal(s.authLists.session.refreshing,true);assert.ok(!s.degraded.some(d=>/pairing|devices/.test(d.what)));}
   assert.deepEqual((await fs.readFile(path.join(root,'calls'),'utf8')).trim().split('\n').sort(), ['pairing','session']);

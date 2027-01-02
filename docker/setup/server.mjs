@@ -63,6 +63,7 @@ import {
 } from "./public-url.mjs";
 import * as AutoUpdate from "./auto-update.mjs";
 import { createServicesAPI, SERVICE_ROUTES } from "./services.mjs";
+import { createPluginCatalogue } from "./system-plugins.mjs";
 
 const run = promisify(execFile);
 const gzip = promisify(gzipCallback);
@@ -227,6 +228,7 @@ const ACCEPT_T3_SESSIONS = !/^(0|false|no|off)$/i.test(String(process.env.T3_SET
 const t3Sessions = createT3Sessions({ baseUrl: `http://127.0.0.1:${T3_PORT}` });
 const serviceSessions = createT3Sessions({ baseUrl: `http://127.0.0.1:${T3_PORT}`, ttlMs: 0, missTtlMs: 0, requiredScopes: ["terminal:operate", "environment:maintain"] });
 const servicesAPI = createServicesAPI();
+const pluginCatalogue = createPluginCatalogue({ pin: process.env.T3_PLUGIN_CATALOGUE, imageVersion: process.env.T3_IMAGE_VERSION });
 
 // The page's own view model, run here once so that the count T3 Code's
 // settings show beside Setup is the one the console's own badges add up to.
@@ -2417,7 +2419,7 @@ const ROUTES = [...PLUGIN_ROUTES, ...FILES_ROUTES, ...CREDENTIAL_ROUTES, ...GATE
   "/t3/updates/check", "/t3/update", "/ports/expose", "/ports/unexpose",
   "/auto-update", "/auto-update/policy",
   "/harnesses/install", "/harnesses/update", "/harnesses/uninstall", "/harnesses/cancel", "/harnesses/versions", "/harnesses/enable", "/harnesses",
-  ...SERVICE_ROUTES,
+  "/system-plugins", ...SERVICE_ROUTES,
   "/toolchains/install", "/toolchains/update", "/toolchains/uninstall", "/toolchains/cancel",
   "/auth/apikey/remove", "/auth/apikey", "/auth/use-cli", "/auth/signin", "/auth/session", "/auth/code", "/auth/cancel",
   "/source-control/signin", "/source-control/signout",
@@ -2820,6 +2822,8 @@ const server = createServer(async (req, res) => {
     // `viewer` says how this browser got in, so the page offers Lock only
     // where locking would end something.
     if (route === "/status") return sendJson(res, 200, { ...(await status()), viewer: { via: viewer.via } });
+
+    if (route === "/system-plugins" && req.method === "GET") return sendJson(res, 200, await pluginCatalogue());
 
     if (SERVICE_ROUTES.includes(route)) {
       const read = route === "/services";

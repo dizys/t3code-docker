@@ -198,7 +198,7 @@
   const mcpUI = T3McpUI.create({ api, getStatus: () => state.status, render: () => render() });
   const credentialsUI = T3CredentialsUI.create({ api, getStatus: () => state.status, render: () => render(), onChange: () => loadStatus(true) });
   const gatewaysUI = T3GatewaysUI.create({ api, getStatus: () => state.status, render: () => render(), onChange: () => loadStatus(true), go: (route) => go(route) });
-  const servicesUI = T3ServicesUI.create({ api, getStatus: () => state.status, render: () => render(), go: route => go(route) });
+  const servicesUI = T3ServicesUI.create({ api, installTool: (id, trigger) => openToolSheet({ id, trigger }), getStatus: () => state.status, render: () => render(), go: route => go(route) });
   const filesUI = T3FilesUI.create({ api, base: BASE, getStatus: () => state.status, getRoute: () => state.route, render: () => render(), go: route => go(route) });
 
   /** Whether this browser came in on its T3 Code session rather than the key, so Lock would end nothing. */
@@ -436,6 +436,7 @@
       if (op.state === 'running' || op.state === 'queued') continue;
       pendingOps.delete(key);
       if (op.state === 'ok') {
+        if (pending.fromPlugins && state.route === 'services' && !Kit.top()) servicesUI.toolInstalled(id);
         if (op.warning) notices.set(key, { tone: 'warn', text: op.warning });
         else notices.delete(key);
         Kit.toast(op.message || finishedText(op.kind, pending.name), op.changed === false ? { tone: 'info' } : {});
@@ -3614,7 +3615,11 @@
     toolSheet.saving = false;
     if (res.ok || res.status === 202) {
       if (toolSheet.layer) toolSheet.layer.close('saved');
-      if (!agent && state.route !== 'toolchains') go('toolchains');
+      if (!agent && state.route === 'services') {
+        const pending = pendingOps.get('package:' + tool.id);
+        if (pending) pending.fromPlugins = true;
+        else if (addedTool(tool.id)?.installed) servicesUI.toolInstalled(tool.id);
+      } else if (!agent && state.route !== 'toolchains') go('toolchains');
       return;
     }
     // Refused before it started (a name managed elsewhere, a version mise
@@ -3633,9 +3638,10 @@
     if (toolSheet.layer) return;
     const agent = target === 'harness';
     Object.assign(toolSheet, { target, mode: agent ? 'version' : mode || 'add', query: '', active: 0, tool: null, saving: false, error: null, versionMode: 'latest' });
+    const plugin = !agent && state.route === 'services';
     toolSheet.layer = Kit.open({
-      kind: 'sheet',
-      panel: { tag: 'form', class: 'tc-sheet ' + (Kit.isPhone() ? 'tc-sheet--bottom' : 'tc-sheet--inset'), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tool-title', novalidate: true },
+      kind: plugin ? 'center' : 'sheet',
+      panel: { tag: 'form', class: plugin ? 'tc-dialog tc-service-editor' : 'tc-sheet ' + (Kit.isPhone() ? 'tc-sheet--bottom' : 'tc-sheet--inset'), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tool-title', novalidate: true },
       returnTo: trigger,
       backdrop: 'ignore',
       render: toolSheetBody,

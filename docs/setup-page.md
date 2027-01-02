@@ -102,7 +102,7 @@ styles from anywhere else, which helps over a slow tunnel.
 
 ## Upgrading an existing deployment
 
-If **Services** reports missing storage, choose **Review requirement** for a
+If **Setup → Plugins** reports missing storage, choose **Review requirement** for a
 copyable Compose example. SSH, Tailscale and Cloudflare Tunnel require the
 named volume shown there or a bind mount such as `./services:/var/lib/t3code/services`.
 Keep your existing mounts and [recreate the container](../README.md#upgrading-an-existing-deployment).

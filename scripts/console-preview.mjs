@@ -4,6 +4,8 @@
 // node scripts/console-preview.mjs [--port 23785]
 import http from 'node:http';
 import { createServicesFixtures } from './lib/services-fixtures.mjs';
+import { preview } from './lib/system-plugin-fixtures.mjs';
+const plugins = preview(process.argv);
 const services = await createServicesFixtures();
 import { createRequire } from 'node:module';
 import { loadAssets, renderConsole, contentSecurityPolicy } from '../docker/setup/page.mjs';
@@ -25,7 +27,7 @@ const previewStatus = () => {
     if (agent.id === 'pi') agent.installed = true;
     if (agent.id === 'grok') agent.installed = false;
   }
-  return status;
+  return plugins.status(status);
 };
 const files = createFilesFixtures();
 const mcp = createMcpFixtures();
@@ -52,7 +54,7 @@ const server = http.createServer(async (req, res) => {
   let input;
   try { input = url.pathname.endsWith('/files/upload/chunk')?Buffer.concat(chunks):chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}; }
   catch { res.writeHead(400); res.end(); return; }
-  const result = await services.respond(req.method, url, input) || await credentials.respond(req.method, url, input) || await gateways.respond(req.method, url, input) || await files.respond(req.method, url, input) || await mcp.respond(req.method, url, input) || storage.respond(req.method, url, input) || api.respond(req.method, url, input) || (url.pathname.endsWith('/status') ? { body: { ...previewStatus(), credentials: credentials.status(), storage: storage.status(), context: { ...statusFor('skills').context, mcp: mcp.status() } } }
+  const result = await plugins.respond(url,input) || await services.respond(req.method, url, input) || await credentials.respond(req.method, url, input) || await gateways.respond(req.method, url, input) || await files.respond(req.method, url, input) || await mcp.respond(req.method, url, input) || storage.respond(req.method, url, input) || api.respond(req.method, url, input) || (url.pathname.endsWith('/status') ? { body: { ...previewStatus(), credentials: credentials.status(), storage: storage.status(), context: { ...statusFor('skills').context, mcp: mcp.status() } } }
     : url.pathname.endsWith('/ports') ? { body: portsFor('ready') }
       : url.pathname.endsWith('/providers') ? { body: fixture(url.searchParams.get('agent') === 'pi' ? 'pi-providers.json' : 'providers.json') }
         : { status: 404, body: { ok: false, error: 'This is a read-only fixture preview. No live API is connected.' } });

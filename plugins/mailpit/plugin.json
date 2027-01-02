@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "name": "Mailpit",
+  "adapter": "service",
+  "description": "Catch development email locally. Choose separate ports for SMTP and the web inbox.",
+  "ports": {
+    "port": {
+      "label": "Inbox HTTP port",
+      "default": 8025,
+      "flag": "--listen",
+      "protocol": "http"
+    },
+    "smtp": {
+      "label": "SMTP port",
+      "default": 1025,
+      "flag": "--smtp",
+      "protocol": "tcp"
+    }
+  },
+  "tool": "mailpit"
+}

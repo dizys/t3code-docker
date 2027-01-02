@@ -175,7 +175,7 @@ ports stay. Without the flag, only root can reach the Tailscale daemon.
 2. Follow [Full container networking](services.md#full-container-networking-with-tailscale).
    The [Compose override](../compose.tailscale.yaml) sets `T3_TAILSCALE_NETWORKING=1`,
    adds `NET_ADMIN` under `cap_add` and maps `/dev/net/tun:/dev/net/tun` under
-   `devices`. In **Setup → Services → Tailscale**, install and enable Tailscale,
+   `devices`. In **Setup → Plugins → Discover → Tailscale**, install and enable Tailscale,
    select **Full container networking** and sign in.
 3. With the repository's Compose files, set `T3CODE_TAILSCALE_SERVE=1` and
    `T3_SINGLE_PORT=8080` in `.env`. Replace the two port mappings in

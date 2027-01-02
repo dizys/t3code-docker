@@ -247,7 +247,9 @@ quota of its Claude, Codex, Antigravity, Muse/Meta and supported plugin accounts
 (including OpenCode Go) appears under **Usage → Limits** in
 T3 Code. Use the key you chose as `secret-key`, not the API key. CLIProxyAPI hashes
 that value on startup, so what its config file shows now won't work. It also needs
-`allow-remote` on unless the gateway runs in this container.
+`allow-remote` on unless the gateway runs in this container. CLIProxyAPI 8.2 moved its
+management API from `/v0` to `/v8`. Setup checks both, but T3 Code itself can only read
+limits from 8.2 or newer since Nightly 7157.
 
 Antigravity reports each model group's quota windows. Muse needs an OAuth account
 with its DCA token saved in CLIProxyAPI; an inference API key alone cannot read its

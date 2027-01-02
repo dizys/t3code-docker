@@ -98,7 +98,8 @@ const respond = (url, init = {}) => {
   if (host === 'web.example.test') return new Response('<h1>hello</h1>', { status: 404 });
   // Like CLIProxyAPI: who it is at its root, and its management API behind a key of its own.
   if (target.pathname === '/') return host.includes('cliproxy') || target.port === '8317' ? json(200, { message: 'CLI Proxy API Server', endpoints: [] }) : json(404, {});
-  if (target.pathname.endsWith('/auth-files')) {
+  if (target.pathname === '/v0/management/auth-files') return json(404, {});
+  if (target.pathname === '/v8/management/credentials') {
     if (key.includes('locked')) return json(403, { error: 'IP banned due to too many failed attempts. Try again in 29m12s' });
     if (key.includes('remote-off')) return json(403, { error: 'remote management disabled' });
     if (!key.includes('management')) return json(401, { error: 'invalid management key' });

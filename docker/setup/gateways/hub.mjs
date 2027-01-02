@@ -3,13 +3,17 @@
 //
 // That key can administer the whole gateway, and the gateway locks an address out
 // for 30 minutes after five failures, counting a request with no key as one. So
-// nothing here runs unless someone gave a key and asked, each check is one request,
+// nothing here runs unless someone gave a key and asked, each check tries the key once,
 // and T3 is only ever handed a key that has passed: it polls with whatever it holds.
 import { parseAddress } from './address.mjs';
 import { readJson, discard } from './probe.mjs';
 import { gatewayFetch, lookupGateway } from './transport.mjs';
 
 const TIMEOUT_MS = 8000;
+// CLIProxyAPI 8.2 dropped its built-in /v0/management paths, and releases before 8 only
+// have those. A release answers 404 for the path it lacks without checking the key. v0
+// goes first, as in T3's own reader: other gateways with only v0 may refuse v8 with a 403.
+const ACCOUNT_PATHS = ['/v0/management/auth-files', '/v8/management/credentials'];
 
 /** T3's own id for a hub at this address, so its Settings page and this one agree. */
 export function hubIdFor(url, sources = {}) {
@@ -46,7 +50,7 @@ const refusal = text => {
 };
 
 /**
- * One request with this key. Never throws. The response can hold credentials, so
+ * Tries this key once. Never throws. The response can hold credentials, so
  * only each account's provider leaves this function, as a count.
  * A private host needs `{ allowPrivateHost: true }` before any request goes out.
  * DNS is pinned once, and redirects are reported, never followed.
@@ -66,10 +70,14 @@ export async function probeHub({ url, key, fetchImpl = globalThis.fetch, timeout
     await discard(probe);
   } catch { return REFUSED.unreachable(); }
   let response;
-  try {
-    response = await fetchPinned(`${parsed.url}/v0/management/auth-files`, { redirect: 'manual', headers: { accept: 'application/json', 'user-agent': 't3code-docker-setup', authorization: `Bearer ${key}` },
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
-  } catch { return REFUSED.unreachable(); }
+  for (const path of ACCOUNT_PATHS) {
+    if (response) await discard(response);
+    try {
+      response = await fetchPinned(`${parsed.url}${path}`, { redirect: 'manual', headers: { accept: 'application/json', 'user-agent': 't3code-docker-setup', authorization: `Bearer ${key}` },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
+    } catch { return REFUSED.unreachable(); }
+    if (response.status !== 404) break;
+  }
   if (response.status === 401) { await discard(response); return REFUSED.rejected(); }
   if (response.status === 403) { const body = await readJson(response); return refusal(String(body?.error ?? '')); }
   if (response.status === 404) { await discard(response); return REFUSED.missing(); }

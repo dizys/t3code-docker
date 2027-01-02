@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGatewayService, gatewayFailure } from '../docker/setup/gateways.mjs';
+import { probeHub } from '../docker/setup/gateways/hub.mjs';
 import { createGatewayT3 } from '../docker/setup/gateways/t3.mjs';
 import { parse as parseToml } from '../docker/setup/vendor/toml-patch.mjs';
 import { createMcpService } from '../docker/setup/mcp.mjs';
@@ -1104,7 +1105,7 @@ test('ids stay valid for T3 and the Vault, and never collide with the Add sheet'
 // ---- usage limits -----------------------------------------------------------
 
 /** A gateway with a management API, counting each attempt: five wrong ones lock a server out. */
-async function hubServer(t, { accounts = [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'codex', disabled: true }, { provider: 'gemini' }], key = 'the-management-key' } = {}) {
+async function hubServer(t, { accounts = [{ provider: 'claude' }, { provider: 'codex' }, { provider: 'codex', disabled: true }, { provider: 'gemini' }], key = 'the-management-key', management = '/v8/management/credentials', otherStatus = 404 } = {}) {
   const state = { attempts: 0, headers: [] };
   const server = http.createServer((req, res) => {
     req.resume();
@@ -1112,7 +1113,8 @@ async function hubServer(t, { accounts = [{ provider: 'claude' }, { provider: 'c
       const json = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       if (req.url === '/v1/models') return json(200, { data: [{ id: 'claude-opus-4-8' }, { id: 'gpt-6-astra' }] });
       if (req.url === '/') return json(200, { message: 'CLI Proxy API Server', endpoints: [] });
-      if (req.url.startsWith('/v0/management/')) {
+      if (/^\/v\d+\/management\//.test(req.url) && req.url !== management) return json(otherStatus, {});
+      if (req.url === management) {
         state.attempts++; state.headers.push(req.headers.authorization);
         if (req.headers.authorization !== `Bearer ${key}`) return json(401, { error: 'invalid management key' });
         return json(200, { files: accounts.map(account => ({ ...account, access_token: 'never-read' })) });
@@ -1125,6 +1127,21 @@ async function hubServer(t, { accounts = [{ provider: 'claude' }, { provider: 'c
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   return { state, url: `http://127.0.0.1:${server.address().port}` };
 }
+
+test('a management key is checked once on releases with either management API', async t => {
+  for (const management of ['/v8/management/credentials', '/v0/management/auth-files']) {
+    const hub = await hubServer(t, { management });
+    const probe = key => probeHub({ url: hub.url, key, allowPrivateHost: true });
+    assert.deepEqual(await probe('the-management-key'), { ok: true, code: 'ok', accounts: { claude: 1, codex: 1 } }, management);
+    assert.equal((await probe('wrong')).code, 'rejected', management);
+    assert.equal(hub.state.attempts, 2, 'Each check counts as one try, so a wrong key costs one of the five');
+  }
+  const other = await hubServer(t, { management: '/v0/management/auth-files', otherStatus: 403 });
+  assert.equal((await probeHub({ url: other.url, key: 'the-management-key', allowPrivateHost: true })).code, 'ok', 'v0 is asked before a v8 path that is refused');
+  const off = await hubServer(t, { management: null });
+  assert.equal((await probeHub({ url: off.url, key: 'the-management-key', allowPrivateHost: true })).code, 'missing');
+});
+
 const createInput = (hub, extra = {}) => ({ allowPrivateHost: true, gateway: { name: 'Hub', preset: 'cliproxyapi', url: hub.url, agents: ['claude'] }, key: 'sk-api', ...extra });
 
 test('adding a management key gives T3 a verified hub, and the key stays out of the store', async t => {

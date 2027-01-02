@@ -430,7 +430,7 @@ check "minted token is registered server-side" \
 have() { docker exec "$NAME" sh -c "command -v $1" >/dev/null 2>&1; }
 
 printf '\nRuntimes (variant %s)\n' "$VARIANT"
-for bin in node python3 git gh; do
+for bin in node python3 git gh rsync; do
   check "$bin present" "have $bin"
 done
 check "mise present" "have mise"

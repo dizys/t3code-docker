@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from './lib/strip-types.mjs';
 import test from 'node:test';
-import { legacyAdapterSource, nightlySource, source, stableSource } from './fixtures/gateway-capabilities-source.mjs';
+import { legacyAdapterSource, nightlySource, optionDefaultSource, source, stableSource } from './fixtures/gateway-capabilities-source.mjs';
 import { files, optionalFiles, patchGatewayCapabilities } from '../docker/runtime/patches/gateway-capabilities.mjs';
 import { patches } from '../docker/runtime/patches/index.mjs';
 
@@ -101,25 +101,30 @@ test('Codex forwards exact effort into both native turn fields and suppresses na
     assert.equal(decoded.at(-1), effort);
   }
   assert.match(patchGatewayCapabilities(source)[adapterFile], /customModels: adapterOptions\.settings\.customModels/);
-  const nightlyText = patchGatewayCapabilities(nightlySource)[adapterFile].split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
-  const nightlyPatched = patchGatewayCapabilities(nightlySource)[adapterFile];
-  assert.match(nightlyPatched, /customModels: adapterOptions\.settings\.customModels/);
-  assert.match(nightlyPatched, /codexReasoningEffort\(input\.models \?\? \[\], input\.modelSelection, input\.customModels\)/);
-  const { buildCodexTurnStartParams: buildNightly } = load(nightlyText, ['buildCodexTurnStartParams'], dependencies);
-  assert.equal(buildNightly(base).effort, 'medium');
-  assert.equal(buildNightly({ ...base, customModels: ['gpt-6-astra'] }).effort, 'medium');
-  assert.ok(!('effort' in buildNightly({ ...base, customModels })), 'empty controls suppress every later fallback');
-  assert.ok(!('effort' in buildNightly({ ...base, customModels, modelSelection: { model: 'gpt-6-astra', options: [{ id: 'reasoningEffort', value: 'high' }] } })), 'removed choices do not leak from stale thread selections');
-  for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) {
-    const capabilities = caps([effort]);
-    capabilities.optionDescriptors[0].id = 'reasoningEffort';
-    const result = buildNightly({ ...base, customModels: [{ slug: 'gpt-6-astra', capabilities }], modelSelection: { model: 'gpt-6-astra', options: [{ id: 'reasoningEffort', value: effort }] } });
-    assert.equal(result.effort, effort);
-    assert.equal(result.collaborationMode.settings.reasoning_effort, effort);
+  for (const fixture of [nightlySource, optionDefaultSource]) {
+    const nightlyPatched = patchGatewayCapabilities(fixture)[adapterFile];
+    const nightlyText = nightlyPatched.split('\nfunction callSite')[0].replace(/^import .*;\n/, '');
+    if (fixture === optionDefaultSource) {
+      assert.match(nightlyPatched, /const effort = codexReasoningEffort\(models, modelSelection, adapterOptions.settings.customModels\)/);
+    }
+    assert.match(nightlyPatched, /customModels: adapterOptions\.settings\.customModels/);
+    assert.match(nightlyPatched, /codexReasoningEffort\(input\.models \?\? \[\], input\.modelSelection, input\.customModels\)/);
+    const { buildCodexTurnStartParams: buildNightly } = load(nightlyText, ['buildCodexTurnStartParams'], dependencies);
+    assert.equal(buildNightly(base).effort, 'medium');
+    assert.equal(buildNightly({ ...base, customModels: ['gpt-6-astra'] }).effort, 'medium');
+    assert.ok(!('effort' in buildNightly({ ...base, customModels })), 'empty controls suppress every later fallback');
+    assert.ok(!('effort' in buildNightly({ ...base, customModels, modelSelection: { model: 'gpt-6-astra', options: [{ id: 'reasoningEffort', value: 'high' }] } })), 'removed choices do not leak from stale thread selections');
+    for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) {
+      const capabilities = caps([effort]);
+      capabilities.optionDescriptors[0].id = 'reasoningEffort';
+      const result = buildNightly({ ...base, customModels: [{ slug: 'gpt-6-astra', capabilities }], modelSelection: { model: 'gpt-6-astra', options: [{ id: 'reasoningEffort', value: effort }] } });
+      assert.equal(result.effort, effort);
+      assert.equal(result.collaborationMode.settings.reasoning_effort, effort);
+    }
+    const bundled = { optionDescriptors: [{ id: 'reasoningEffort', type: 'select', currentValue: 'high', options: [] }] };
+    assert.equal(buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }] }).effort, 'high', 'nightly bundled descriptor default still applies');
+    assert.ok(!('effort' in buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }], customModels })), 'explicit capabilities win over the bundled descriptor');
   }
-  const bundled = { optionDescriptors: [{ id: 'reasoningEffort', type: 'select', currentValue: 'high', options: [] }] };
-  assert.equal(buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }] }).effort, 'high', 'nightly bundled descriptor default still applies');
-  assert.ok(!('effort' in buildNightly({ ...base, models: [{ slug: 'gpt-6-astra', capabilities: bundled }], customModels })), 'explicit capabilities win over the bundled descriptor');
   const auxiliaryText = patchGatewayCapabilities(source)[files[4]].replace(/import \{[\s\S]*?from "@t3tools\/shared\/model";\n/, '');
   const { auxiliary } = load(auxiliaryText, ['auxiliary'], { ...dependencies, DEFAULT_TEXT_GENERATION_REASONING_EFFORT: 'low' });
   assert.deepEqual(auxiliary({ customModels: [] }, 'gpt-6-astra', base.modelSelection, false), ['--config', 'model_reasoning_effort="low"']);
@@ -143,7 +148,7 @@ test('runtime advertises the complete override contract and fails closed on sour
   assert.match(patched[files[2]], /customModelCapabilityOverrides: Schema\.optionalKey\(Schema.Boolean\)/);
   assert.match(patched[files[3]], /customModelCapabilityOverrides: true/);
   assert.deepEqual(source, before);
-  for (const fixture of [source, stableSource, nightlySource]) for (const file of [...files, adapterFile]) for (const repeated of [false, true]) {
+  for (const fixture of [source, stableSource, nightlySource, optionDefaultSource]) for (const file of [...files, adapterFile]) for (const repeated of [false, true]) {
     const input = { ...fixture, [file]: repeated ? fixture[file] + fixture[file] : 'changed' };
     const original = structuredClone(input);
     assert.throws(() => patchGatewayCapabilities(input), /no longer matches/);
@@ -160,7 +165,7 @@ test('the Codex adapter is optional under its renamed and legacy paths', () => {
   const patch = patches.find(patch => patch.name === 'gateway-capabilities');
   assert.deepEqual(patch.optionalFiles, optionalFiles);
   for (const file of optionalFiles) assert.ok(!patch.files.includes(file));
-  for (const fixture of [source, stableSource, nightlySource]) {
+  for (const fixture of [source, stableSource, nightlySource, optionDefaultSource]) {
     const renamed = patchGatewayCapabilities(fixture), legacy = patchGatewayCapabilities(legacyAdapterSource(fixture));
     assert.ok(Object.hasOwn(renamed, adapterFile) && !Object.hasOwn(renamed, legacyAdapterFile));
     assert.ok(Object.hasOwn(legacy, legacyAdapterFile) && !Object.hasOwn(legacy, adapterFile));

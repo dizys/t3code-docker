@@ -73,6 +73,25 @@ test('Nightly 4616 matches exact upstream settings behavior without gateway meta
   assert.equal(evaluate(patchedSettings, { environment: gatewayEnvironment }, '/settings.json', 'sonnet'), '/settings.json');
 });
 
+test('Nightly 7146 preserves captain tool restrictions, pinned aliases and gateway limits', () => {
+  const settings = readFileSync(new URL('./fixtures/claude-query-settings-nightly-7146.ts', import.meta.url), 'utf8');
+  const source = { ...claudeSource, [claudeAdapter]: adapter(settings) };
+  const upstream = settingsFunction(source[claudeAdapter]);
+  const patched = settingsFunction(patchGatewayContext(source)[claudeAdapter]);
+  const selection = { apiModelId: 'sonnet', pinnedAlias: 'opus' };
+  for (const captain of [true, false]) {
+    const input = { captain, toolSearchOverride: 'true', settings: { autoCompactWindow: '150000' } };
+    assert.deepEqual(patched(apply, input, selection), upstream(apply, input, selection));
+    const result = patched(apply, { ...input, environment: gatewayEnvironment }, selection);
+    assert.equal(result.env.ENABLE_TOOL_SEARCH, captain ? 'false' : 'true');
+    assert.equal(result.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'opus');
+    assert.equal(result.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '150000');
+    assert.equal(result.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, '1048576');
+  }
+  const changed = settings.replace('ENABLE_TOOL_SEARCH: toolSearchOverride', 'ENABLE_TOOL_SEARCH: input.toolSearchOverride');
+  assert.throws(() => patchGatewayContext({ ...source, [claudeAdapter]: adapter(changed) }), /no longer matches/);
+});
+
 test('Nightly 4616 rejects unknown, duplicate or ambiguous Claude compaction initializers', () => {
   const before = structuredClone(claudeSource);
   const oldSettings = readFileSync(new URL('./fixtures/claude-query-settings-nightly.ts', import.meta.url), 'utf8');
